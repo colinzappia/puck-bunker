@@ -21243,10 +21243,267 @@
      "matchup": "SPO @ EVT"
     }
    ],
-   "updated": "2026-12-03T08:41:59-05:00"
+   "updated": "2026-12-04T14:50:39-05:00"
+  },
+  "2026-12-03": {
+   "date": "2026-12-03",
+   "points": [
+    {
+     "date": "2026-12-03",
+     "player": "Michael Tang",
+     "team": "Barrie",
+     "league": "OHL",
+     "opponent": "vs Sault Ste. Marie",
+     "g": 1,
+     "a": 1,
+     "game_id": "29262",
+     "score": "SOO 3 @ BAR 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Trevor Daley Jr.",
+     "team": "Soo",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 0,
+     "a": 2,
+     "game_id": "29262",
+     "score": "SOO 3 @ BAR 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Cooper Campbell",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Sherbrooke",
+     "g": 1,
+     "a": 0,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Stephen Cover",
+     "team": "Youngstown",
+     "league": "USHL",
+     "opponent": "@ Muskegon",
+     "g": 1,
+     "a": 0,
+     "game_id": "13648",
+     "score": "YNG 2 @ MKG 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Ryan Kaczynski",
+     "team": "Sault Ste. Marie",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 1,
+     "a": 0,
+     "game_id": "29262",
+     "score": "SOO 3 @ BAR 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Ilya Kolmakov",
+     "team": "Sherbrooke",
+     "league": "QMJHL",
+     "opponent": "@ Drummondville",
+     "g": 1,
+     "a": 0,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Derik Morin",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Sherbrooke",
+     "g": 1,
+     "a": 0,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Maxim Simko",
+     "team": "Muskegon",
+     "league": "USHL",
+     "opponent": "vs Youngstown",
+     "g": 1,
+     "a": 0,
+     "game_id": "13648",
+     "score": "YNG 2 @ MKG 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Alexander Svitov",
+     "team": "Youngstown",
+     "league": "USHL",
+     "opponent": "@ Muskegon",
+     "g": 1,
+     "a": 0,
+     "game_id": "13648",
+     "score": "YNG 2 @ MKG 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Strider Carhart",
+     "team": "Muskegon",
+     "league": "USHL",
+     "opponent": "vs Youngstown",
+     "g": 0,
+     "a": 1,
+     "game_id": "13648",
+     "score": "YNG 2 @ MKG 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Nikita Koltsov",
+     "team": "Youngstown",
+     "league": "USHL",
+     "opponent": "@ Muskegon",
+     "g": 0,
+     "a": 1,
+     "game_id": "13648",
+     "score": "YNG 2 @ MKG 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Filip Kovalcik",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Sherbrooke",
+     "g": 0,
+     "a": 1,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "player": "Sebastian Taliga",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Sherbrooke",
+     "g": 0,
+     "a": 1,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "goalies": [
+    {
+     "date": "2026-12-03",
+     "goalie": "Hagan Bach",
+     "team": "Barrie",
+     "league": "OHL",
+     "opponent": "vs Sault Ste. Marie",
+     "shots": 41,
+     "saves": 38,
+     "ga": 3,
+     "toi": "60:00",
+     "qualifies": false,
+     "game_id": "29262",
+     "score": "SOO 3 @ BAR 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "goalie": "David Vermirovsky",
+     "team": "Sault Ste. Marie",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "shots": 29,
+     "saves": 24,
+     "ga": 5,
+     "toi": "55:45",
+     "qualifies": false,
+     "game_id": "29262",
+     "score": "SOO 3 @ BAR 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-03",
+     "goalie": "Mathys Fortin",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Sherbrooke",
+     "shots": 27,
+     "saves": 26,
+     "ga": 1,
+     "toi": "60:00",
+     "qualifies": true,
+     "game_id": "32822",
+     "score": "She 1 @ Dru 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "games_checked": [
+    {
+     "league": "OHL",
+     "game_id": "29263",
+     "matchup": "BRAM @ NIAG"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29264",
+     "matchup": "ER @ NB"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29262",
+     "matchup": "SOO @ BAR"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29265",
+     "matchup": "FLNT @ PBO"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32822",
+     "matchup": "She @ Dru"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13648",
+     "matchup": "YNG @ MKG"
+    }
+   ],
+   "updated": "2026-12-04T14:50:35-05:00"
   }
  },
- "updated": "2026-12-03T08:42:03-05:00",
+ "updated": "2026-12-04T14:50:39-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
