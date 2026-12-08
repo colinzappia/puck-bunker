@@ -24183,6 +24183,22 @@
     },
     {
      "date": "2026-12-06",
+     "goalie": "Parker Stockseth",
+     "team": "Sherbrooke",
+     "league": "QMJHL",
+     "opponent": "vs Rouyn-Noranda",
+     "shots": 29,
+     "saves": 24,
+     "ga": 5,
+     "toi": "59:50",
+     "qualifies": false,
+     "game_id": "33148",
+     "score": "Rou 6 @ She 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-06",
      "goalie": "Patrick Déniger",
      "team": "Québec",
      "league": "QMJHL",
@@ -24210,22 +24226,6 @@
      "qualifies": false,
      "game_id": "32987",
      "score": "Vic 2 @ Que 5",
-     "source": "hockeytech",
-     "confidence": "official"
-    },
-    {
-     "date": "2026-12-06",
-     "goalie": "Parker Stockseth",
-     "team": "Sherbrooke",
-     "league": "QMJHL",
-     "opponent": "vs Rouyn-Noranda",
-     "shots": 29,
-     "saves": 24,
-     "ga": 5,
-     "toi": "59:50",
-     "qualifies": false,
-     "game_id": "33148",
-     "score": "Rou 6 @ She 1",
      "source": "hockeytech",
      "confidence": "official"
     },
@@ -24324,8 +24324,8 @@
     },
     {
      "league": "QMJHL",
-     "game_id": "32698",
-     "matchup": "VdO @ BLB"
+     "game_id": "33148",
+     "matchup": "Rou @ She"
     },
     {
      "league": "QMJHL",
@@ -24334,8 +24334,8 @@
     },
     {
      "league": "QMJHL",
-     "game_id": "33148",
-     "matchup": "Rou @ She"
+     "game_id": "32698",
+     "matchup": "VdO @ BLB"
     },
     {
      "league": "QMJHL",
@@ -24348,10 +24348,17 @@
      "matchup": "DBQ @ MAD"
     }
    ],
-   "updated": "2026-12-07T19:41:10-05:00"
+   "updated": "2026-12-08T17:33:57-05:00"
+  },
+  "2026-12-07": {
+   "date": "2026-12-07",
+   "points": [],
+   "goalies": [],
+   "games_checked": [],
+   "updated": "2026-12-08T17:33:33-05:00"
   }
  },
- "updated": "2026-12-07T19:41:45-05:00",
+ "updated": "2026-12-08T17:33:57-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
