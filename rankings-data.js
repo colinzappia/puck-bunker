@@ -255,6 +255,48 @@ window.PB_RANKINGS = {
         "Maxmilian Mares",
         "Vilmer Salén Forsberg"
       ]
+    },
+    {
+      id: "pronman",
+      short: "Pronman",
+      label: "The Athletic / Corey Pronman",
+      published: "Dec 9, 2026",
+      list: "Top 32 (of his 53)",
+      url: "https://www.nytimes.com/athletic/7834116/2026/12/09/nhl-draft-2027-prospects-ranking-world-juniors/",
+      ranks: [
+        "Landon DuPont",
+        "Jonah Neuenschwander",
+        "Dima Zhilkin",
+        "Nazar Privalov",
+        "Sergei Skvortsov",
+        "Andrei Pustovoy",
+        "Bosse Meijer",
+        "Milan Sundström",
+        "Noah Davidson",
+        "Jaakko Wycisk",
+        "Sammy Nelson",
+        "Alexis Joseph",
+        "Yevgeni Yakunin",
+        "Carter Meyer",
+        "Brock Cripps",
+        "Levi Harper",
+        "Malik L'Italien",
+        "Petr Tomek",
+        "Jamie Glance",
+        "Tomas Selic",
+        "Vladimir Shtyrkhunov",
+        "Denis Luzanov",
+        "Hampus Zirath",
+        "Max Calce",
+        "Luca Santala",
+        "Aleks Kulemin",
+        "Tyler Hinde",
+        "Maxmilian Mareš",
+        "Rhett Sather",
+        "Odin Vauhkonen",
+        "Dorian Eklund Aspe",
+        "Artem Katsuro"
+      ]
     }
   ]
 };
