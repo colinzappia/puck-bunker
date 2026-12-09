@@ -742,7 +742,7 @@
     <div id="rcNotice"></div>
     <div class="tt-panel"><table class="tt-table rc-grid" id="rcTable"></table></div>
     <div style="margin-top:16px;"><button type="button" class="tt-tab" id="rcMore" style="display:none;"></button></div>
-    <p class="rc-legend">
+    <p class="rc-legend" id="rcLegendKey" style="display:none;">
       <b>Gold</b> is our board. In the scout columns, <span class="rc-up">▲3</span> means we rank that player 3 spots higher than that scout does, <span class="rc-dn">▼3</span> means 3 spots lower.
       <span class="rc-off">Dim italic</span> names are not on our board at all.
     </p>
@@ -879,15 +879,42 @@
     return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
       .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   }
+  function clean(name) {
+    return String(name || "").replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ");
+  }
   function keyOf(name) {
-    var parts = norm(name).split(" ").filter(function (p) { return p && p !== "jr" && p !== "sr"; });
+    var parts = norm(clean(name)).split(" ").filter(function (p) { return p && p !== "jr" && p !== "sr"; });
     if (!parts.length) return "";
     var last = parts[parts.length - 1];
     last = LAST_ALIAS[last] || last;
     return last + "|" + parts[0].charAt(0);
   }
 
-  var board = null;          // array of {name, rank} sorted by rank, or null if not loaded
+  // Our board may store names as "Last, First" or "LAST First": try the flipped reading too
+  function altKey(name) {
+    var c = clean(name), parts;
+    if (c.indexOf(",") > -1) {
+      var seg = c.split(",");
+      parts = norm(seg[1] + " " + seg[0]).split(" ");
+    } else {
+      parts = norm(c).split(" ");
+      if (parts.length > 1) parts = parts.slice(1).concat(parts[0]);   // move first word to the end
+    }
+    parts = parts.filter(function (p) { return p && p !== "jr" && p !== "sr"; });
+    if (!parts.length) return "";
+    var last = parts[parts.length - 1]; last = LAST_ALIAS[last] || last;
+    return last + "|" + parts[0].charAt(0);
+  }
+  var srcKeys = {};
+  SOURCES.forEach(function (s) { (s.ranks || []).forEach(function (n) { srcKeys[keyOf(n)] = 1; }); });
+  function boardKey(name) {
+    var k = keyOf(name);
+    if (srcKeys[k]) return k;
+    var a = altKey(name);
+    return (a && srcKeys[a]) ? a : k;
+  }
+
+  var board = null; var matched = 0;         // array of {name, rank} sorted by rank, or null if not loaded
   var oursRank = {};         // key -> our rank
   var expanded = false, SHOW = 32;
 
@@ -907,10 +934,10 @@
       cols.forEach(function (c) {
         var nm = c.names[i];
         if (!nm) { h += "<td></td>"; return; }
-        var k = keyOf(nm);
+        var k = (c.id === "ours") ? boardKey(nm) : keyOf(nm);
         if (c.id === "ours") { h += '<td class="ours" data-k="' + esc(k) + '">' + esc(nm) + "</td>"; return; }
         var cls = "", d = "";
-        if (board) {
+        if (board && matched > 0) {
           var o = oursRank[k];
           if (o == null) cls = "off";
           else {
@@ -963,7 +990,16 @@
     if (res.error || !res.data || !res.data.length) { failNotice(); return; }
     board = res.data.map(function (b) { return { name: b.name, rank: Number(b.rank) }; }).sort(function (a, b) { return a.rank - b.rank; });
     oursRank = {};
-    board.forEach(function (b, i) { var k = keyOf(b.name); if (k && oursRank[k] == null) oursRank[k] = i + 1; });
+    matched = 0; var missing = [];
+    board.forEach(function (b, i) {
+      var k = boardKey(b.name);
+      if (k && oursRank[k] == null) oursRank[k] = i + 1;
+      if (srcKeys[k]) matched++; else missing.push(b.name);
+    });
+    $("rcLegendKey").style.display = matched > 0 ? "" : "none";
+    if (matched === 0) {
+      $("rcNotice").innerHTML = '<div class="rc-notice">We loaded our board but could not match its player names to the scouts\' lists, so the arrows are switched off. Names on our board start like: ' + esc(missing.slice(0, 3).join(" | ")) + '</div>';
+    }
     renderTable();
   }, failNotice);
 })();
