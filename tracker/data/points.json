@@ -24355,10 +24355,253 @@
    "points": [],
    "goalies": [],
    "games_checked": [],
-   "updated": "2026-12-08T17:33:33-05:00"
+   "updated": "2026-12-09T20:40:08-05:00"
+  },
+  "2026-12-08": {
+   "date": "2026-12-08",
+   "points": [
+    {
+     "date": "2026-12-08",
+     "player": "Bogdan Yakushevsky",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ London",
+     "g": 3,
+     "a": 0,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Ty Bergeron",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ London",
+     "g": 2,
+     "a": 1,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Jonas Vanicek",
+     "team": "Edmonton",
+     "league": "WHL",
+     "opponent": "vs Prince George",
+     "g": 1,
+     "a": 1,
+     "game_id": "1023395",
+     "score": "PG 4 @ EDM 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Jesse Debruyn",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ London",
+     "g": 0,
+     "a": 2,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Eloan Le Gallic",
+     "team": "London",
+     "league": "OHL",
+     "opponent": "vs Windsor",
+     "g": 1,
+     "a": 0,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Nolann Héroux",
+     "team": "Val-d'Or",
+     "league": "QMJHL",
+     "opponent": "@ Drummondville",
+     "g": 1,
+     "a": 0,
+     "game_id": "32819",
+     "score": "VdO 8 @ Dru 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Cameron Kuzma",
+     "team": "Red Deer",
+     "league": "WHL",
+     "opponent": "@ Regina",
+     "g": 1,
+     "a": 0,
+     "game_id": "1023397",
+     "score": "RD 5 @ REG 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Johnny McLaughlin",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ London",
+     "g": 1,
+     "a": 0,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Luca Santala",
+     "team": "Kitchener",
+     "league": "OHL",
+     "opponent": "vs Sarnia",
+     "g": 1,
+     "a": 0,
+     "game_id": "29285",
+     "score": "SAR 0 @ KIT 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Alex Campeau",
+     "team": "London",
+     "league": "OHL",
+     "opponent": "vs Windsor",
+     "g": 0,
+     "a": 1,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Alexander Forrest",
+     "team": "Kitchener",
+     "league": "OHL",
+     "opponent": "vs Sarnia",
+     "g": 0,
+     "a": 1,
+     "game_id": "29285",
+     "score": "SAR 0 @ KIT 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Filip Kovalcik",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Val-d'Or",
+     "g": 0,
+     "a": 1,
+     "game_id": "32819",
+     "score": "VdO 8 @ Dru 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Mathis Paull",
+     "team": "Regina",
+     "league": "WHL",
+     "opponent": "vs Red Deer",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023397",
+     "score": "RD 5 @ REG 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-08",
+     "player": "Jake Ritson",
+     "team": "London",
+     "league": "OHL",
+     "opponent": "vs Windsor",
+     "g": 0,
+     "a": 1,
+     "game_id": "29286",
+     "score": "WSR 8 @ LDN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "goalies": [
+    {
+     "date": "2026-12-08",
+     "goalie": "Mathys Fortin",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Val-d'Or",
+     "shots": 34,
+     "saves": 26,
+     "ga": 8,
+     "toi": "60:00",
+     "qualifies": false,
+     "game_id": "32819",
+     "score": "VdO 8 @ Dru 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "games_checked": [
+    {
+     "league": "OHL",
+     "game_id": "29286",
+     "matchup": "WSR @ LDN"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29285",
+     "matchup": "SAR @ KIT"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023397",
+     "matchup": "RD @ REG"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023398",
+     "matchup": "LET @ SAS"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023395",
+     "matchup": "PG @ EDM"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023396",
+     "matchup": "POR @ PEN"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32819",
+     "matchup": "VdO @ Dru"
+    }
+   ],
+   "updated": "2026-12-09T20:40:07-05:00"
   }
  },
- "updated": "2026-12-08T17:33:57-05:00",
+ "updated": "2026-12-09T20:40:08-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
