@@ -1174,7 +1174,8 @@ pbLoadTicker();
       const { data, error } = await puckBunkerDB
         .from('puckbunker_draft_board')
         .select('*')
-        .order('rank', { ascending: true });
+        .order('rank', { ascending: true })
+        .limit(32); // public board shows the top 32 only
       if (error || !data || !data.length) return; // keep static fallback rows
 
       // Resolve slugs for linked reports so board links use the clean
