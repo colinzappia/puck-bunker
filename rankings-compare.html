@@ -733,7 +733,7 @@
   <div class="wrap">
     <div class="eyebrow">Our board vs. the scouts</div>
     <h1 class="stencil">Rankings Compare.</h1>
-    <p>The Puck Bunker 2027 board on the left, then Craig Button, McKeen's, Sam Cosentino, Jason Bukala and Elite Prospects. Hover a name to find that player in every list.</p>
+    <p>The Puck Bunker 2027 board on the left, then Craig Button, McKeen's, Sam Cosentino, Jason Bukala and Elite Prospects. Top 32 of every list. Hover a name to find that player in every list.</p>
   </div>
 </section>
 
@@ -741,10 +741,9 @@
   <div class="wrap">
     <div id="rcNotice"></div>
     <div class="tt-panel"><table class="tt-table rc-grid" id="rcTable"></table></div>
-    <div style="margin-top:16px;"><button type="button" class="tt-tab" id="rcMore" style="display:none;"></button></div>
     <p class="rc-legend" id="rcLegendKey" style="display:none;">
       <b>Gold</b> is our board. In the scout columns, <span class="rc-up">▲3</span> means we rank that player 3 spots higher than that scout does, <span class="rc-dn">▼3</span> means 3 spots lower.
-      <span class="rc-off">Dim italic</span> names are not on our board at all.
+      <span class="rc-off">Dim italic</span> names are not in our top 32.
     </p>
 
     <h2 class="stencil rc-h2">The sources.</h2>
@@ -916,15 +915,15 @@
 
   var board = null; var matched = 0;         // array of {name, rank} sorted by rank, or null if not loaded
   var oursRank = {};         // key -> our rank
-  var expanded = false, SHOW = 32;
+  var SHOW = 32;
 
   function renderTable() {
     var cols = [];
-    cols.push({ id: "ours", head: "Puck Bunker", sub: board ? "Our board" : "loading…", names: board ? board.map(function (b) { return b.name; }) : [] });
-    SOURCES.forEach(function (s) { cols.push({ id: s.id, head: s.short, sub: s.published, names: s.ranks || [] }); });
+    cols.push({ id: "ours", head: "Puck Bunker", sub: board ? "Our board" : "loading…", names: board ? board.slice(0, SHOW).map(function (b) { return b.name; }) : [] });
+    SOURCES.forEach(function (s) { cols.push({ id: s.id, head: s.short, sub: s.published, names: (s.ranks || []).slice(0, SHOW) }); });
 
     var maxLen = Math.max.apply(null, cols.map(function (c) { return c.names.length; }));
-    var rowsN = expanded ? maxLen : Math.min(SHOW, maxLen);
+    var rowsN = Math.min(SHOW, maxLen);
 
     var h = "<thead><tr><th>#</th>";
     cols.forEach(function (c) { h += "<th>" + esc(c.head) + "<small>" + esc(c.sub) + "</small></th>"; });
@@ -950,12 +949,6 @@
       h += "</tr>";
     }
     $("rcTable").innerHTML = h + "</tbody>";
-
-    var more = $("rcMore");
-    if (maxLen > SHOW) {
-      more.style.display = "";
-      more.textContent = expanded ? "Show top " + SHOW + " only" : "Show ranks " + (SHOW + 1) + "–" + maxLen + " (Craig Button's list goes this deep)";
-    } else more.style.display = "none";
   }
 
   function renderSources() {
@@ -976,7 +969,6 @@
   $("rcTable").addEventListener("mouseover", function (e) { var td = e.target.closest("td[data-k]"); hl(td ? td.getAttribute("data-k") : null); });
   $("rcTable").addEventListener("mouseleave", function () { hl(null); });
   $("rcTable").addEventListener("click", function (e) { var td = e.target.closest("td[data-k]"); hl(td ? td.getAttribute("data-k") : null); }); // tap on phones
-  $("rcMore").addEventListener("click", function () { expanded = !expanded; lastK = null; renderTable(); });
 
   function failNotice() {
     $("rcNotice").innerHTML = '<div class="rc-notice">Our board could not be loaded right now, so you are seeing the scouts\' lists only. Refresh to try again.</div>';
@@ -993,6 +985,7 @@
     matched = 0; var missing = [];
     board.forEach(function (b, i) {
       var k = boardKey(b.name);
+      if (i >= SHOW) return;
       if (k && oursRank[k] == null) oursRank[k] = i + 1;
       if (srcKeys[k]) matched++; else missing.push(b.name);
     });
