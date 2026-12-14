@@ -3,13 +3,43 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Puck Bunker — Hockey Scouting, Dug In</title>
-<meta name="description" content="Hockey scouting broken down frame by frame, tool by tool. The tape doesn't lie. Neither do we.">
-<meta property="og:title" content="Puck Bunker — Hockey Scouting, Dug In">
-<meta property="og:description" content="Hockey scouting broken down frame by frame, tool by tool. The tape doesn't lie. Neither do we.">
-<meta property="og:image" content="https://www.puckbunker.com/puck-bunker-logo.png">
+<title>Puck Bunker | 2027 NHL Draft Rankings &amp; Scouting Reports</title>
+<meta name="description" content="Puck Bunker's live 2027 NHL Draft board, scouting reports, prospect tracker and video breakdowns. The tape doesn't lie. Neither do we.">
+<link rel="canonical" href="https://www.puckbunker.com/">
+<meta name="theme-color" content="#0B0C0D">
+<meta property="og:site_name" content="Puck Bunker">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://www.puckbunker.com/">
+<meta property="og:title" content="Puck Bunker | 2027 NHL Draft Rankings &amp; Scouting Reports">
+<meta property="og:description" content="Puck Bunker's live 2027 NHL Draft board, scouting reports, prospect tracker and video breakdowns. The tape doesn't lie. Neither do we.">
+<meta property="og:image" content="https://www.puckbunker.com/puck-bunker-logo.png">
+<meta property="og:image:alt" content="Puck Bunker: 2027 NHL Draft scouting">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Puck Bunker | 2027 NHL Draft Rankings &amp; Scouting Reports">
+<meta name="twitter:description" content="Puck Bunker's live 2027 NHL Draft board, scouting reports, prospect tracker and video breakdowns. The tape doesn't lie. Neither do we.">
+<meta name="twitter:image" content="https://www.puckbunker.com/puck-bunker-logo.png">
+<script type="application/ld+json">
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "Puck Bunker",
+    "url": "https://www.puckbunker.com/",
+    "logo": "https://www.puckbunker.com/puck-bunker-logo.png",
+    "sameAs": [
+      "https://www.youtube.com/@PuckBunker",
+      "https://www.instagram.com/puckbunker/",
+      "https://x.com/puckbunker"
+    ]
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "Puck Bunker",
+    "url": "https://www.puckbunker.com/"
+  }
+]
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -822,30 +852,14 @@
     <div class="board mono reveal">
       <div class="board-row head"><span>Rk</span><span>Prospect</span><span>Trend</span><span>Grade</span></div>
       <div id="boardRows">
+
       <div class="board-row">
-        <span class="rank">01</span>
-        <span class="name" style="font-family:'Archivo',sans-serif;">J. Kowalski <span class="pos">D</span></span>
-        <span class="trend trend-up">▲ +2</span>
-        <span class="grade-pill" style="color:var(--cyan);border-color:var(--cyan);">A-</span>
+        <span class="rank">—</span>
+        <span class="name" style="font-family:'Archivo',sans-serif;">Loading the live board…</span>
+        <span class="trend trend-flat"></span>
+        <span class="grade-pill" style="color:var(--ice-dim);">—</span>
       </div>
-      <div class="board-row">
-        <span class="rank">02</span>
-        <span class="name" style="font-family:'Archivo',sans-serif;">T. Andersson <span class="pos">C</span></span>
-        <span class="trend trend-flat">— 0</span>
-        <span class="grade-pill" style="color:var(--ice);">B+</span>
-      </div>
-      <div class="board-row">
-        <span class="rank">03</span>
-        <span class="name" style="font-family:'Archivo',sans-serif;">R. Ilkanen <span class="pos">LW</span></span>
-        <span class="trend trend-up">▲ +5</span>
-        <span class="grade-pill" style="color:var(--ice);">B+</span>
-      </div>
-      <div class="board-row">
-        <span class="rank">04</span>
-        <span class="name" style="font-family:'Archivo',sans-serif;">M. Boucher <span class="pos">RW</span></span>
-        <span class="trend trend-down">▼ -1</span>
-        <span class="grade-pill" style="color:var(--hazard);border-color:var(--hazard);">C+</span>
-      </div>
+      <noscript><p style="padding:16px;color:var(--ice-dim);">Turn on JavaScript to see the live Puck Bunker 2027 NHL Draft board.</p></noscript>
       </div>
     </div>
       </div>
@@ -1176,7 +1190,10 @@ pbLoadTicker();
         .select('*')
         .order('rank', { ascending: true })
         .limit(32); // public board shows the top 32 only
-      if (error || !data || !data.length) return; // keep static fallback rows
+      if (error || !data || !data.length) {
+        container.innerHTML = '<div class="board-row"><span class="rank">—</span><span class="name" style="font-family:\'Archivo\',sans-serif;">The board is updating. Check back shortly.</span><span class="trend trend-flat"></span><span class="grade-pill" style="color:var(--ice-dim);">—</span></div>';
+        return;
+      }
 
       // Resolve slugs for linked reports so board links use the clean
       // /report/<slug> URL. One extra query covering every linked report.
