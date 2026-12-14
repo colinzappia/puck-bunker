@@ -20,6 +20,7 @@ const STATIC_PAGES = [
   { path: "/compare.html", priority: "0.5", changefreq: "weekly" },
   { path: "/predict.html", priority: "0.5", changefreq: "weekly" },
   { path: "/rankings-compare.html", priority: "0.7", changefreq: "daily" },
+  { path: "/world-juniors.html", priority: "0.8", changefreq: "daily" },
 ];
 
 // Same rule the rest of the site uses to decide two reports are the same player.
