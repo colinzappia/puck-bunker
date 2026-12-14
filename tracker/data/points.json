@@ -26246,6 +26246,22 @@
     },
     {
      "date": "2026-12-11",
+     "goalie": "Patrick Déniger",
+     "team": "Québec",
+     "league": "QMJHL",
+     "opponent": "@ Baie-Comeau",
+     "shots": 35,
+     "saves": 34,
+     "ga": 1,
+     "toi": "60:00",
+     "qualifies": true,
+     "game_id": "32665",
+     "score": "Que 5 @ BaC 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-11",
      "goalie": "Jan Larys",
      "team": "Drummondville",
      "league": "QMJHL",
@@ -26273,22 +26289,6 @@
      "qualifies": true,
      "game_id": "33113",
      "score": "Vic 9 @ Sha 2",
-     "source": "hockeytech",
-     "confidence": "official"
-    },
-    {
-     "date": "2026-12-11",
-     "goalie": "Patrick Déniger",
-     "team": "Québec",
-     "league": "QMJHL",
-     "opponent": "@ Baie-Comeau",
-     "shots": 35,
-     "saves": 34,
-     "ga": 1,
-     "toi": "60:00",
-     "qualifies": true,
-     "game_id": "32665",
-     "score": "Que 5 @ BaC 1",
      "source": "hockeytech",
      "confidence": "official"
     },
@@ -26360,13 +26360,13 @@
    "games_checked": [
     {
      "league": "OHL",
-     "game_id": "29296",
-     "matchup": "PBO @ BFD"
+     "game_id": "29295",
+     "matchup": "NIAG @ BRAM"
     },
     {
      "league": "OHL",
-     "game_id": "29299",
-     "matchup": "OTT @ LDN"
+     "game_id": "29296",
+     "matchup": "PBO @ BFD"
     },
     {
      "league": "OHL",
@@ -26375,18 +26375,18 @@
     },
     {
      "league": "OHL",
-     "game_id": "29295",
-     "matchup": "NIAG @ BRAM"
-    },
-    {
-     "league": "OHL",
-     "game_id": "29302",
-     "matchup": "OS @ SBY"
+     "game_id": "29299",
+     "matchup": "OTT @ LDN"
     },
     {
      "league": "OHL",
      "game_id": "29300",
      "matchup": "FLNT @ SAR"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29302",
+     "matchup": "OS @ SBY"
     },
     {
      "league": "OHL",
@@ -26400,13 +26400,8 @@
     },
     {
      "league": "WHL",
-     "game_id": "1023402",
-     "matchup": "EDM @ BDN"
-    },
-    {
-     "league": "WHL",
-     "game_id": "1023406",
-     "matchup": "MH @ MJ"
+     "game_id": "1023410",
+     "matchup": "SAS @ REG"
     },
     {
      "league": "WHL",
@@ -26415,8 +26410,13 @@
     },
     {
      "league": "WHL",
-     "game_id": "1023410",
-     "matchup": "SAS @ REG"
+     "game_id": "1023406",
+     "matchup": "MH @ MJ"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023402",
+     "matchup": "EDM @ BDN"
     },
     {
      "league": "WHL",
@@ -26425,18 +26425,13 @@
     },
     {
      "league": "WHL",
-     "game_id": "1023409",
-     "matchup": "KAM @ PG"
-    },
-    {
-     "league": "WHL",
      "game_id": "1023412",
      "matchup": "SEA @ WEN"
     },
     {
      "league": "WHL",
-     "game_id": "1023403",
-     "matchup": "SPO @ EVT"
+     "game_id": "1023409",
+     "matchup": "KAM @ PG"
     },
     {
      "league": "WHL",
@@ -26445,8 +26440,8 @@
     },
     {
      "league": "WHL",
-     "game_id": "1023407",
-     "matchup": "VIC @ PEN"
+     "game_id": "1023403",
+     "matchup": "SPO @ EVT"
     },
     {
      "league": "WHL",
@@ -26454,9 +26449,19 @@
      "matchup": "VAN @ KEL"
     },
     {
+     "league": "WHL",
+     "game_id": "1023407",
+     "matchup": "VIC @ PEN"
+    },
+    {
      "league": "QMJHL",
      "game_id": "32727",
      "matchup": "Cha @ Cap"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32665",
+     "matchup": "Que @ BaC"
     },
     {
      "league": "QMJHL",
@@ -26479,11 +26484,6 @@
      "matchup": "Chi @ VdO"
     },
     {
-     "league": "QMJHL",
-     "game_id": "32665",
-     "matchup": "Que @ BaC"
-    },
-    {
      "league": "USHL",
      "game_id": "13667",
      "matchup": "TC @ MKG"
@@ -26500,13 +26500,8 @@
     },
     {
      "league": "USHL",
-     "game_id": "13665",
-     "matchup": "DSM @ FGO"
-    },
-    {
-     "league": "USHL",
-     "game_id": "13666",
-     "matchup": "GB @ MAD"
+     "game_id": "13669",
+     "matchup": "SC @ SF"
     },
     {
      "league": "USHL",
@@ -26515,14 +26510,924 @@
     },
     {
      "league": "USHL",
-     "game_id": "13669",
-     "matchup": "SC @ SF"
+     "game_id": "13665",
+     "matchup": "DSM @ FGO"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13666",
+     "matchup": "GB @ MAD"
     }
    ],
-   "updated": "2026-12-12T22:09:30-05:00"
+   "updated": "2026-12-13T21:36:53-05:00"
+  },
+  "2026-12-12": {
+   "date": "2026-12-12",
+   "points": [
+    {
+     "date": "2026-12-12",
+     "player": "Nolann Héroux",
+     "team": "Val-d'Or",
+     "league": "QMJHL",
+     "opponent": "vs Moncton",
+     "g": 3,
+     "a": 1,
+     "game_id": "33181",
+     "score": "Mon 3 @ VdO 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Daniil Butin",
+     "team": "Sioux City",
+     "league": "USHL",
+     "opponent": "vs Omaha",
+     "g": 3,
+     "a": 0,
+     "game_id": "13677",
+     "score": "OMA 2 @ SC 8",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "David Bosco",
+     "team": "Cedar Rapids",
+     "league": "USHL",
+     "opponent": "@ Madison",
+     "g": 2,
+     "a": 1,
+     "game_id": "13675",
+     "score": "CR 5 @ MAD 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Brayden Willis",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 2,
+     "a": 1,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Carter Ernst",
+     "team": "Cedar Rapids",
+     "league": "USHL",
+     "opponent": "@ Madison",
+     "g": 1,
+     "a": 2,
+     "game_id": "13675",
+     "score": "CR 5 @ MAD 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "David Huk",
+     "team": "Tri-City",
+     "league": "WHL",
+     "opponent": "@ Seattle",
+     "g": 1,
+     "a": 2,
+     "game_id": "1023419",
+     "score": "TC 4 @ SEA 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Riley Zupfer",
+     "team": "Des Moines",
+     "league": "USHL",
+     "opponent": "@ Fargo",
+     "g": 1,
+     "a": 2,
+     "game_id": "13672",
+     "score": "DSM 5 @ FGO 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Stephen Cover",
+     "team": "Youngstown",
+     "league": "USHL",
+     "opponent": "vs Dubuque",
+     "g": 2,
+     "a": 0,
+     "game_id": "13679",
+     "score": "DBQ 4 @ YNG 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Shaeffer Gordon-Carroll",
+     "team": "Medicine Hat",
+     "league": "WHL",
+     "opponent": "vs Lethbridge",
+     "g": 2,
+     "a": 0,
+     "game_id": "1023414",
+     "score": "LET 1 @ MH 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Braden Horton",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 2,
+     "a": 0,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Bogdan Yakushevsky",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 2,
+     "a": 0,
+     "game_id": "29303",
+     "score": "WSR 4 @ BAR 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Gunnar Conboy",
+     "team": "Green Bay",
+     "league": "USHL",
+     "opponent": "vs Chicago",
+     "g": 1,
+     "a": 1,
+     "game_id": "13673",
+     "score": "CHI 2 @ GB 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Jacob Dumansky",
+     "team": "Kamloops",
+     "league": "WHL",
+     "opponent": "@ Prince George",
+     "g": 1,
+     "a": 1,
+     "game_id": "1023417",
+     "score": "KAM 5 @ PG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Colin Grubb",
+     "team": "Brandon",
+     "league": "WHL",
+     "opponent": "@ Swift Current",
+     "g": 1,
+     "a": 1,
+     "game_id": "1023420",
+     "score": "BDN 5 @ SC 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Rocco Pelosi",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 1,
+     "a": 1,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Luke Pietila",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "vs Chicago",
+     "g": 1,
+     "a": 1,
+     "game_id": "13673",
+     "score": "CHI 2 @ GB 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Jackson Smith",
+     "team": "Tri-City",
+     "league": "USHL",
+     "opponent": "@ Muskegon",
+     "g": 1,
+     "a": 1,
+     "game_id": "13676",
+     "score": "TC 3 @ MKG 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Ty Bergeron",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 0,
+     "a": 2,
+     "game_id": "29303",
+     "score": "WSR 4 @ BAR 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Brock Stevenson",
+     "team": "Sioux City",
+     "league": "USHL",
+     "opponent": "vs Omaha",
+     "g": 0,
+     "a": 2,
+     "game_id": "13677",
+     "score": "OMA 2 @ SC 8",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Seamus Dillon",
+     "team": "Seattle",
+     "league": "WHL",
+     "opponent": "vs Tri-City",
+     "g": 1,
+     "a": 0,
+     "game_id": "1023419",
+     "score": "TC 4 @ SEA 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Ryerson Edgar",
+     "team": "Niagara",
+     "league": "OHL",
+     "opponent": "vs North Bay",
+     "g": 1,
+     "a": 0,
+     "game_id": "29306",
+     "score": "NB 7 @ NIAG 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Luca Jarvis",
+     "team": "Spokane",
+     "league": "WHL",
+     "opponent": "@ Wenatchee",
+     "g": 1,
+     "a": 0,
+     "game_id": "1023422",
+     "score": "SPO 4 @ WEN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Timothy Kazda",
+     "team": "Guelph",
+     "league": "OHL",
+     "opponent": "@ Flint",
+     "g": 1,
+     "a": 0,
+     "game_id": "29305",
+     "score": "GUE 4 @ FLNT 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Pavel Martinu",
+     "team": "Sioux Falls",
+     "league": "USHL",
+     "opponent": "@ Lincoln",
+     "g": 1,
+     "a": 0,
+     "game_id": "13674",
+     "score": "SF 2 @ LIN 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Charlie Murata",
+     "team": "Flint",
+     "league": "OHL",
+     "opponent": "vs Guelph",
+     "g": 1,
+     "a": 0,
+     "game_id": "29305",
+     "score": "GUE 4 @ FLNT 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Ryland Rooney",
+     "team": "Sioux Falls",
+     "league": "USHL",
+     "opponent": "@ Lincoln",
+     "g": 1,
+     "a": 0,
+     "game_id": "13674",
+     "score": "SF 2 @ LIN 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Camryn Warren",
+     "team": "North Bay",
+     "league": "OHL",
+     "opponent": "@ Niagara",
+     "g": 1,
+     "a": 0,
+     "game_id": "29306",
+     "score": "NB 7 @ NIAG 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Fedor Andreev",
+     "team": "Rouyn-Noranda",
+     "league": "QMJHL",
+     "opponent": "vs Chicoutimi",
+     "g": 0,
+     "a": 1,
+     "game_id": "33051",
+     "score": "Chi 3 @ Rou 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Nikita Bloch",
+     "team": "Newfoundland",
+     "league": "QMJHL",
+     "opponent": "@ Halifax",
+     "g": 0,
+     "a": 1,
+     "game_id": "32889",
+     "score": "NFL 3 @ Hal 0",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Jake Boguniecki",
+     "team": "Moncton",
+     "league": "QMJHL",
+     "opponent": "@ Val-d'Or",
+     "g": 0,
+     "a": 1,
+     "game_id": "33181",
+     "score": "Mon 3 @ VdO 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Brock Cripps",
+     "team": "Prince Albert",
+     "league": "WHL",
+     "opponent": "@ Moose Jaw",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023415",
+     "score": "PA 3 @ MJ 0",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Noah Davidson",
+     "team": "Medicine Hat",
+     "league": "WHL",
+     "opponent": "vs Lethbridge",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023414",
+     "score": "LET 1 @ MH 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Gerry DiCunzolo",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 0,
+     "a": 1,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Alessandro Domenichelli",
+     "team": "Portland",
+     "league": "WHL",
+     "opponent": "vs Calgary",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023416",
+     "score": "CGY 5 @ POR 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Cooper Ernewein",
+     "team": "Tri-City",
+     "league": "USHL",
+     "opponent": "@ Muskegon",
+     "g": 0,
+     "a": 1,
+     "game_id": "13676",
+     "score": "TC 3 @ MKG 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Nolen Geerdes",
+     "team": "Madison",
+     "league": "USHL",
+     "opponent": "vs Cedar Rapids",
+     "g": 0,
+     "a": 1,
+     "game_id": "13675",
+     "score": "CR 5 @ MAD 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Diego Gutierrez",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 0,
+     "a": 1,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Owen Hayden",
+     "team": "Seattle",
+     "league": "WHL",
+     "opponent": "vs Tri-City",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023419",
+     "score": "TC 4 @ SEA 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Matas Janulis",
+     "team": "Cedar Rapids",
+     "league": "USHL",
+     "opponent": "@ Madison",
+     "g": 0,
+     "a": 1,
+     "game_id": "13675",
+     "score": "CR 5 @ MAD 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Carter Kunopaski",
+     "team": "North Bay",
+     "league": "OHL",
+     "opponent": "@ Niagara",
+     "g": 0,
+     "a": 1,
+     "game_id": "29306",
+     "score": "NB 7 @ NIAG 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Phenwick MacLean",
+     "team": "Newfoundland",
+     "league": "QMJHL",
+     "opponent": "@ Halifax",
+     "g": 0,
+     "a": 1,
+     "game_id": "32889",
+     "score": "NFL 3 @ Hal 0",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Johnny McLaughlin",
+     "team": "Windsor",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 0,
+     "a": 1,
+     "game_id": "29303",
+     "score": "WSR 4 @ BAR 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Thaddeus McMahon",
+     "team": "Omaha",
+     "league": "USHL",
+     "opponent": "@ Sioux City",
+     "g": 0,
+     "a": 1,
+     "game_id": "13677",
+     "score": "OMA 2 @ SC 8",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Ludovic Perreault",
+     "team": "Victoria",
+     "league": "WHL",
+     "opponent": "@ Kelowna",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023413",
+     "score": "VIC 4 @ KEL 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Dmitri Savin",
+     "team": "Saginaw",
+     "league": "OHL",
+     "opponent": "@ Niagara",
+     "g": 0,
+     "a": 1,
+     "game_id": "29306",
+     "score": "NB 7 @ NIAG 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Finn Sears",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Waterloo",
+     "g": 0,
+     "a": 1,
+     "game_id": "13678",
+     "score": "NTDP 5 @ WAT 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Ethan Sung",
+     "team": "Sioux Falls",
+     "league": "USHL",
+     "opponent": "@ Lincoln",
+     "g": 0,
+     "a": 1,
+     "game_id": "13674",
+     "score": "SF 2 @ LIN 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Chase Surkan",
+     "team": "Brandon",
+     "league": "WHL",
+     "opponent": "@ Swift Current",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023420",
+     "score": "BDN 5 @ SC 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "player": "Luke Warrener",
+     "team": "Medicine Hat",
+     "league": "WHL",
+     "opponent": "vs Lethbridge",
+     "g": 0,
+     "a": 1,
+     "game_id": "1023414",
+     "score": "LET 1 @ MH 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "goalies": [
+    {
+     "date": "2026-12-12",
+     "goalie": "Connor Haffner",
+     "team": "Niagara",
+     "league": "OHL",
+     "opponent": "vs North Bay",
+     "shots": 37,
+     "saves": 31,
+     "ga": 6,
+     "toi": "65:00",
+     "qualifies": false,
+     "game_id": "29306",
+     "score": "NB 7 @ NIAG 6",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Hagan Bach",
+     "team": "Barrie",
+     "league": "OHL",
+     "opponent": "vs Windsor",
+     "shots": 29,
+     "saves": 25,
+     "ga": 4,
+     "toi": "57:41",
+     "qualifies": false,
+     "game_id": "29303",
+     "score": "WSR 4 @ BAR 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Carter Casey",
+     "team": "Medicine Hat",
+     "league": "WHL",
+     "opponent": "vs Lethbridge",
+     "shots": 18,
+     "saves": 17,
+     "ga": 1,
+     "toi": "60:00",
+     "qualifies": true,
+     "game_id": "1023414",
+     "score": "LET 1 @ MH 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Carsten Leyerzapf",
+     "team": "Wenatchee",
+     "league": "WHL",
+     "opponent": "vs Spokane",
+     "shots": 36,
+     "saves": 33,
+     "ga": 3,
+     "toi": "58:29",
+     "qualifies": false,
+     "game_id": "1023422",
+     "score": "SPO 4 @ WEN 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Eric Tu",
+     "team": "Calgary",
+     "league": "WHL",
+     "opponent": "@ Portland",
+     "shots": 31,
+     "saves": 29,
+     "ga": 2,
+     "toi": "60:00",
+     "qualifies": true,
+     "game_id": "1023416",
+     "score": "CGY 5 @ POR 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Harrison Boettiger",
+     "team": "Kelowna",
+     "league": "WHL",
+     "opponent": "vs Victoria",
+     "shots": 36,
+     "saves": 33,
+     "ga": 3,
+     "toi": "58:50",
+     "qualifies": false,
+     "game_id": "1023413",
+     "score": "VIC 4 @ KEL 1",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Jacoby Weiner",
+     "team": "Moncton",
+     "league": "QMJHL",
+     "opponent": "@ Val-d'Or",
+     "shots": 3,
+     "saves": 3,
+     "ga": 0,
+     "toi": "12:10",
+     "qualifies": true,
+     "game_id": "33181",
+     "score": "Mon 3 @ VdO 7",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-12",
+     "goalie": "Tomass Rutulis",
+     "team": "Fargo",
+     "league": "USHL",
+     "opponent": "vs Des Moines",
+     "shots": 38,
+     "saves": 34,
+     "ga": 4,
+     "toi": "59:36",
+     "qualifies": false,
+     "game_id": "13672",
+     "score": "DSM 5 @ FGO 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "games_checked": [
+    {
+     "league": "OHL",
+     "game_id": "29304",
+     "matchup": "SAG @ ER"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29306",
+     "matchup": "NB @ NIAG"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29305",
+     "matchup": "GUE @ FLNT"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29303",
+     "matchup": "WSR @ BAR"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023415",
+     "matchup": "PA @ MJ"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023420",
+     "matchup": "BDN @ SC"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023418",
+     "matchup": "RD @ SAS"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023414",
+     "matchup": "LET @ MH"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023422",
+     "matchup": "SPO @ WEN"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023417",
+     "matchup": "KAM @ PG"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023416",
+     "matchup": "CGY @ POR"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023419",
+     "matchup": "TC @ SEA"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023413",
+     "matchup": "VIC @ KEL"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023421",
+     "matchup": "PEN @ VAN"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "33019",
+     "matchup": "BLB @ Rim"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "33051",
+     "matchup": "Chi @ Rou"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "33181",
+     "matchup": "Mon @ VdO"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32889",
+     "matchup": "NFL @ Hal"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13679",
+     "matchup": "DBQ @ YNG"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13676",
+     "matchup": "TC @ MKG"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13673",
+     "matchup": "CHI @ GB"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13677",
+     "matchup": "OMA @ SC"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13674",
+     "matchup": "SF @ LIN"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13672",
+     "matchup": "DSM @ FGO"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13678",
+     "matchup": "NTDP @ WAT"
+    },
+    {
+     "league": "USHL",
+     "game_id": "13675",
+     "matchup": "CR @ MAD"
+    }
+   ],
+   "updated": "2026-12-13T21:36:29-05:00"
   }
  },
- "updated": "2026-12-12T22:09:43-05:00",
+ "updated": "2026-12-13T21:36:53-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
