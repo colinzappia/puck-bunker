@@ -588,6 +588,14 @@
   .join-card h2{ font-size:clamp(40px,4.6vw,60px); line-height:0.92; margin:16px 0 16px; text-shadow:0 0 40px rgba(222,174,106,0.2); }
   .join-card p{ color:var(--ice-dim); font-size:16px; margin-bottom:24px; }
   .join-card .cta-row{ margin-bottom:0; justify-content:flex-start; }
+  .pb-subscribe{ display:flex; flex-wrap:wrap; gap:10px; margin:0 0 22px; }
+  .pb-subscribe input[type="email"]{ flex:1 1 200px; min-width:0; background:var(--black); color:var(--ice); border:1px solid var(--steel); border-radius:var(--radius); padding:13px 14px; font:500 15px 'Archivo',sans-serif; }
+  .pb-subscribe input[type="email"]:focus{ outline:none; border-color:var(--hazard); }
+  .pb-subscribe .pb-hp{ position:absolute; left:-9999px; width:1px; height:1px; opacity:0; }
+  .pb-subscribe button{ cursor:pointer; border:none; }
+  .pb-subscribe button:disabled{ opacity:.6; cursor:default; }
+  .pb-sub-msg{ flex-basis:100%; min-height:18px; font:500 13px 'JetBrains Mono',monospace; color:var(--ice-dim); }
+  .pb-sub-msg.ok{ color:var(--hazard); } .pb-sub-msg.err{ color:var(--red); }
   .join-socials{ display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; padding-top:22px; border-top:1px solid var(--steel); }
   .join-socials a{ display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border:1px solid var(--steel); font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ice); transition:border-color .15s, color .15s; }
   .join-socials a:hover{ border-color:var(--cyan); color:var(--cyan); }
@@ -867,7 +875,14 @@
         <span class="hud-bl"></span><span class="hud-br"></span>
         <div class="eyebrow">Enlist</div>
         <h2 class="stencil">Join the bunker.</h2>
-        <p>New reports every week, straight to your feed. No noise, no clickbait grades — just the tape and the truth.</p>
+        <p>The weekly board update, new reports and the odd breakdown, straight to your inbox. No noise, no clickbait grades — just the tape and the truth.</p>
+        <form class="pb-subscribe" data-source="home" novalidate>
+          <label for="pbSubEmail" class="pb-hp" style="position:absolute;left:-9999px;">Email</label>
+          <input id="pbSubEmail" type="email" name="email" placeholder="you@email.com" autocomplete="email" aria-label="Email address" required>
+          <input type="text" name="website" class="pb-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <button type="submit" class="btn btn-primary">Get the weekly update</button>
+          <div class="pb-sub-msg" role="status" aria-live="polite"></div>
+        </form>
         <div class="cta-row">
           <a href="https://www.youtube.com/@PuckBunker" target="_blank" rel="noopener" class="btn btn-primary">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
@@ -1249,5 +1264,6 @@ pbLoadTicker();
   setInterval(update, 60 * 60 * 1000); // re-check hourly in case the page is left open over a month change
 })();
 </script>
+<script src="subscribe.js"></script>
 </body>
 </html>
