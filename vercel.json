@@ -3,12 +3,28 @@
     {
       "path": "/api/publish-scheduled",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/send-updates",
+      "schedule": "0 13 * * *"
     }
   ],
   "rewrites": [
-    { "source": "/sitemap.xml", "destination": "/api/sitemap" },
-    { "source": "/report/:slug", "destination": "/api/r/:slug" },
-    { "source": "/player/:player", "destination": "/api/p/:player" },
-    { "source": "/article/:slug", "destination": "/api/a/:slug" }
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/report/:slug",
+      "destination": "/api/r/:slug"
+    },
+    {
+      "source": "/player/:player",
+      "destination": "/api/p/:player"
+    },
+    {
+      "source": "/article/:slug",
+      "destination": "/api/a/:slug"
+    }
   ]
 }
