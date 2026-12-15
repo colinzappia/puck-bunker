@@ -6,6 +6,8 @@
 // not committed to this file or the repo — unlike Supabase's "publishable"
 // key, a YouTube API key isn't meant to be public.
 //
+// Private and deleted videos are skipped automatically.
+//
 // Videos on the "excluded episodes" list (managed from admin.html) are
 // filtered out here, and the pool is backfilled from further back in the
 // playlist so the page still shows the requested count.
@@ -38,7 +40,7 @@ async function fetchExcludedIds() {
 
 async function fetchLatestVideos(apiKey, limit) {
   const [playlistRes, excludedIds] = await Promise.all([
-    fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${encodeURIComponent(PLAYLIST_ID)}&maxResults=${FETCH_POOL_SIZE}&key=${apiKey}`),
+    fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,status&playlistId=${encodeURIComponent(PLAYLIST_ID)}&maxResults=${FETCH_POOL_SIZE}&key=${apiKey}`),
     fetchExcludedIds(),
   ]);
 
@@ -50,6 +52,13 @@ async function fetchLatestVideos(apiKey, limit) {
 
   const videos = (data.items || [])
     .filter(item => item.snippet && item.snippet.resourceId && item.snippet.resourceId.videoId)
+    // Skip videos that have since been made private or deleted. YouTube keeps them in the
+    // playlist, but hands back a placeholder title instead of the real one.
+    .filter(item => {
+      const title = String((item.snippet && item.snippet.title) || "").trim().toLowerCase();
+      const privacy = item.status && item.status.privacyStatus;
+      return title !== "private video" && title !== "deleted video" && privacy !== "private";
+    })
     .map(item => {
       const sn = item.snippet;
       const thumb = (sn.thumbnails && (sn.thumbnails.high || sn.thumbnails.medium || sn.thumbnails.default)) || {};
