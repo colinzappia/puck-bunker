@@ -61,6 +61,9 @@
   }
   *{margin:0;padding:0;box-sizing:border-box;}
   html{scroll-behavior:smooth;}
+  /* Land on the board itself, not the empty space above it */
+  #board{ scroll-margin-top:-60px; }
+  @media (max-width:720px){ #board{ scroll-margin-top:-36px; } }
   body{
     background:var(--black);
     color:var(--ice);
@@ -1275,6 +1278,42 @@ pbLoadTicker();
 })();
 </script>
 <script src="subscribe.js"></script>
+<script>
+// Keeps anchor links (Rankings, Join, etc.) landing in the right place. The page grows a little
+// after it loads (the report ticker appears, images and data arrive), which used to leave the jump
+// a bit short. This re-checks the position for a few seconds and nudges it, and stops the moment
+// the visitor scrolls on their own.
+(function(){
+  var timer=null;
+  function target(id){ try{ return document.getElementById(decodeURIComponent(id)); }catch(e){ return null; } }
+  function align(el){
+    var want=parseFloat(getComputedStyle(el).scrollMarginTop)||0;
+    var off=el.getBoundingClientRect().top-want;
+    if(Math.abs(off)>6) window.scrollTo(0, window.pageYOffset+off);
+  }
+  function stop(){ if(timer){ clearInterval(timer); timer=null; } }
+  function settle(id,delay){
+    var el=target(id); if(!el) return;
+    stop();
+    var n=0;
+    setTimeout(function(){
+      stop();
+      timer=setInterval(function(){ align(el); if(++n>=8) stop(); },350);
+    },delay);
+  }
+  ['wheel','touchstart','keydown','mousedown'].forEach(function(ev){ window.addEventListener(ev,function(e){ if(ev==='mousedown'&&e.target.closest&&e.target.closest('a')) return; stop(); },{passive:true}); });
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href*="#"]');
+    if(!a||!a.hash||a.target==='_blank') return;
+    var same=a.pathname.replace(/index\.html$/,'')===location.pathname.replace(/index\.html$/,'');
+    if(same) settle(a.hash.slice(1),900);
+  });
+  if(location.hash.length>1){
+    var id=location.hash.slice(1);
+    window.addEventListener('load',function(){ settle(id,150); });
+  }
+})();
+</script>
 <script src="search.js" defer></script>
 </body>
 </html>
