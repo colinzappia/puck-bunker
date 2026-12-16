@@ -267,6 +267,7 @@ ${JSON.stringify({
 </style>
 <script src="/traffic.js"></script>
 <script src="/badges.js" defer></script>
+<script src="/join.js" defer></script>
 </head>
 <body>
   <div class="radar-sweep" aria-hidden="true"></div>
