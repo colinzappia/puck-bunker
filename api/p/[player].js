@@ -470,6 +470,7 @@ ${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
 </style>
 <script src="/traffic.js"></script>
 <script src="/badges.js" defer></script>
+<script src="/join.js" defer></script>
 </head>
 <body>
   <div class="deco" aria-hidden="true">
