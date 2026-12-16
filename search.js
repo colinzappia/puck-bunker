@@ -182,8 +182,17 @@
       if (!s) return null;
       return byPlayer[s] || (byPlayer[s] = { slug: s, name: name, pos: "", team: "", league: "", rank: null, grade: "", reports: [] });
     }
+    // The board sometimes lists a player as "Last, First". Match each board row to its linked
+    // report when it has one, otherwise flip "Last, First" so it merges with the reports.
+    var repById = {};
+    (store.reports || []).forEach(function (r) { repById[r.id] = r; });
+    function flip(n) {
+      var m = String(n || "").split(",");
+      return m.length === 2 && m[0].trim() && m[1].trim() ? m[1].trim() + " " + m[0].trim() : String(n || "");
+    }
     (store.board || []).forEach(function (b) {
-      var p = slot(b.name); if (!p) return;
+      var linked = b.report_id && repById[b.report_id];
+      var p = slot(linked && linked.name ? linked.name : flip(b.name)); if (!p) return;
       p.rank = b.rank; p.pos = p.pos || b.position || ""; p.grade = p.grade || b.grade || "";
     });
     (store.reports || []).forEach(function (r) {
@@ -241,6 +250,7 @@
     var seen = {};
     Object.keys(byPlayer).forEach(function (k) { seen[k] = true; });
     (store.tracker || []).forEach(function (p) {
+      p = { name: flip(p.name), team: p.team, league: p.league, pos: p.pos };
       var s = slugOf(p.name);
       if (!s || seen[s]) return;
       seen[s] = true;
