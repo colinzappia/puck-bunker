@@ -183,10 +183,10 @@
   nav ul a{ color:var(--ice-dim); transition:color .15s, text-shadow .15s; position:relative; }
   nav ul a:hover{ color:var(--cyan); text-shadow:0 0 10px rgba(220,221,221,0.6); }
   .nav-links{ display:flex; align-items:center; }
-  @media (max-width:860px){ .nav-links{display:none;} }
+  @media (max-width:920px){ .nav-links{display:none;} }
   .brand, nav ul a, .dropdown-trigger{ white-space:nowrap; }
   nav ul{ gap:22px; }
-  @media (min-width:861px) and (max-width:1160px){
+  @media (min-width:921px) and (max-width:1160px){
     nav{ padding:14px 18px; }
     nav ul{ gap:14px; font-size:12px; letter-spacing:0.05em; }
     .brand{ font-size:18px; }
@@ -209,7 +209,7 @@
   .menu-toggle.open span:nth-child(1){ top:19px; transform:rotate(45deg); }
   .menu-toggle.open span:nth-child(2){ opacity:0; }
   .menu-toggle.open span:nth-child(3){ top:19px; transform:rotate(-45deg); }
-  @media (max-width:860px){ .menu-toggle{ display:flex; } }
+  @media (max-width:920px){ .menu-toggle{ display:flex; } }
 
   .mobile-panel{
     display:none;
@@ -235,7 +235,7 @@
     text-transform:uppercase; font-weight:700; letter-spacing:0.08em; color:var(--hazard);
     font-size:13px;
   }
-  @media (min-width:861px){ .mobile-panel, .menu-toggle{ display:none !important; } }
+  @media (min-width:921px){ .mobile-panel, .menu-toggle{ display:none !important; } }
 
   .dropdown{ position:relative; }
   .dropdown-trigger{
@@ -976,5 +976,6 @@
 <script src="public-reports.js"></script>
 <script>pbLoadPublished('reportsGrid', null);</script>
 
+<script src="search.js" defer></script>
 </body>
 </html>
