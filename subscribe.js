@@ -35,9 +35,11 @@ var BUTTONDOWN_USERNAME = "puckbunker";
       var email = (input.value || '').trim().toLowerCase();
       if (trap && trap.value) { say("You're in. Watch your inbox.", true); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { say('That email address doesn’t look right.', false); return; }
-      if (typeof puckBunkerDB === 'undefined') { say('Sign-up is unavailable right now. Try again soon.', false); return; }
       btn.disabled = true; say('Adding you…', true);
       try {
+        // pages that don't load the database code up front (reports, articles) load it on demand
+        if (typeof puckBunkerDB === 'undefined' && window.pbLoadDB) { try { await window.pbLoadDB(); } catch (z) {} }
+        if (typeof puckBunkerDB === 'undefined') { say('Sign-up is unavailable right now. Try again soon.', false); btn.disabled = false; return; }
         var res = await puckBunkerDB.from('puckbunker_subscribers')
           .insert({ email: email, source: form.getAttribute('data-source') || 'site' });
         var err = res && res.error;
@@ -46,6 +48,7 @@ var BUTTONDOWN_USERNAME = "puckbunker";
         var ok = BUTTONDOWN_USERNAME ? "Almost there. Check your inbox to confirm." : "You're in. Watch your inbox.";
         say(err ? "You're already on the list." : ok, true);
         input.value = '';
+        try { localStorage.setItem('pb_subscribed', '1'); document.dispatchEvent(new Event('pb:subscribed')); } catch (x) {}
         try { if (window.gtag) gtag('event', 'sign_up', { method: 'email' }); } catch (x) {}
       } catch (x) {
         console.error('Puck Bunker: subscribe failed', x);
@@ -55,4 +58,5 @@ var BUTTONDOWN_USERNAME = "puckbunker";
     });
   }
   document.querySelectorAll('form.pb-subscribe').forEach(wire);
+  window.pbSubscribeWired = true;
 })();
