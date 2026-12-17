@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Puck Bunker — Scouting Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --black:#0B0C0D; --panel:#17181A; --panel-2:#1D1F21; --steel:#33363A; --steel-soft:#28292C;
+    --ice:#F2F2EF; --ice-dim:#B2B4B7; --hazard:#DEAE6A; --hazard-2:#AA8753; --cyan:#DCDDDD; --dim:#8B8D90;
+    --red:#C1684A; --green:#7FB08A; --radius:2px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{background:var(--black);color:var(--ice);font-family:'Archivo',sans-serif;line-height:1.45;}
+  .stencil{font-family:'Big Shoulders Stencil Display',sans-serif;text-transform:uppercase;letter-spacing:.01em;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  button,input,select,textarea{font-family:inherit;font-size:13px;color:var(--ice);}
+  button{cursor:pointer;}
+  .hidden{display:none !important;}
+
+  /* gate */
+  .gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(600px circle at 50% 0%,rgba(222,174,106,.08),transparent 60%);}
+  .gate-card{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--steel);padding:34px 30px;text-align:center;}
+  .eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.18em;color:var(--hazard);text-transform:uppercase;margin-bottom:12px;}
+  .gate-card h1{font-size:30px;margin-bottom:6px;} .gate-card p{color:var(--dim);font-size:13px;margin-bottom:18px;}
+  .gate-card input{width:100%;background:var(--black);border:1px solid var(--steel);padding:11px 12px;margin-bottom:10px;}
+  .gate-card input:focus,.f input:focus,.f select:focus,.f textarea:focus{outline:none;border-color:var(--hazard);}
+  .gate-err{color:var(--red);font-size:12px;min-height:16px;margin-top:8px;}
+
+  /* buttons */
+  .btn{background:var(--panel-2);border:1px solid var(--steel);padding:7px 11px;border-radius:var(--radius);white-space:nowrap;}
+  .btn:hover{border-color:var(--hazard);color:var(--hazard);}
+  .btn.primary{background:var(--hazard);color:#1c1608;border-color:var(--hazard);font-weight:700;}
+  .btn.primary:hover{background:#ecc080;color:#1c1608;}
+  .btn.on{border-color:var(--hazard);color:var(--hazard);background:rgba(222,174,106,.12);}
+  .btn.sm{padding:4px 8px;font-size:12px;}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+  .btn.danger:hover{border-color:var(--red);color:var(--red);}
+
+  /* layout */
+  .topbar{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--steel);background:var(--panel);flex-wrap:wrap;}
+  .topbar .brand{font-size:22px;margin-right:6px;} .topbar .brand span{color:var(--hazard);}
+  .topbar input.pname{background:var(--black);border:1px solid var(--steel);padding:6px 9px;min-width:200px;}
+  .topbar .sp{flex:1;}
+  .save-state{font-size:11px;color:var(--dim);}
+  .app{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:0;min-height:calc(100vh - 56px);}
+  .stage{padding:14px 16px;min-width:0;border-right:1px solid var(--steel);}
+  .side{background:var(--panel);display:flex;flex-direction:column;min-width:0;}
+  @media(max-width:1000px){.app{grid-template-columns:1fr;}.stage{border-right:0;}}
+
+  .vwrap{position:relative;background:#000;border:1px solid var(--steel);width:100%;max-height:68vh;margin:0 auto;}
+  .vbox{position:relative;width:100%;aspect-ratio:16/9;max-height:68vh;margin:0 auto;}
+  .vbox video{position:absolute;inset:0;width:100%;height:100%;background:#000;}
+  .vbox canvas{position:absolute;inset:0;width:100%;height:100%;}
+  .vbox.mark canvas{cursor:crosshair;}
+  .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--dim);padding:20px;flex-direction:column;gap:10px;}
+  .empty.drag{background:rgba(222,174,106,.08);}
+
+  .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;}
+  .row .lab{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-family:'JetBrains Mono',monospace;margin-right:2px;}
+  .time{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--hazard);min-width:150px;}
+  .tl{position:relative;height:50px;background:var(--panel);border:1px solid var(--steel);margin-top:10px;cursor:pointer;overflow:hidden;user-select:none;}
+  .tl .shift{position:absolute;top:2px;height:8px;background:#4C7DA8;opacity:.85;}
+  .tl .mom{position:absolute;top:13px;height:20px;border:1px solid rgba(0,0,0,.4);opacity:.9;}
+  .tl .mom.sel{outline:2px solid var(--ice);}
+  .tl .trk{position:absolute;bottom:2px;height:4px;background:var(--hazard);}
+  .tl .ph{position:absolute;top:0;bottom:0;width:2px;background:var(--ice);pointer-events:none;}
+  .tl .io{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--cyan);pointer-events:none;}
+  .legend{font-size:11px;color:var(--dim);margin-top:5px;} .legend i{display:inline-block;width:10px;height:8px;margin:0 4px 0 10px;vertical-align:middle;}
+  .hint{font-size:11px;color:var(--dim);margin-top:8px;}
+  kbd{background:var(--panel-2);border:1px solid var(--steel);padding:0 5px;font-family:'JetBrains Mono',monospace;font-size:10px;}
+
+  /* side tabs */
+  .tabs{display:flex;border-bottom:1px solid var(--steel);}
+  .tabs button{flex:1;background:none;border:0;padding:11px 4px;color:var(--dim);border-bottom:2px solid transparent;font-weight:600;}
+  .tabs button.on{color:var(--hazard);border-bottom-color:var(--hazard);}
+  .pane{padding:14px;overflow:auto;flex:1;}
+  .f{margin-bottom:10px;} .f label{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-family:'JetBrains Mono',monospace;margin-bottom:3px;}
+  .f input,.f select,.f textarea{width:100%;background:var(--black);border:1px solid var(--steel);padding:7px 9px;}
+  .f textarea{resize:vertical;min-height:70px;}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  h3{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--hazard);font-family:'JetBrains Mono',monospace;margin:16px 0 8px;font-weight:500;} h3:first-child{margin-top:0;}
+  .item{background:var(--panel-2);border:1px solid var(--steel);padding:8px 10px;margin-bottom:6px;cursor:pointer;}
+  .item.sel{border-color:var(--hazard);}
+  .item .t{display:flex;justify-content:space-between;gap:8px;font-size:13px;}
+  .item .s{font-size:11px;color:var(--dim);margin-top:2px;}
+  .tag{display:inline-block;min-width:18px;text-align:center;font-weight:800;font-family:'JetBrains Mono',monospace;padding:0 5px;color:#111;}
+  .tag.p{background:var(--green);} .tag.n{background:var(--red);} .tag.o{background:var(--hazard);}
+  .ok{color:var(--green);} .warn{color:var(--hazard);} .bad{color:var(--red);}
+  .note{font-size:12px;color:var(--ice-dim);background:var(--panel-2);border-left:3px solid var(--hazard);padding:8px 10px;margin:8px 0;}
+  .aibox{background:#14161a;border:1px dashed var(--hazard-2);padding:10px;margin-top:8px;font-size:12px;}
+  .aibox b{color:var(--hazard);}
+  .report{background:#fff;color:#16181a;padding:18px;font-family:'Archivo',sans-serif;font-size:13px;}
+  .report h1{font-size:22px;margin-bottom:2px;} .report h2{font-size:14px;margin:16px 0 6px;border-bottom:2px solid #DEAE6A;padding-bottom:3px;text-transform:uppercase;letter-spacing:.06em;}
+  .report .meta{color:#555;font-size:12px;} .report li{margin:0 0 6px 18px;} .report .nm{color:#8a2f1a;}
+  .report table{border-collapse:collapse;width:100%;font-size:12px;} .report td{border:1px solid #ccc;padding:4px 6px;}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--hazard);padding:10px 16px;z-index:50;max-width:90vw;}
+  .prog{height:6px;background:var(--steel);margin:8px 0;} .prog div{height:100%;background:var(--hazard);width:0;}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:40;padding:20px;}
+  .modal .box{background:var(--panel);border:1px solid var(--steel);max-width:520px;width:100%;max-height:80vh;overflow:auto;padding:18px;}
+</style>
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<div class="gate" id="gate">
+  <form class="gate-card" id="gateForm">
+    <div class="eyebrow">Puck Bunker · Private</div>
+    <h1 class="stencil">Scouting Studio</h1>
+    <p>Log in with your admin account.</p>
+    <input type="email" id="gEmail" placeholder="Email" autocomplete="username" required>
+    <input type="password" id="gPass" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn primary" id="gBtn" style="width:100%;padding:11px;">Log in</button>
+    <div class="gate-err" id="gErr"></div>
+  </form>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="appRoot" class="hidden">
+  <div class="topbar">
+    <div class="brand stencil">Puck Bunker <span>Studio</span></div>
+    <input class="pname" id="projName" placeholder="Project name" value="Untitled project">
+    <button class="btn" id="bSave">Save</button>
+    <button class="btn" id="bOpen">Open…</button>
+    <button class="btn" id="bNew">New</button>
+    <span class="save-state" id="saveState"></span>
+    <span class="sp"></span>
+    <a class="btn" href="admin.html" style="text-decoration:none">Admin</a>
+    <button class="btn" id="bOut">Log out</button>
+  </div>
+
+  <div class="app">
+    <div class="stage">
+      <div class="vwrap">
+        <div class="vbox" id="vbox">
+          <video id="v" playsinline preload="auto" muted></video>
+          <canvas id="ov"></canvas>
+          <div class="empty" id="empty">
+            <div class="stencil" style="font-size:24px;color:var(--ice)">Drop game clips here</div>
+            <div>or</div>
+            <button class="btn primary" id="bPick">Choose clips</button>
+            <div style="max-width:360px;font-size:12px">Clips stay on your computer. Nothing is uploaded.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btn" id="bPlay" style="min-width:64px">Play</button>
+        <button class="btn sm" data-seek="-1">−1s</button>
+        <button class="btn sm" data-seek="-0.1">−0.1</button>
+        <button class="btn sm" data-seek="0.1">+0.1</button>
+        <button class="btn sm" data-seek="1">+1s</button>
+        <select id="speed" class="btn sm"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+        <span class="time" id="timeLbl">0:00.0 / 0:00.0</span>
+        <span class="time" id="clipLbl" style="color:var(--ice-dim);min-width:0"></span>
+      </div>
+
+      <div class="tl" id="tl"></div>
+      <div class="legend"><i style="background:#4C7DA8"></i>shifts <i style="background:var(--green)"></i>+ <i style="background:var(--red)"></i>− <i style="background:var(--hazard)"></i>~ moments <i style="background:var(--hazard);height:3px"></i>tracked</div>
+
+      <div class="row">
+        <span class="lab">Player</span>
+        <button class="btn" id="bMark">1. Mark player</button>
+        <button class="btn" id="bTrackF">2. Track ▶</button>
+        <button class="btn" id="bTrackB">◀ Track</button>
+        <button class="btn" id="bStop" disabled>Stop</button>
+        <button class="btn sm" id="bClrTrack">Clear track (clip)</button>
+        <label style="font-size:12px;color:var(--dim)">size <select id="tsize" class="btn sm"><option value="s">small</option><option value="m" selected>medium</option><option value="l">large</option></select></label>
+        <label style="font-size:12px;color:var(--dim)">up to <input id="tmax" type="number" value="10" min="1" max="120" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"> s</label>
+      </div>
+      <div class="row">
+        <span class="lab">Moment</span>
+        <button class="btn" id="bIn">Set In <kbd>I</kbd></button>
+        <button class="btn" id="bOut2">Set Out <kbd>O</kbd></button>
+        <button class="btn primary" id="bAddM">Add moment <kbd>M</kbd></button>
+        <span class="lab" style="margin-left:10px">Shift</span>
+        <button class="btn" id="bShiftOn">Shift on <kbd>S</kbd></button>
+        <button class="btn" id="bShiftOff">Shift off <kbd>D</kbd></button>
+      </div>
+      <div class="hint" id="trackMsg">Click “Mark player”, then click the player on the video. Press “Track ▶” and the circle follows him until it loses him — then it stops and you re-mark. <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step.</div>
+    </div>
+
+    <div class="side">
+      <div class="tabs" id="tabs">
+        <button data-p="p1" class="on">Setup</button>
+        <button data-p="p2">Moments</button>
+        <button data-p="p3">Report</button>
+        <button data-p="p4">Render</button>
+      </div>
+
+      <!-- SETUP -->
+      <div class="pane" id="p1">
+        <h3>Player being scouted</h3>
+        <div class="two">
+          <div class="f"><label>Name</label><input id="pName" placeholder="Alexis Joseph"></div>
+          <div class="f"><label>Number</label><input id="pNum" placeholder="19" maxlength="3"></div>
+        </div>
+        <div class="two">
+          <div class="f"><label>Team</label><input id="pTeam" placeholder="Saint John Sea Dogs"></div>
+          <div class="f"><label>Jersey colour</label><input id="pCol" placeholder="white"></div>
+        </div>
+        <div class="f"><label>Position</label><input id="pPos" placeholder="F"></div>
+        <div class="f"><label>Footage scope (what this report is based on)</label><textarea id="pScope" placeholder="e.g. 4 Hudl clips, Dec 2026 vs Charlottetown"></textarea></div>
+        <h3>Clips <button class="btn sm" id="bPick2" style="float:right">Add clips</button></h3>
+        <div id="clipList"></div>
+        <h3>Shifts in this clip</h3>
+        <div id="shiftList"></div>
+        <input type="file" id="fileIn" accept="video/*" multiple class="hidden">
+      </div>
+
+      <!-- MOMENTS -->
+      <div class="pane hidden" id="p2">
+        <h3>Moments <span id="mCount" style="color:var(--dim)"></span></h3>
+        <div id="momList"></div>
+        <div id="momEdit"></div>
+      </div>
+
+      <!-- REPORT -->
+      <div class="pane hidden" id="p3">
+        <div class="row" style="margin-top:0">
+          <button class="btn primary" id="bRep">Build report</button>
+          <button class="btn" id="bCopy">Copy text</button>
+          <button class="btn" id="bDlRep">Download .html</button>
+          <button class="btn" id="bAiSum">AI summary</button>
+        </div>
+        <div class="hint">Only <b>approved</b> moments go in the report. Speed, stride and gap are shown as “not measured”.</div>
+        <div id="aiSumBox"></div>
+        <div id="repOut" style="margin-top:10px"></div>
+      </div>
+
+      <!-- RENDER -->
+      <div class="pane hidden" id="p4">
+        <h3>Make the video</h3>
+        <div class="f"><label>Which moments</label>
+          <select id="rWhich"><option value="approved">Approved only</option><option value="all">All moments</option></select></div>
+        <div class="two">
+          <div class="f"><label>Intro card</label><select id="rIntro"><option value="1">Yes</option><option value="0">No</option></select></div>
+          <div class="f"><label>Captions</label><select id="rCap"><option value="1">Yes</option><option value="0">No</option></select></div>
+        </div>
+        <div class="note">Rendering plays the clips in real time and records them, so it takes as long as the video. <b>Keep this tab in front</b> until it finishes. Output is silent for now.</div>
+        <button class="btn primary" id="bRender">Render video</button>
+        <button class="btn" id="bCancelR" disabled>Cancel</button>
+        <div class="prog" id="rProg"><div></div></div>
+        <div id="rMsg" class="hint"></div>
+        <div id="rOut"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ======================================================================
+   Puck Bunker Scouting Studio — runs in your browser. Video never uploaded.
+   ====================================================================== */
+const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
+const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+const fmt = (t) => { t = Math.max(0, +t || 0); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+const fmtS = (t) => { t = Math.max(0, Math.round(+t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+
+const CATS = ['Skating','Puck skills','Hockey sense','Offensive play','Defensive play','Transition','Positioning / gap','Compete','Shot','Other'];
+const MEASURE_NOT_DONE = [
+  ['Skating speed / top speed', 'Needs camera calibration and rink reference points.'],
+  ['Stride length, frequency, extension', 'Not reliable on a high, panning, small-player feed.'],
+  ['Gap control (distance to opponent)', 'Needs calibrated rink geometry.'],
+  ['Stick blade position / angles', 'Not measurable at this resolution — judged by eye only.']
+];
+
+let S = newState();
+function newState() {
+  return { id: null, name: 'Untitled project', player: { name: '', number: '', team: '', colour: '', position: '' }, scope: '',
+           clips: [], tracks: {}, shifts: [], moments: [], summary: null, circle: 0.035 };
+}
+let curId = null, selMoment = null, mode = null, markIn = null, markOut = null, shiftStart = null;
+let trackingStop = false, tracking = false, renderCancel = false, rendering = false, dirty = false;
+const v = $('v'), ov = $('ov'), octx = ov.getContext('2d');
+
+/* ---------- auth ---------- */
+async function showApp() {
+  $('gate').classList.add('hidden'); $('appRoot').classList.remove('hidden');
+  restoreAutosave(); refreshAll(); sizeOverlay();
+}
+function showGate(msg) { $('appRoot').classList.add('hidden'); $('gate').classList.remove('hidden'); $('gErr').textContent = msg || ''; }
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('gErr').textContent = ''; $('gBtn').disabled = true; $('gBtn').textContent = 'Logging in…';
+  const { error } = await sb.auth.signInWithPassword({ email: $('gEmail').value.trim(), password: $('gPass').value });
+  $('gBtn').disabled = false; $('gBtn').textContent = 'Log in';
+  if (error) { $('gErr').textContent = error.message || 'Login failed.'; return; }
+  showApp();
+});
+$('bOut').onclick = async () => { await sb.auth.signOut(); showGate(); };
+sb.auth.getSession().then(({ data }) => { if (data && data.session) showApp(); });
+async function token() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; }
+
+function toast(msg, ms) {
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d);
+  setTimeout(() => d.remove(), ms || 3500);
+}
+
+/* ---------- clips ---------- */
+const curClip = () => S.clips.find((c) => c.id === curId) || null;
+function addFiles(files) {
+  const list = [...files].filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
+  if (!list.length) { toast('No video files found.'); return; }
+  let first = null;
+  list.forEach((f) => {
+    // relink to a saved project clip with the same name + size
+    let c = S.clips.find((x) => !x.url && x.name === f.name && (!x.size || x.size === f.size));
+    if (!c) { c = { id: uid(), name: f.name, size: f.size, duration: 0 }; S.clips.push(c); }
+    c.file = f; c.url = URL.createObjectURL(f); c.size = f.size;
+    const probe = document.createElement('video'); probe.preload = 'metadata'; probe.src = c.url;
+    probe.onloadedmetadata = () => { c.duration = probe.duration; c.w = probe.videoWidth; c.h = probe.videoHeight; refreshAll(); };
+    if (!first) first = c;
+  });
+  if (!curId || !curClip() || !curClip().url) loadClip(first.id);
+  changed(); refreshAll();
+}
+function loadClip(id) {
+  const c = S.clips.find((x) => x.id === id); if (!c) return Promise.resolve();
+  curId = id; markIn = markOut = null; shiftStart = null;
+  if (!c.url) { v.removeAttribute('src'); v.load(); $('empty').classList.remove('hidden'); $('empty').firstElementChild.textContent = 'Re-add “' + c.name + '”'; refreshAll(); return Promise.resolve(); }
+  $('empty').classList.add('hidden');
+  return new Promise((res) => {
+    const done = () => { v.removeEventListener('loadedmetadata', done); $('vbox').style.aspectRatio = (v.videoWidth || 16) + '/' + (v.videoHeight || 9); sizeOverlay(); c.duration = v.duration; refreshAll(); res(); };
+    v.addEventListener('loadedmetadata', done); v.src = c.url; v.load();
+  });
+}
+function seek(t) {
+  return new Promise((res) => {
+    t = Math.max(0, Math.min(v.duration || 0, t));
+    if (Math.abs(v.currentTime - t) < 0.001 && v.readyState >= 2) return res();
+    let to = setTimeout(() => { v.removeEventListener('seeked', h); res(); }, 2500);
+    const h = () => { clearTimeout(to); v.removeEventListener('seeked', h); res(); };
+    v.addEventListener('seeked', h); v.currentTime = t;
+  });
+}
+$('bPick').onclick = $('bPick2').onclick = () => $('fileIn').click();
+$('fileIn').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+['dragover', 'dragenter'].forEach((ev) => $('vbox').addEventListener(ev, (e) => { e.preventDefault(); $('empty').classList.add('drag'); }));
+['dragleave', 'drop'].forEach((ev) => $('vbox').addEventListener(ev, (e) => { e.preventDefault(); $('empty').classList.remove('drag'); }));
+$('vbox').addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+
+/* ---------- tracks ---------- */
+const GAP = 0.45;
+function interp(pts, t) {
+  if (!pts || !pts.length) return null;
+  let lo = 0, hi = pts.length - 1;
+  if (t < pts[0].t - 0.25 || t > pts[hi].t + 0.25) return null;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t <= t) lo = mid; else hi = mid; }
+  const a = pts[lo], b = pts[hi];
+  if (a === b) return { x: a.x, y: a.y };
+  if (t <= a.t) return Math.abs(t - a.t) <= 0.25 ? { x: a.x, y: a.y } : null;
+  if (t >= b.t) return Math.abs(t - b.t) <= 0.25 ? { x: b.x, y: b.y } : null;
+  if (b.t - a.t > GAP) { const da = t - a.t, db = b.t - t; if (Math.min(da, db) > 0.25) return null; return da < db ? { x: a.x, y: a.y } : { x: b.x, y: b.y }; }
+  const k = (t - a.t) / (b.t - a.t); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+}
+function putPoint(pts, p) {
+  const i = pts.findIndex((q) => Math.abs(q.t - p.t) < 0.04);
+  if (i >= 0) pts[i] = p; else { pts.push(p); pts.sort((a, b) => a.t - b.t); }
+}
+const trackOf = (cid) => S.tracks[cid] || (S.tracks[cid] = []);
+
+/* ---------- overlay drawing (shared with render) ---------- */
+function drawMarks(ctx, W, H, cid, t, m) {
+  const p = interp(S.tracks[cid], t);
+  if (p) {
+    const r = Math.max(10, S.circle * W);
+    const x = p.x * W, y = p.y * H;
+    ctx.save(); ctx.lineWidth = Math.max(2, W / 400); ctx.strokeStyle = '#DEAE6A'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 7, y - r * 1.25 - 14); ctx.lineTo(x + 7, y - r * 1.25 - 14); ctx.lineTo(x, y - r * 1.25 - 3); ctx.closePath(); ctx.fillStyle = '#DEAE6A'; ctx.fill();
+    ctx.restore();
+  }
+  if (m && m.arrow && t >= m.start - 0.05 && t <= m.end + 0.05 && (m.freeze == null || Math.abs(t - m.freeze) < 0.15 || m._holdFreeze)) {
+    const a = m.arrow; const x1 = a.x1 * W, y1 = a.y1 * H, x2 = a.x2 * W, y2 = a.y2 * H;
+    const ang = Math.atan2(y2 - y1, x2 - x1), hs = Math.max(12, W / 70);
+    ctx.save(); ctx.strokeStyle = ctx.fillStyle = '#F2F2EF'; ctx.lineWidth = Math.max(3, W / 300); ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - hs * Math.cos(ang - 0.45), y2 - hs * Math.sin(ang - 0.45)); ctx.lineTo(x2 - hs * Math.cos(ang + 0.45), y2 - hs * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+function sizeOverlay() {
+  const r = $('vbox').getBoundingClientRect();
+  ov.width = Math.max(2, Math.round(r.width)); ov.height = Math.max(2, Math.round(r.height));
+}
+window.addEventListener('resize', sizeOverlay);
+function overlayLoop() {
+  octx.clearRect(0, 0, ov.width, ov.height);
+  const c = curClip();
+  if (c && c.url) {
+    const m = S.moments.find((x) => x.id === selMoment);
+    drawMarks(octx, ov.width, ov.height, c.id, v.currentTime, m && m.clip === c.id ? m : null);
+    if (drag) { octx.strokeStyle = '#F2F2EF'; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(drag.x1 * ov.width, drag.y1 * ov.height); octx.lineTo(drag.x2 * ov.width, drag.y2 * ov.height); octx.stroke(); }
+  }
+  // transport labels
+  const dur = v.duration || 0;
+  $('timeLbl').textContent = fmt(v.currentTime) + ' / ' + fmt(dur);
+  $('bPlay').textContent = v.paused ? 'Play' : 'Pause';
+  const ph = document.querySelector('#tl .ph'); if (ph && dur) ph.style.left = (v.currentTime / dur * 100) + '%';
+  requestAnimationFrame(overlayLoop);
+}
+requestAnimationFrame(overlayLoop);
+
+/* ---------- mouse on overlay: mark player / draw arrow ---------- */
+let drag = null;
+function rel(e) { const r = ov.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; }
+ov.addEventListener('mousedown', (e) => {
+  const c = curClip(); if (!c || !c.url) return;
+  const p = rel(e);
+  if (mode === 'mark') {
+    putPoint(trackOf(c.id), { t: +v.currentTime.toFixed(2), x: +p.x.toFixed(4), y: +p.y.toFixed(4), m: 1 });
+    setMode(null); changed(); renderTimeline();
+    $('trackMsg').textContent = 'Marked at ' + fmt(v.currentTime) + '. Press “Track ▶” to follow him forward, or “◀ Track” to go backward.';
+  } else if (mode === 'arrow') { drag = { x1: p.x, y1: p.y, x2: p.x, y2: p.y }; }
+});
+ov.addEventListener('mousemove', (e) => { if (drag) { const p = rel(e); drag.x2 = p.x; drag.y2 = p.y; } });
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  const m = S.moments.find((x) => x.id === selMoment);
+  if (m && Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1) > 0.02) { m.arrow = { x1: +drag.x1.toFixed(4), y1: +drag.y1.toFixed(4), x2: +drag.x2.toFixed(4), y2: +drag.y2.toFixed(4) }; changed(); renderMomEdit(); }
+  drag = null; setMode(null);
+});
+function setMode(m) { mode = m; $('bMark').classList.toggle('on', m === 'mark'); $('vbox').classList.toggle('mark', !!m); const a = $('bArrow'); if (a) a.classList.toggle('on', m === 'arrow'); }
+$('bMark').onclick = () => { if (!curClip() || !curClip().url) return toast('Add a clip first.'); setMode(mode === 'mark' ? null : 'mark'); if (mode === 'mark') { v.pause(); $('trackMsg').textContent = 'Click the player on the video (pause on a frame where you can clearly see him).'; } };
+
+/* ---------- tracking (template matching) ---------- */
+const TPL = { s: [20, 32], m: [28, 44], l: [38, 58] };
+const WORK_W = 960, STEP = 0.2, THRESH = 0.62, RADIUS = 38;
+async function frameGray(t, wc, wx) {
+  await seek(t);
+  wx.drawImage(v, 0, 0, wc.width, wc.height);
+  const d = wx.getImageData(0, 0, wc.width, wc.height).data, g = new Float32Array(wc.width * wc.height);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return g;
+}
+function cutPatch(g, W, H, cx, cy, tw, th) {
+  const x0 = Math.round(cx - tw / 2), y0 = Math.round(cy - th / 2); if (x0 < 0 || y0 < 0 || x0 + tw > W || y0 + th > H) return null;
+  const p = new Float32Array(tw * th);
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) p[y * tw + x] = g[(y0 + y) * W + x0 + x];
+  return p;
+}
+function matchStep(g, W, H, tpl, tw, th, cx, cy) {
+  // normalised cross-correlation on every 2nd pixel, within RADIUS of the last position
+  const idx = []; for (let y = 0; y < th; y += 2) for (let x = 0; x < tw; x += 2) idx.push(y * tw + x);
+  const n = idx.length; let tm = 0; for (const i of idx) tm += tpl[i]; tm /= n;
+  let tv = 0; const tz = new Float32Array(n); idx.forEach((i, k) => { tz[k] = tpl[i] - tm; tv += tz[k] * tz[k]; });
+  if (tv < 1) return { score: 0 };
+  const offs = []; for (let y = 0; y < th; y += 2) for (let x = 0; x < tw; x += 2) offs.push(y * W + x);
+  let best = -1, bx = cx, by = cy;
+  const x0c = Math.round(cx - tw / 2), y0c = Math.round(cy - th / 2);
+  for (let dy = -RADIUS; dy <= RADIUS; dy++) {
+    const y0 = y0c + dy; if (y0 < 0 || y0 + th > H) continue;
+    for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+      const x0 = x0c + dx; if (x0 < 0 || x0 + tw > W) continue;
+      const base = y0 * W + x0; let s = 0, sq = 0, sc = 0;
+      for (let k = 0; k < n; k++) { const val = g[base + offs[k]]; s += val; sq += val * val; sc += val * tz[k]; }
+      const vv = sq - s * s / n; if (vv < 1) continue;
+      const ratio = Math.sqrt(vv / tv); if (ratio < 0.55 || ratio > 1.8) continue; // flat ice or a very different patch is not him
+      const score = sc / Math.sqrt(vv * tv);
+      if (score > best) { best = score; bx = x0 + tw / 2; by = y0 + th / 2; }
+    }
+  }
+  return { score: best, x: bx, y: by };
+}
+async function runTrack(dir) {
+  const c = curClip(); if (!c || !c.url) return toast('Add a clip first.');
+  if (tracking || rendering) return;
+  const pts = trackOf(c.id), start = interp(pts, v.currentTime);
+  if (!start) { toast('Mark the player on this frame first (1. Mark player).'); return; }
+  v.pause(); tracking = true; trackingStop = false; $('bStop').disabled = false;
+  const WW = WORK_W, WH = Math.round(WW * v.videoHeight / v.videoWidth);
+  const wc = document.createElement('canvas'); wc.width = WW; wc.height = WH; const wx = wc.getContext('2d', { willReadFrequently: true });
+  const [tw, th] = TPL[$('tsize').value] || TPL.m;
+  const maxS = Math.max(1, +$('tmax').value || 10);
+  let t = v.currentTime, t0 = t, cx = start.x * WW, cy = start.y * WH, why = 'reached the limit', n = 0;
+  let g = await frameGray(t, wc, wx), tpl = cutPatch(g, WW, WH, cx, cy, tw, th);
+  if (!tpl) { tracking = false; $('bStop').disabled = true; return toast('Too close to the edge — mark a little further in.'); }
+  while (true) {
+    if (trackingStop) { why = 'stopped'; break; }
+    t = +(t + dir * STEP).toFixed(2);
+    if (t < 0 || t > v.duration - 0.05) { why = 'reached the end of the clip'; break; }
+    if (Math.abs(t - t0) > maxS) break;
+    g = await frameGray(t, wc, wx);
+    const r = matchStep(g, WW, WH, tpl, tw, th, cx, cy);
+    if (!(r.score >= THRESH)) { why = 'lost him at ' + fmt(t - dir * STEP) + ' (match ' + (r.score > 0 ? r.score.toFixed(2) : 'none') + ')'; break; }
+    cx = r.x; cy = r.y; n++;
+    putPoint(pts, { t, x: +(cx / WW).toFixed(4), y: +(cy / WH).toFixed(4) });
+    if (r.score > 0.85) { const np = cutPatch(g, WW, WH, cx, cy, tw, th); if (np) for (let i = 0; i < tpl.length; i++) tpl[i] = 0.85 * tpl[i] + 0.15 * np[i]; }
+    if (n % 3 === 0) renderTimeline();
+  }
+  tracking = false; $('bStop').disabled = true; changed(); renderTimeline(); refreshClips();
+  $('trackMsg').textContent = 'Tracking ' + why + ' — ' + n + ' steps. Scrub to check the circle is on the right skater; if it drifted, go to the last good frame, re-mark and track again.';
+}
+$('bTrackF').onclick = () => runTrack(1);
+$('bTrackB').onclick = () => runTrack(-1);
+$('bStop').onclick = () => { trackingStop = true; };
+$('bClrTrack').onclick = () => { const c = curClip(); if (c && confirm('Clear all tracking points for this clip?')) { S.tracks[c.id] = []; changed(); renderTimeline(); refreshClips(); } };
+
+/* ---------- transport ---------- */
+$('bPlay').onclick = () => { if (!v.src) return; v.paused ? v.play() : v.pause(); };
+document.querySelectorAll('[data-seek]').forEach((b) => b.onclick = () => { v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + parseFloat(b.dataset.seek))); });
+$('speed').onchange = () => { v.playbackRate = parseFloat($('speed').value); };
+document.addEventListener('keydown', (e) => {
+  if (!$('gate').classList.contains('hidden') || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); $('bPlay').click(); }
+  else if (k === 'arrowleft') { e.preventDefault(); v.pause(); v.currentTime = Math.max(0, v.currentTime - (e.shiftKey ? 1 : 0.1)); }
+  else if (k === 'arrowright') { e.preventDefault(); v.pause(); v.currentTime = Math.min(v.duration || 0, v.currentTime + (e.shiftKey ? 1 : 0.1)); }
+  else if (k === 'i') $('bIn').click(); else if (k === 'o') $('bOut2').click(); else if (k === 'm') $('bAddM').click();
+  else if (k === 's') $('bShiftOn').click(); else if (k === 'd') $('bShiftOff').click();
+});
+
+/* ---------- timeline ---------- */
+function renderTimeline() {
+  const tl = $('tl'), c = curClip(), dur = (c && v.duration) || (c && c.duration) || 0;
+  tl.innerHTML = '';
+  if (!c || !dur) return;
+  const pc = (t) => (Math.max(0, Math.min(dur, t)) / dur * 100);
+  S.shifts.filter((s) => s.clip === c.id).forEach((s) => { const d = document.createElement('div'); d.className = 'shift'; d.style.left = pc(s.in) + '%'; d.style.width = (pc(s.out) - pc(s.in)) + '%'; tl.appendChild(d); });
+  S.moments.filter((m) => m.clip === c.id).forEach((m) => { const d = document.createElement('div'); d.className = 'mom' + (m.id === selMoment ? ' sel' : ''); d.style.left = pc(m.start) + '%'; d.style.width = Math.max(0.6, pc(m.end) - pc(m.start)) + '%'; d.style.background = m.tag === '+' ? 'var(--green)' : m.tag === '-' ? 'var(--red)' : 'var(--hazard)'; d.dataset.mid = m.id; tl.appendChild(d); });
+  const pts = (S.tracks[c.id] || []); let seg = null;
+  const flush = () => { if (!seg) return; const d = document.createElement('div'); d.className = 'trk'; d.style.left = pc(seg.a) + '%'; d.style.width = Math.max(0.3, pc(seg.b) - pc(seg.a)) + '%'; tl.appendChild(d); seg = null; };
+  pts.forEach((p) => { if (seg && p.t - seg.b <= GAP) seg.b = p.t; else { flush(); seg = { a: p.t, b: p.t }; } }); flush();
+  [markIn, markOut].forEach((t) => { if (t != null) { const d = document.createElement('div'); d.className = 'io'; d.style.left = pc(t) + '%'; tl.appendChild(d); } });
+  const ph = document.createElement('div'); ph.className = 'ph'; tl.appendChild(ph);
+}
+$('tl').addEventListener('click', (e) => {
+  const c = curClip(); if (!c || !v.duration) return;
+  const mid = e.target.dataset && e.target.dataset.mid; if (mid) { selectMoment(mid, true); return; }
+  const r = $('tl').getBoundingClientRect(); v.pause(); v.currentTime = (e.clientX - r.left) / r.width * v.duration;
+});
+v.addEventListener('loadedmetadata', renderTimeline);
+
+/* ---------- shifts ---------- */
+$('bShiftOn').onclick = () => { if (!curClip()) return; shiftStart = +v.currentTime.toFixed(1); toast('Shift started at ' + fmt(shiftStart) + ' — press “Shift off” when he leaves the ice.'); };
+$('bShiftOff').onclick = () => {
+  const c = curClip(); if (!c) return;
+  if (shiftStart == null) return toast('Press “Shift on” first.');
+  const out = +v.currentTime.toFixed(1); if (out <= shiftStart) return toast('Shift off must be after shift on.');
+  S.shifts.push({ id: uid(), clip: c.id, in: shiftStart, out }); shiftStart = null; changed(); refreshAll();
+};
+
+/* ---------- moments ---------- */
+$('bIn').onclick = () => { markIn = +v.currentTime.toFixed(1); if (markOut != null && markOut <= markIn) markOut = null; renderTimeline(); toast('In: ' + fmt(markIn), 1500); };
+$('bOut2').onclick = () => { markOut = +v.currentTime.toFixed(1); if (markIn != null && markIn >= markOut) markIn = null; renderTimeline(); toast('Out: ' + fmt(markOut), 1500); };
+$('bAddM').onclick = () => {
+  const c = curClip(); if (!c) return toast('Add a clip first.');
+  let a = markIn != null ? markIn : +v.currentTime.toFixed(1), b = markOut != null ? markOut : Math.min(v.duration, a + 4);
+  if (b <= a) b = Math.min(v.duration, a + 4);
+  const m = { id: uid(), clip: c.id, start: a, end: +b.toFixed(1), tag: '~', cat: 'Other', note: '', slow: false, freeze: null, arrow: null, approved: false, ai: null };
+  S.moments.push(m); markIn = markOut = null; changed(); selectMoment(m.id, false); tab('p2');
+};
+function selectMoment(id, seekTo) {
+  selMoment = id; const m = S.moments.find((x) => x.id === id);
+  if (m && m.clip !== curId) { loadClip(m.clip).then(() => { if (seekTo) { v.pause(); v.currentTime = m.start; } renderTimeline(); }); }
+  else if (m && seekTo) { v.pause(); v.currentTime = m.start; }
+  renderMomList(); renderMomEdit(); renderTimeline(); if (!document.querySelector('#p2:not(.hidden)')) tab('p2');
+}
+const clipName = (id) => { const c = S.clips.find((x) => x.id === id); return c ? c.name : '(missing clip)'; };
+function renderMomList() {
+  const ms = [...S.moments].sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
+  $('mCount').textContent = '(' + S.moments.length + ', ' + S.moments.filter((m) => m.approved).length + ' approved)';
+  $('momList').innerHTML = ms.length ? ms.map((m) => '<div class="item ' + (m.id === selMoment ? 'sel' : '') + '" data-id="' + m.id + '"><div class="t"><span><span class="tag ' + (m.tag === '+' ? 'p' : m.tag === '-' ? 'n' : 'o') + '">' + (m.tag === '-' ? '−' : m.tag) + '</span> ' + esc(m.cat) + '</span><span class="mono">' + fmt(m.start) + '–' + fmt(m.end) + '</span></div><div class="s">' + esc(clipName(m.clip)) + (m.approved ? ' · <span class="ok">approved</span>' : ' · draft') + '</div>' + (m.note ? '<div class="s" style="color:var(--ice-dim)">' + esc(m.note.slice(0, 90)) + (m.note.length > 90 ? '…' : '') + '</div>' : '') + '</div>').join('') : '<div class="hint">No moments yet. Set In / Out on the video and press “Add moment”.</div>';
+  $('momList').querySelectorAll('.item').forEach((el) => el.onclick = () => selectMoment(el.dataset.id, true));
+}
+function renderMomEdit() {
+  const m = S.moments.find((x) => x.id === selMoment), el = $('momEdit');
+  if (!m) { el.innerHTML = ''; return; }
+  el.innerHTML =
+    '<h3>Edit moment</h3>' +
+    '<div class="two"><div class="f"><label>Tag</label><select id="mTag"><option value="+">+ strength</option><option value="-">− concern</option><option value="~">~ neutral / note</option></select></div>' +
+    '<div class="f"><label>Category</label><select id="mCat">' + CATS.map((c) => '<option>' + c + '</option>').join('') + '</select></div></div>' +
+    '<div class="two"><div class="f"><label>Start (s)</label><input id="mStart" type="number" step="0.1" value="' + m.start + '"></div><div class="f"><label>End (s)</label><input id="mEnd" type="number" step="0.1" value="' + m.end + '"></div></div>' +
+    '<div class="f"><label>Observation (your words)</label><textarea id="mNote" placeholder="What he does, why it matters.">' + esc(m.note) + '</textarea></div>' +
+    '<div class="row" style="margin-top:0"><label style="font-size:12px"><input type="checkbox" id="mSlow"' + (m.slow ? ' checked' : '') + '> slow-mo in video</label>' +
+    '<button class="btn sm" id="mFreeze">' + (m.freeze != null ? 'Freeze @ ' + fmt(m.freeze) + ' (reset)' : 'Freeze at current frame') + '</button>' +
+    '<button class="btn sm" id="bArrow">Draw arrow</button>' + (m.arrow ? '<button class="btn sm" id="mNoArrow">Remove arrow</button>' : '') + '</div>' +
+    '<div class="row"><button class="btn sm" id="mPlay">▶ Play moment</button><button class="btn sm" id="mAi">AI suggest</button>' +
+    '<label style="font-size:12px"><input type="checkbox" id="mOk"' + (m.approved ? ' checked' : '') + '> <b>approved</b></label>' +
+    '<button class="btn sm danger" id="mDel" style="margin-left:auto">Delete</button></div>' +
+    '<div id="aiOut"></div>';
+  $('mTag').value = m.tag; $('mCat').value = m.cat;
+  const bind = (id, fn, ev) => $(id).addEventListener(ev || 'input', fn);
+  bind('mTag', () => { m.tag = $('mTag').value; upd(); }, 'change'); bind('mCat', () => { m.cat = $('mCat').value; upd(); }, 'change');
+  bind('mStart', () => { m.start = +$('mStart').value || 0; upd(); }, 'change'); bind('mEnd', () => { m.end = +$('mEnd').value || m.start + 1; upd(); }, 'change');
+  bind('mNote', () => { m.note = $('mNote').value; changed(); });
+  bind('mSlow', () => { m.slow = $('mSlow').checked; changed(); }, 'change');
+  bind('mOk', () => { m.approved = $('mOk').checked; upd(); }, 'change');
+  $('mFreeze').onclick = () => { m.freeze = (m.freeze != null && Math.abs(m.freeze - v.currentTime) < 0.05) ? null : +v.currentTime.toFixed(2); upd(); renderMomEdit(); };
+  $('bArrow').onclick = () => { if (!curClip() || curClip().id !== m.clip) return toast('Open the moment first.'); v.pause(); v.currentTime = m.freeze != null ? m.freeze : v.currentTime; setMode(mode === 'arrow' ? null : 'arrow'); toast('Drag on the video from the tail to the head of the arrow.'); };
+  if ($('mNoArrow')) $('mNoArrow').onclick = () => { m.arrow = null; changed(); renderMomEdit(); };
+  $('mPlay').onclick = async () => { await loadClipIf(m.clip); await seek(m.start); v.playbackRate = m.slow ? 0.5 : parseFloat($('speed').value); v.play(); const stop = () => { if (v.currentTime >= m.end || v.paused) { v.pause(); v.playbackRate = parseFloat($('speed').value); clearInterval(iv); } }; const iv = setInterval(stop, 40); };
+  $('mDel').onclick = () => { if (confirm('Delete this moment?')) { S.moments = S.moments.filter((x) => x !== m); selMoment = null; changed(); refreshAll(); } };
+  $('mAi').onclick = () => aiMoment(m);
+  if (m.ai) showAi(m);
+  function upd() { changed(); renderMomList(); renderTimeline(); }
+}
+async function loadClipIf(id) { if (curId !== id) await loadClip(id); }
+
+/* ---------- AI helper ---------- */
+async function capFrame(t, c, m, W, crop) {
+  await seek(t);
+  const cv = document.createElement('canvas'); const x = cv.getContext('2d');
+  const vw = v.videoWidth, vh = v.videoHeight; const p = interp(S.tracks[c.id], t);
+  if (crop && p) {
+    const cw = vw * 0.2, ch = vh * 0.3; let sx = Math.min(vw - cw, Math.max(0, p.x * vw - cw / 2)), sy = Math.min(vh - ch, Math.max(0, p.y * vh - ch / 2));
+    cv.width = 600; cv.height = Math.round(600 * ch / cw); x.drawImage(v, sx, sy, cw, ch, 0, 0, cv.width, cv.height);
+  } else {
+    cv.width = W; cv.height = Math.round(W * vh / vw); x.drawImage(v, 0, 0, cv.width, cv.height); drawMarks(x, cv.width, cv.height, c.id, t, m);
+  }
+  return cv.toDataURL('image/jpeg', 0.72);
+}
+async function aiMoment(m) {
+  const c = S.clips.find((x) => x.id === m.clip); if (!c || !c.url) return toast('Re-add this clip first.');
+  await loadClipIf(c.id); const tk = await token(); if (!tk) return toast('Please log in again.');
+  $('aiOut').innerHTML = '<div class="aibox">Capturing frames and asking the AI…</div>'; $('mAi').disabled = true;
+  try {
+    const span = m.end - m.start, times = [m.start, m.start + span / 3, m.start + 2 * span / 3, m.end].map((t) => Math.min(v.duration - 0.05, t));
+    const frames = [];
+    for (let i = 0; i < times.length; i++) frames.push({ label: 'full frame ' + fmt(times[i]), img: await capFrame(times[i], c, m, 960, false) });
+    if (interp(S.tracks[c.id], times[1])) frames.push({ label: 'close-up ' + fmt(times[1]), img: await capFrame(times[1], c, m, 960, true) });
+    const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+      body: JSON.stringify({ mode: 'moment', player: S.player, context: { clip: c.name, start: m.start, end: m.end, category: m.cat, tag: m.tag, note: m.note }, frames }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+    m.ai = j.result; changed(); showAi(m);
+  } catch (e) { $('aiOut').innerHTML = '<div class="aibox bad">' + esc(e.message) + '</div>'; }
+  $('mAi') && ($('mAi').disabled = false);
+}
+function showAi(m) {
+  const a = m.ai; if (!a) return;
+  const list = (a.cannot_assess || []).map((x) => '<li>' + esc(x) + '</li>').join('');
+  $('aiOut').innerHTML = '<div class="aibox"><b>AI draft — check against the video</b><br>' +
+    '<b>ID check:</b> ' + esc(a.identity_check) + '<br><b>What he does:</b> ' + esc(a.what_he_does) + '<br><b>Why it matters:</b> ' + esc(a.why_it_matters) +
+    '<br><b>Translation:</b> ' + esc(a.translation) + (a.development_focus ? '<br><b>Development:</b> ' + esc(a.development_focus) : '') +
+    '<br><b>Confidence:</b> ' + esc(a.confidence) + (list ? '<br><b>Cannot assess:</b><ul style="margin-left:18px">' + list + '</ul>' : '') +
+    '<div class="row"><button class="btn sm" id="aiUse">Use as my note</button><button class="btn sm" id="aiApp">Append to my note</button></div></div>';
+  const txt = [a.what_he_does, a.why_it_matters, a.translation].filter(Boolean).join(' ');
+  $('aiUse').onclick = () => { m.note = txt; changed(); renderMomEdit(); renderMomList(); };
+  $('aiApp').onclick = () => { m.note = (m.note ? m.note + '\n' : '') + txt; changed(); renderMomEdit(); renderMomList(); };
+}
+
+/* ---------- report ---------- */
+function stats() {
+  const clips = S.clips.length, secs = S.clips.reduce((a, c) => a + (c.duration || 0), 0);
+  const sh = S.shifts.map((s) => s.out - s.in), tot = sh.reduce((a, b) => a + b, 0);
+  return { clips, secs, shifts: sh.length, shiftSecs: tot, avg: sh.length ? tot / sh.length : 0 };
+}
+function reportData() {
+  const approved = S.moments.filter((m) => m.approved).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
+  const by = {}; approved.forEach((m, i) => { m._n = i + 1; (by[m.cat] = by[m.cat] || []).push(m); });
+  return { approved, by, st: stats() };
+}
+function buildReport(forHtml) {
+  const p = S.player, d = reportData(), st = d.st;
+  const title = [p.name || 'Player', p.number ? '#' + p.number : '', p.position ? '(' + p.position + ')' : ''].filter(Boolean).join(' ');
+  const sample = st.secs < 180 ? 'Small sample — ' + fmtS(st.secs) + ' of footage. Treat every observation as provisional.' : 'Sample: ' + fmtS(st.secs) + ' of footage.';
+  let h = '<h1>' + esc(title) + '</h1><div class="meta">' + esc([p.team, p.colour && ('jersey: ' + p.colour)].filter(Boolean).join(' · ')) + '</div>';
+  h += '<h2>Footage sample</h2><p>' + st.clips + ' clip' + (st.clips === 1 ? '' : 's') + ', ' + fmtS(st.secs) + ' total; ' + st.shifts + ' shift' + (st.shifts === 1 ? '' : 's') + ' logged' + (st.shifts ? ' (' + fmtS(st.shiftSecs) + ' on ice, avg ' + st.avg.toFixed(0) + 's)' : '') + '; ' + d.approved.length + ' approved observation' + (d.approved.length === 1 ? '' : 's') + '.</p>';
+  if (S.scope) h += '<p>' + esc(S.scope) + '</p>';
+  h += '<p class="nm"><b>' + esc(sample) + '</b></p>';
+  if (S.summary && S.summary.summary) {
+    h += '<h2>Summary</h2><p>' + esc(S.summary.summary) + '</p>';
+    const bl = (arr, t) => arr && arr.length ? '<p><b>' + t + '</b></p><ul>' + arr.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
+    h += bl(S.summary.strengths, 'Strengths') + bl(S.summary.concerns, 'Concerns') + bl(S.summary.needs_more_footage, 'Needs more footage');
+  }
+  h += '<h2>Observations</h2>';
+  if (!d.approved.length) h += '<p class="nm">No approved moments yet.</p>';
+  Object.keys(d.by).forEach((cat) => {
+    h += '<p><b>' + esc(cat) + '</b></p><ul>' + d.by[cat].map((m) => '<li><b>' + (m.tag === '-' ? '−' : m.tag) + '</b> ' + esc(m.note || '(no note)') + ' <i style="color:#666">[obs ' + m._n + ' · ' + esc(clipName(m.clip)) + ' @ ' + fmt(m.start) + ']</i></li>').join('') + '</ul>';
+  });
+  h += '<h2>Not measured</h2><table>' + MEASURE_NOT_DONE.map((r) => '<tr><td><b>' + esc(r[0]) + '</b></td><td class="nm">not measured</td><td>' + esc(r[1]) + '</td></tr>').join('') + '</table>';
+  h += '<p style="color:#666;font-size:11px;margin-top:14px">Every observation above was reviewed and approved by the scout. Timestamps point to the clip and moment each note is based on.</p>';
+  return h;
+}
+function reportText() { const d = document.createElement('div'); d.innerHTML = buildReport(); d.querySelectorAll('li').forEach((l) => l.prepend('- ')); d.querySelectorAll('h1,h2,p,tr').forEach((n) => n.append('\n')); d.querySelectorAll('td').forEach((n) => n.append(' | ')); return d.textContent.replace(/\n{3,}/g, '\n\n').trim(); }
+$('bRep').onclick = () => { $('repOut').innerHTML = '<div class="report">' + buildReport() + '</div>'; };
+$('bCopy').onclick = async () => { try { await navigator.clipboard.writeText(reportText()); toast('Report copied.'); } catch (e) { toast('Could not copy — use Download instead.'); } };
+$('bDlRep').onclick = () => {
+  const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Scouting report</title><style>body{font-family:Arial,sans-serif;max-width:760px;margin:30px auto;padding:0 16px;color:#16181a}h2{border-bottom:2px solid #DEAE6A;padding-bottom:3px;text-transform:uppercase;font-size:14px;margin-top:22px}td{border:1px solid #ccc;padding:4px 6px}table{border-collapse:collapse}.nm{color:#8a2f1a}</style></head><body>' + buildReport() + '</body></html>';
+  dl(new Blob([html], { type: 'text/html' }), (S.player.name || 'report').replace(/\W+/g, '_') + '_report.html');
+};
+function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+$('bAiSum').onclick = async () => {
+  const d = reportData(); if (!d.approved.length) return toast('Approve at least one moment first.');
+  const tk = await token(); if (!tk) return toast('Please log in again.');
+  $('aiSumBox').innerHTML = '<div class="aibox">Asking the AI…</div>';
+  try {
+    const st = d.st;
+    const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+      body: JSON.stringify({ mode: 'report', player: S.player, scope: (S.scope || '') + ' [' + st.clips + ' clips, ' + fmtS(st.secs) + ' footage]',
+        moments: d.approved.map((m) => ({ tag: m.tag, category: m.cat, clip: clipName(m.clip), at: fmt(m.start), text: m.note })) }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+    S.summary = j.result; changed(); showSummaryEditor();
+  } catch (e) { $('aiSumBox').innerHTML = '<div class="aibox bad">' + esc(e.message) + '</div>'; }
+};
+function showSummaryEditor() {
+  const s = S.summary; if (!s) { $('aiSumBox').innerHTML = ''; return; }
+  $('aiSumBox').innerHTML = '<div class="aibox"><b>AI summary draft — edit before using</b><div class="f" style="margin-top:6px"><textarea id="sumTxt" style="min-height:110px">' + esc(s.summary || '') + '</textarea></div>' +
+    '<div class="hint">' + esc(s.sample_warning || '') + '</div><div class="row"><button class="btn sm danger" id="sumDel">Remove summary</button></div></div>';
+  $('sumTxt').oninput = () => { S.summary.summary = $('sumTxt').value; changed(); };
+  $('sumDel').onclick = () => { S.summary = null; changed(); showSummaryEditor(); };
+}
+
+/* ---------- render video ---------- */
+function wrapText(x, text, maxW, maxLines) {
+  const words = String(text).split(/\s+/), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line); if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, '') + '…'; }
+  return lines;
+}
+function drawCard(x, W, H, l1, l2, l3) {
+  x.fillStyle = '#0B0C0D'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#DEAE6A'; x.fillRect(W * 0.1, H * 0.42 - 6, W * 0.8, 4);
+  x.textAlign = 'center'; x.fillStyle = '#F2F2EF'; x.font = '800 72px "Big Shoulders Stencil Display", Impact, sans-serif'; x.fillText(l1, W / 2, H * 0.36);
+  x.fillStyle = '#DEAE6A'; x.font = '600 34px Archivo, Arial, sans-serif'; x.fillText(l2 || '', W / 2, H * 0.56);
+  x.fillStyle = '#9A9C9F'; x.font = '500 24px Archivo, Arial, sans-serif'; x.fillText(l3 || '', W / 2, H * 0.66);
+  x.textAlign = 'left';
+}
+function drawFrame(x, W, H, c, m, t, opts) {
+  x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+  const vw = v.videoWidth, vh = v.videoHeight, s = Math.min(W / vw, H / vh), dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
+  x.drawImage(v, ox, oy, dw, dh);
+  x.save(); x.translate(ox, oy); drawMarks(x, dw, dh, c.id, t, m); x.restore();
+  const p = S.player; x.textBaseline = 'alphabetic';
+  x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, 0, W, 44);
+  x.fillStyle = '#DEAE6A'; x.font = '800 24px "Big Shoulders Stencil Display", Impact, sans-serif'; x.fillText('PUCK BUNKER', 18, 31);
+  x.fillStyle = '#F2F2EF'; x.font = '600 18px Archivo, Arial, sans-serif'; x.textAlign = 'right'; x.fillText([p.number && '#' + p.number, p.name].filter(Boolean).join(' '), W - 18, 29); x.textAlign = 'left';
+  if (opts.captions && (m.note || m.cat)) {
+    x.font = '500 22px Archivo, Arial, sans-serif'; const lines = m.note ? wrapText(x, m.note, W - 120, 3) : [];
+    const bh = 54 + lines.length * 28; x.fillStyle = 'rgba(11,12,13,.82)'; x.fillRect(0, H - bh, W, bh);
+    x.fillStyle = m.tag === '+' ? '#7FB08A' : m.tag === '-' ? '#C1684A' : '#DEAE6A'; x.fillRect(0, H - bh, 8, bh);
+    x.fillStyle = '#DEAE6A'; x.font = '700 18px "JetBrains Mono", monospace'; x.fillText((m.tag === '-' ? '−' : m.tag) + '  ' + m.cat.toUpperCase() + (m.slow ? '  ·  SLOW-MO' : ''), 24, H - bh + 30);
+    x.fillStyle = '#F2F2EF'; x.font = '500 22px Archivo, Arial, sans-serif'; lines.forEach((l, i) => x.fillText(l, 24, H - bh + 60 + i * 28));
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function renderVideo() {
+  const list = S.moments.filter((m) => $('rWhich').value === 'all' || m.approved).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
+  if (!list.length) return toast('No moments to render. Add and approve some first.');
+  if (list.some((m) => !(S.clips.find((c) => c.id === m.clip) || {}).url)) return toast('Some moments use clips that are not loaded. Re-add those clips first.');
+  if (typeof MediaRecorder === 'undefined') return toast('This browser cannot record video. Use Chrome.');
+  const W = 1280, H = 720, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+  const rec = new MediaRecorder(cv.captureStream(30), { mimeType: mime, videoBitsPerSecond: 6000000 }), chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const done = new Promise((res) => { rec.onstop = res; });
+  rendering = true; renderCancel = false; $('bRender').disabled = true; $('bCancelR').disabled = false; $('rOut').innerHTML = '';
+  const opts = { captions: $('rCap').value === '1' };
+  const total = list.reduce((a, m) => a + (m.end - m.start) / (m.slow ? 0.5 : 1) + (m.freeze != null ? 1.6 : 0), 0) + ($('rIntro').value === '1' ? 2.5 : 0) + 2;
+  const t0 = performance.now(); const prog = () => { const f = Math.min(1, (performance.now() - t0) / 1000 / total); $('rProg').firstElementChild.style.width = (f * 100) + '%'; };
+  const p = S.player; v.muted = true; v.pause(); const speedBefore = v.playbackRate;
+  try {
+    rec.start(250);
+    const hold = async (ms, fn) => { const end = performance.now() + ms; while (performance.now() < end && !renderCancel) { fn(); prog(); await new Promise((r) => requestAnimationFrame(r)); } };
+    if ($('rIntro').value === '1') await hold(2500, () => drawCard(x, W, H, [p.number && '#' + p.number, p.name || 'Player'].filter(Boolean).join(' '), [p.team, p.position].filter(Boolean).join(' · '), S.clips.length + ' clip' + (S.clips.length === 1 ? '' : 's') + ' · ' + list.length + ' moments · Scouted by Puck Bunker'));
+    for (let i = 0; i < list.length && !renderCancel; i++) {
+      const m = list[i], c = S.clips.find((q) => q.id === m.clip);
+      $('rMsg').textContent = 'Recording moment ' + (i + 1) + ' of ' + list.length + '…';
+      await loadClipIf(c.id); await seek(m.start); v.playbackRate = m.slow ? 0.5 : 1;
+      let froze = m.freeze == null;
+      await v.play();
+      while (!renderCancel) {
+        const t = v.currentTime; drawFrame(x, W, H, c, m, t, opts); prog();
+        if (t >= m.end || v.ended) break;
+        if (!froze && t >= m.freeze) { v.pause(); froze = true; m._holdFreeze = true; await hold(1600, () => drawFrame(x, W, H, c, m, v.currentTime, opts)); m._holdFreeze = false; await v.play(); }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      v.pause();
+    }
+    if (!renderCancel) await hold(2000, () => drawCard(x, W, H, 'Puck Bunker', 'puckbunker.com', 'NHL Draft scouting'));
+  } finally {
+    rec.stop(); await done; v.playbackRate = speedBefore; rendering = false; $('bRender').disabled = false; $('bCancelR').disabled = true;
+  }
+  if (renderCancel) { $('rMsg').textContent = 'Cancelled.'; $('rProg').firstElementChild.style.width = '0'; return; }
+  $('rProg').firstElementChild.style.width = '100%'; const ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+  const blob = new Blob(chunks, { type: mime.split(';')[0] }); const url = URL.createObjectURL(blob);
+  $('rMsg').textContent = 'Done — ' + (blob.size / 1048576).toFixed(1) + ' MB ' + ext.toUpperCase() + (ext === 'webm' ? ' (plays in Chrome/VLC; convert to MP4 if a site needs it)' : '') + '.';
+  $('rOut').innerHTML = '<video src="' + url + '" controls style="width:100%;margin-top:8px;background:#000"></video><div class="row"><button class="btn primary" id="rDl">Download video</button></div>';
+  $('rDl').onclick = () => dl(blob, (S.player.name || 'scouting').replace(/\W+/g, '_') + '_breakdown.' + ext);
+}
+$('bRender').onclick = renderVideo; $('bCancelR').onclick = () => { renderCancel = true; };
+
+/* ---------- panels / tabs ---------- */
+function tab(id) { document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.p === id)); ['p1', 'p2', 'p3', 'p4'].forEach((p) => $(p).classList.toggle('hidden', p !== id)); if (id === 'p2') { renderMomList(); renderMomEdit(); } if (id === 'p3') showSummaryEditor(); }
+document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => tab(b.dataset.p));
+[['pName', 'name'], ['pNum', 'number'], ['pTeam', 'team'], ['pCol', 'colour'], ['pPos', 'position']].forEach(([id, k]) => $(id).addEventListener('input', () => { S.player[k] = $(id).value; changed(); }));
+$('pScope').addEventListener('input', () => { S.scope = $('pScope').value; changed(); });
+$('projName').addEventListener('input', () => { S.name = $('projName').value; changed(); });
+
+function refreshClips() {
+  $('clipList').innerHTML = S.clips.length ? S.clips.map((c) => {
+    const pts = S.tracks[c.id] || [];
+    return '<div class="item ' + (c.id === curId ? 'sel' : '') + '" data-id="' + c.id + '"><div class="t"><span>' + esc(c.name) + '</span><span class="mono">' + (c.duration ? fmtS(c.duration) : '') + '</span></div><div class="s">' +
+      (c.url ? '<span class="ok">loaded</span>' : '<span class="warn">needs file — use Add clips</span>') + ' · ' + pts.length + ' track pts · ' + S.moments.filter((m) => m.clip === c.id).length + ' moments' +
+      ' <a href="#" data-rm="' + c.id + '" style="color:var(--red);float:right">remove</a></div></div>';
+  }).join('') : '<div class="hint">No clips yet.</div>';
+  $('clipList').querySelectorAll('.item').forEach((el) => el.onclick = (e) => { if (e.target.dataset.rm) return; loadClip(el.dataset.id); });
+  $('clipList').querySelectorAll('[data-rm]').forEach((a) => a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (!confirm('Remove this clip (and its moments, shifts and tracking) from the project?')) return; const id = a.dataset.rm; S.clips = S.clips.filter((c) => c.id !== id); S.moments = S.moments.filter((m) => m.clip !== id); S.shifts = S.shifts.filter((s) => s.clip !== id); delete S.tracks[id]; if (curId === id) { curId = null; v.removeAttribute('src'); $('empty').classList.remove('hidden'); } changed(); refreshAll(); });
+}
+function refreshShifts() {
+  const c = curClip(); const list = c ? S.shifts.filter((s) => s.clip === c.id) : [];
+  $('shiftList').innerHTML = list.length ? list.map((s) => '<div class="item" data-id="' + s.id + '"><div class="t"><span>' + fmt(s.in) + ' → ' + fmt(s.out) + '</span><span class="mono">' + (s.out - s.in).toFixed(1) + 's</span></div></div>').join('') : '<div class="hint">None logged for this clip.</div>';
+  $('shiftList').querySelectorAll('.item').forEach((el) => el.onclick = () => { const s = S.shifts.find((q) => q.id === el.dataset.id); if (s && confirm('Remove this shift?')) { S.shifts = S.shifts.filter((q) => q !== s); changed(); refreshAll(); } else if (s) { v.pause(); v.currentTime = s.in; } });
+}
+function refreshAll() {
+  $('pName').value = S.player.name; $('pNum').value = S.player.number; $('pTeam').value = S.player.team; $('pCol').value = S.player.colour; $('pPos').value = S.player.position; $('pScope').value = S.scope; $('projName').value = S.name;
+  refreshClips(); refreshShifts(); renderMomList(); renderMomEdit(); renderTimeline();
+  $('clipLbl').textContent = curClip() ? curClip().name : '';
+}
+
+/* ---------- save / load ---------- */
+function snapshot() {
+  return { player: S.player, scope: S.scope, circle: S.circle, summary: S.summary,
+    clips: S.clips.map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration })),
+    tracks: S.tracks, shifts: S.shifts, moments: S.moments.map((m) => { const o = Object.assign({}, m); delete o._n; delete o._holdFreeze; return o; }) };
+}
+function applySnapshot(d, id, name) {
+  S = newState(); S.id = id || null; S.name = name || 'Untitled project';
+  Object.assign(S.player, d.player || {}); S.scope = d.scope || ''; S.circle = d.circle || 0.035; S.summary = d.summary || null;
+  S.clips = (d.clips || []).map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration }));
+  S.tracks = d.tracks || {}; S.shifts = d.shifts || []; S.moments = d.moments || [];
+  curId = null; selMoment = null; v.removeAttribute('src'); $('empty').classList.remove('hidden');
+  refreshAll(); dirty = false; $('saveState').textContent = S.clips.length ? 'Opened — add the clip files again to link them (same file names).' : '';
+}
+let autoT = null;
+function changed() { dirty = true; $('saveState').textContent = 'Unsaved changes'; clearTimeout(autoT); autoT = setTimeout(() => { try { localStorage.setItem('pb_studio_autosave', JSON.stringify({ id: S.id, name: S.name, d: snapshot() })); } catch (e) {} }, 800); }
+function restoreAutosave() {
+  try { const raw = localStorage.getItem('pb_studio_autosave'); if (!raw) return; const a = JSON.parse(raw); if (a && a.d && (a.d.clips || []).length + (a.d.moments || []).length > 0) applySnapshot(a.d, a.id, a.name); $('saveState').textContent = 'Restored your last session — re-add the clip files to continue.'; } catch (e) {}
+}
+$('bSave').onclick = async () => {
+  S.name = $('projName').value.trim() || 'Untitled project'; $('bSave').disabled = true;
+  try {
+    const row = { name: S.name, data: snapshot(), updated_at: new Date().toISOString() };
+    let res;
+    if (S.id) res = await sb.from('puckbunker_studio_projects').update(row).eq('id', S.id).select('id').single();
+    else res = await sb.from('puckbunker_studio_projects').insert(row).select('id').single();
+    if (res.error) throw res.error;
+    S.id = res.data.id; dirty = false; $('saveState').textContent = 'Saved ' + new Date().toLocaleTimeString();
+  } catch (e) { toast('Save failed: ' + (e.message || e) + (/relation|permission|does not exist/i.test(e.message || '') ? ' — run the studio SQL in Supabase first.' : ''), 7000); }
+  $('bSave').disabled = false;
+};
+$('bNew').onclick = () => { if (dirty && !confirm('Start a new project? Unsaved changes will be lost.')) return; applySnapshot({}, null, 'Untitled project'); try { localStorage.removeItem('pb_studio_autosave'); } catch (e) {} };
+$('bOpen').onclick = async () => {
+  const { data, error } = await sb.from('puckbunker_studio_projects').select('id,name,updated_at').order('updated_at', { ascending: false }).limit(50);
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = '<div class="box"><h3>Open project</h3>' + (error ? '<div class="bad">' + esc(error.message) + '<br>Has the studio SQL been run in Supabase?</div>' : (data && data.length ? data.map((p) => '<div class="item" data-id="' + p.id + '"><div class="t"><span>' + esc(p.name) + '</span><span class="mono">' + new Date(p.updated_at).toLocaleDateString() + '</span></div><div class="s"><a href="#" data-del="' + p.id + '" style="color:var(--red)">delete</a></div></div>').join('') : '<div class="hint">No saved projects yet.</div>')) + '<div class="row"><button class="btn" id="mdClose">Close</button></div></div>';
+  document.body.appendChild(m);
+  m.querySelector('#mdClose').onclick = () => m.remove();
+  m.querySelectorAll('.item').forEach((el) => el.onclick = async (e) => {
+    if (e.target.dataset.del) { e.preventDefault(); if (confirm('Delete this saved project?')) { await sb.from('puckbunker_studio_projects').delete().eq('id', e.target.dataset.del); el.remove(); } return; }
+    const r = await sb.from('puckbunker_studio_projects').select('*').eq('id', el.dataset.id).single(); if (r.error) return toast(r.error.message);
+    if (dirty && !confirm('Open this project? Unsaved changes will be lost.')) return; applySnapshot(r.data.data || {}, r.data.id, r.data.name); m.remove();
+  });
+};
+window.addEventListener('beforeunload', (e) => { if (dirty && !$('appRoot').classList.contains('hidden')) { e.preventDefault(); e.returnValue = ''; } });
+</script>
+</body>
+</html>
