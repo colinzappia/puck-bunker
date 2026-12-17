@@ -26,5 +26,10 @@
       "source": "/article/:slug",
       "destination": "/api/a/:slug"
     }
-  ]
+  ],
+  "functions": {
+    "api/studio-analyze.js": {
+      "maxDuration": 60
+    }
+  }
 }
