@@ -15,6 +15,8 @@ const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
 const SITE_URL = "https://www.puckbunker.com";
 const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 
+const { renderHys } = require("../../hys-block.js");
+
 function escapeHtml(str) {
   return String(str || "")
     .replace(/&/g, "&amp;")
@@ -496,6 +498,8 @@ ${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
     ${n > 1 ? renderConsensus(buildConsensus(reports), name) : ""}
 
     ${blocks}
+
+    ${renderHys(reports, name, playerSlug(name))}
   </div>
 </body>
 </html>`;
