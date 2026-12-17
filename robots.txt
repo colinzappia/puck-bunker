@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /studio.html
 
 Sitemap: https://www.puckbunker.com/sitemap.xml
