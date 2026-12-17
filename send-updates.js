@@ -1,13 +1,12 @@
 // Vercel Serverless Function: sends the automatic Puck Bunker emails through Buttondown.
 //
-// Runs once a day (see vercel.json), a little after scheduled reports go live. Each run:
+// Runs once a WEEK (see vercel.json: Mondays, 8am Toronto time). Each run builds ONE email
+// for the week, made of whichever of these has something to say:
 //
-//   1. NEW REPORTS / ARTICLES. If anything was published since the last run, it sends ONE
-//      email listing it (at most 10 items; any extras go the next day).
-//   2. BOARD UPDATE. If the draft board has changed, and has then stayed unchanged for a full
-//      day (so a half-finished edit never goes out), and at least 14 days have passed since
-//      the last board email, it sends the monthly board update: top 10, risers, fallers
-//      and new names.
+//   1. NEW REPORTS / ARTICLES published since the last email (at most 20; extras go next week).
+//   2. BOARD UPDATE. If the draft board has changed since the last email: top 10, risers,
+//      fallers and new names.
+//   If neither has anything, nothing is sent that week.
 //
 // SAFETY
 //   * The very first run only memorises what's already on the site. It sends nothing.
@@ -27,8 +26,7 @@
 const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
 const SITE = "https://www.puckbunker.com";
 const BD_URL = "https://api.buttondown.com/v1/emails";
-const MAX_ITEMS = 10;
-const BOARD_MIN_DAYS = 14;
+const MAX_ITEMS = 20;
 
 function json(res, code, obj) {
   res.statusCode = code;
@@ -86,6 +84,7 @@ module.exports = async (req, res) => {
     const logged = (kind) => new Set(log.filter(x => x.kind === kind).map(x => x.ref));
     const entry = (kind, ref) => log.find(x => x.kind === kind && x.ref === ref);
 
+    let contentBlock = "", contentItems = [], contentSubject = "";
     // ---------- 1. new reports and articles ----------
     const reports = await sb("puckbunker_reports?status=eq.published&select=*&order=created_at.asc");
     let articles = [];
@@ -113,60 +112,60 @@ module.exports = async (req, res) => {
           const a = it.a;
           return `- **[${a.title || "New article"}](${SITE}/article/${encodeURIComponent(a.slug)})**${a.dek ? " — " + a.dek : ""}`;
         });
+        contentBlock = `## New this week\n\n${lines.join("\n")}\n\nSee everything at [puckbunker.com](${SITE}/scouting-reports.html).`;
+        contentItems = items;
         const first = items[0];
-        const subject = items.length === 1
+        contentSubject = items.length === 1
           ? (first.t === "report" ? `New scouting report: ${first.r.name || "2027 NHL Draft"}` : `New on Puck Bunker: ${first.a.title || "article"}`)
           : `${items.length} new reports and articles on Puck Bunker`;
-        const body = `Fresh from the bunker:\n\n${lines.join("\n")}\n\nSee everything at [puckbunker.com](${SITE}/scouting-reports.html).`;
-        await sendEmail(subject, body);
-        await logUpsert(items.map(it => it.t === "report" ? { kind: "report", ref: String(it.r.id), payload: { mode } } : { kind: "article", ref: String(it.a.slug), payload: { mode } }));
-        result.content = `${mode === "send" ? "sent" : "drafted"} email about ${items.length} item(s)`;
       }
     }
 
-    // ---------- 2. monthly board update ----------
+    // ---------- 2. board update ----------
     const board = await sb("puckbunker_draft_board?select=rank,name,position,grade&order=rank.asc&limit=32");
     const ranks = (board || []).map(b => tidyName(b.name));
     const cur = hash(ranks);
     const sent = entry("board_sent", "last");
-    const seen = entry("board_seen", "current");
+    let boardBlock = "", boardRanks = null;
 
     if (!ranks.length) {
       result.board = "board is empty, skipped";
     } else if (!sent) {
-      await logUpsert([{ kind: "board_sent", ref: "last", payload: { ranks, mode: "baseline" } }, { kind: "board_seen", ref: "current", payload: { hash: cur } }]);
+      await logUpsert([{ kind: "board_sent", ref: "last", payload: { ranks, mode: "baseline" } }]);
       result.board = "first run: remembered the current board, sent nothing";
     } else if (hash(sent.payload.ranks || []) === cur) {
-      result.board = "no change since the last board email";
-      if (!seen || seen.payload.hash !== cur) await logUpsert([{ kind: "board_seen", ref: "current", payload: { hash: cur } }]);
-    } else if (!seen || seen.payload.hash !== cur) {
-      await logUpsert([{ kind: "board_seen", ref: "current", payload: { hash: cur } }]);
-      result.board = "board changed; waiting one day to make sure editing is finished";
+      result.board = "no change since the last email";
     } else {
-      const days = (Date.now() - new Date(sent.sent_at).getTime()) / 864e5;
-      if (days < BOARD_MIN_DAYS) {
-        result.board = `board changed, but the last board email was only ${Math.floor(days)} days ago; waiting`;
-      } else {
-        const prev = sent.payload.ranks || [];
-        const move = (name, i) => { const p = prev.indexOf(name); return p < 0 ? null : p - i; };
-        const top = ranks.slice(0, 10).map((n, i) => {
-          const m = move(n, i);
-          const tag = m === null ? " 🆕" : m > 0 ? ` ▲${m}` : m < 0 ? ` ▼${-m}` : "";
-          const g = board[i].grade ? ` (${board[i].grade})` : "";
-          return `${i + 1}. **${n}**${board[i].position ? " " + board[i].position : ""}${g}${tag}`;
-        });
-        const risers = ranks.map((n, i) => ({ n, m: move(n, i) })).filter(x => x.m !== null && x.m >= 3).sort((a, b) => b.m - a.m).slice(0, 5);
-        const fallers = ranks.map((n, i) => ({ n, m: move(n, i) })).filter(x => x.m !== null && x.m <= -3).sort((a, b) => a.m - b.m).slice(0, 5);
-        const fresh = ranks.filter(n => prev.indexOf(n) < 0).slice(0, 8);
-        let body = `The Puck Bunker 2027 NHL Draft board has been updated.\n\n## The top 10\n\n${top.join("\n")}\n`;
-        if (risers.length) body += `\n## Biggest risers\n\n${risers.map(x => `- ${x.n} ▲${x.m}`).join("\n")}\n`;
-        if (fallers.length) body += `\n## Biggest fallers\n\n${fallers.map(x => `- ${x.n} ▼${-x.m}`).join("\n")}\n`;
-        if (fresh.length) body += `\n## New to the top 32\n\n${fresh.map(n => `- ${n}`).join("\n")}\n`;
-        body += `\nSee the full top 32, with grades and scouting reports, at [puckbunker.com](${SITE}/). Compare us with the scouts on [Rankings Compare](${SITE}/rankings-compare.html), or [build your own board](${SITE}/build-your-board.html).`;
-        await sendEmail(`Puck Bunker 2027 NHL Draft board: ${torontoMonthYear()}`, body);
-        await logUpsert([{ kind: "board_sent", ref: "last", payload: { ranks, mode } }]);
-        result.board = `${mode === "send" ? "sent" : "drafted"} the board update`;
-      }
+      const prev = sent.payload.ranks || [];
+      const move = (name, i) => { const p = prev.indexOf(name); return p < 0 ? null : p - i; };
+      const top = ranks.slice(0, 10).map((n, i) => {
+        const m = move(n, i);
+        const tag = m === null ? " 🆕" : m > 0 ? ` ▲${m}` : m < 0 ? ` ▼${-m}` : "";
+        const g = board[i].grade ? ` (${board[i].grade})` : "";
+        return `${i + 1}. **${n}**${board[i].position ? " " + board[i].position : ""}${g}${tag}`;
+      });
+      const risers = ranks.map((n, i) => ({ n, m: move(n, i) })).filter(x => x.m !== null && x.m >= 3).sort((a, b) => b.m - a.m).slice(0, 5);
+      const fallers = ranks.map((n, i) => ({ n, m: move(n, i) })).filter(x => x.m !== null && x.m <= -3).sort((a, b) => a.m - b.m).slice(0, 5);
+      const fresh = ranks.filter(n => prev.indexOf(n) < 0).slice(0, 8);
+      boardBlock = `## The Puck Bunker 2027 NHL Draft board\n\nThe board has been updated. Here is the top 10:\n\n${top.join("\n")}\n`;
+      if (risers.length) boardBlock += `\n**Biggest risers**\n\n${risers.map(x => `- ${x.n} ▲${x.m}`).join("\n")}\n`;
+      if (fallers.length) boardBlock += `\n**Biggest fallers**\n\n${fallers.map(x => `- ${x.n} ▼${-x.m}`).join("\n")}\n`;
+      if (fresh.length) boardBlock += `\n**New to the top 32**\n\n${fresh.map(n => `- ${n}`).join("\n")}\n`;
+      boardBlock += `\nSee the full top 32, with grades and scouting reports, at [puckbunker.com](${SITE}/). Compare us with the scouts on [Rankings Compare](${SITE}/rankings-compare.html), or [build your own board](${SITE}/build-your-board.html).`;
+      boardRanks = ranks;
+    }
+
+    // ---------- 3. one weekly email ----------
+    if (contentBlock || boardBlock) {
+      const subject = contentBlock && boardBlock ? "This week at Puck Bunker: new reports and a board update"
+        : contentBlock ? contentSubject : `Puck Bunker 2027 NHL Draft board: ${torontoMonthYear()}`;
+      const body = "Your weekly update from the bunker.\n\n" + [contentBlock, boardBlock].filter(Boolean).join("\n\n---\n\n");
+      await sendEmail(subject, body);
+      const rows = contentItems.map(it => it.t === "report" ? { kind: "report", ref: String(it.r.id), payload: { mode } } : { kind: "article", ref: String(it.a.slug), payload: { mode } });
+      if (boardRanks) rows.push({ kind: "board_sent", ref: "last", payload: { ranks: boardRanks, mode } });
+      await logUpsert(rows);
+      result.content = contentItems.length ? `${mode === "send" ? "sent" : "drafted"} ${contentItems.length} item(s) in the weekly email` : result.content;
+      if (boardRanks) result.board = `${mode === "send" ? "sent" : "drafted"} the board update in the weekly email`;
     }
     return json(res, 200, result);
   } catch (e) {
