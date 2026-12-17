@@ -21,6 +21,7 @@ const SITE_URL = "https://www.puckbunker.com";
 const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 
 const { buildConsensus } = require("../../scout-consensus.js");
+const { renderHys } = require("../../hys-block.js");
 
 function escapeHtml(str) {
   return String(str || "")
@@ -51,7 +52,7 @@ function playerSlug(name) {
 // even if this lookup has a problem.
 async function fetchPlayerReports(name) {
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/puckbunker_reports?status=eq.published&select=name,scores,overall_score,reporter_name,created_at&order=created_at.desc`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/puckbunker_reports?status=eq.published&select=name,scores,overall_score,overall_grade,notes,position,team,video_url,reporter_name,created_at&order=created_at.desc`, {
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
     });
     if (!res.ok) return [];
@@ -313,6 +314,8 @@ ${JSON.stringify({
       <h2>The M.O. — Category Scores</h2>
       ${gaugesHtml}
     </div>
+
+    ${renderHys(playerReports && playerReports.length ? playerReports : [report], report.name, playerSlug(report.name))}
   </div>
 </body>
 </html>`;
