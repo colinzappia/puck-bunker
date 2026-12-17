@@ -69,7 +69,7 @@
         '<div class="hys-f"><label for="hysT">Your game report</label><textarea id="hysT" maxlength="' + MAXLEN + '" placeholder="What did you see? What does he do well? What worries you?"></textarea><div class="hys-cnt"><span id="hysN">0</span> / ' + MAXLEN + '</div></div>' +
       '</div>' +
     '</div>' +
-    '<div class="hys-row"><button class="hys-b p" id="hysPng">Download graphic</button><button class="hys-b" id="hysPdf">Download PDF</button></div>' +
+    '<div class="hys-row"><button class="hys-b p" id="hysPng">Download graphic</button><button class="hys-b" id="hysPdf">Download PDF</button><button class="hys-b" id="hysShare" style="display:none">Share…</button><button class="hys-b" id="hysCap">Copy caption + link</button></div>' +
     '<div class="hys-prev" id="hysPrev"><img id="hysImg" alt="Your report graphic"></div>' +
     '<div class="hys-note">Your report stays on your device and in your download. It is <b>not</b> posted on Puck Bunker.</div>' +
     '<div style="margin-top:18px;padding-top:16px;border-top:1px solid #28292C">' +
@@ -190,6 +190,30 @@
       download(pdfFromJpeg(u8, W, H), fname('pdf')); say('Saved.', 'ok');
     } catch (e) { say('Could not make the PDF: ' + e.message, 'bad'); }
   };
+
+  /* ---------- caption + share (so the logo, site and link travel with the post) ---------- */
+  function pageUrl() { return 'https://www.puckbunker.com' + (P.slug ? '/player/' + P.slug : ''); }
+  function caption() {
+    var f = fan();
+    return 'My game report on ' + P.name + (f.grade ? ' (' + f.grade + ')' : '') + '. Write yours and see what the Bunker scouts think: ' + pageUrl() + '\n\n#NHLDraft #2027NHLDraft #PuckBunker';
+  }
+  $('hysCap').onclick = async function () {
+    try { await navigator.clipboard.writeText(caption()); say('Caption copied. Paste it with your graphic.', 'ok'); }
+    catch (e) { window.prompt('Copy this caption:', caption()); }
+  };
+  if (navigator.share && navigator.canShare) {
+    $('hysShare').style.display = '';
+    $('hysShare').onclick = async function () {
+      if (needText()) return; say('Getting your graphic ready…');
+      try {
+        var cv = await makeCanvas(), blob = await new Promise(function (r) { cv.toBlob(r, 'image/png'); });
+        var file = new File([blob], fname('png'), { type: 'image/png' });
+        var data = { title: P.name + ' — my game report', text: caption(), files: [file] };
+        if (!navigator.canShare(data)) data = { title: data.title, text: caption(), url: pageUrl() };
+        await navigator.share(data); say('', '');
+      } catch (e) { if (e && e.name !== 'AbortError') say('Could not open sharing. Use Download instead.', 'bad'); else say('', ''); }
+    };
+  }
 
   /* ---------- send to the Bunker ---------- */
   $('hysSend').onclick = async function () {
