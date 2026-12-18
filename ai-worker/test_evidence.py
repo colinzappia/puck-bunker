@@ -6,11 +6,15 @@ class Evidence(TestCase):
         self.assertEqual(review({1:[dict(frame=0)]},{1:[0,0,99]},30,3),([],[],0))
 
     def test_overlap_and_gaps(self):
-        tracks={1:[dict(frame=i) for i in (0,3,6,9,15)],2:[dict(frame=i) for i in (3,6)]}
-        points,windows,n=review(tracks,{1:[0,15],2:[3,6]},30,3)
+        tracks={1:[dict(frame=i) for i in (0,3,6,9,15,18)],2:[dict(frame=i) for i in (3,6)]}
+        points,windows,n=review(tracks,{1:[0,9,15,18],2:[3,6]},30,3)
         self.assertEqual(n,2)
-        self.assertEqual([p['frame'] for p in points],[0,9,15])
+        self.assertEqual([p['frame'] for p in points],[0,9,15,18])
         self.assertEqual(len(windows),3)
+
+    def test_missing_frame_invalidates_ocr_pair(self):
+        tracks={1:[dict(frame=0),dict(frame=6)]}
+        self.assertEqual(review(tracks,{1:[0,6]},30,3),([],[],0))
 
     def test_report(self):
         result=dict(number='9',warning='Unverified',coverage_of_sampled_frames=0,
@@ -20,3 +24,23 @@ class Evidence(TestCase):
         for d in ['2008-09-15','2009-09-16','2009-02-29','']:
             with self.assertRaises(ValueError):
                 report(result,d)
+
+
+class Evaluation(TestCase):
+    def test_precision_and_recall(self):
+        from evaluate import score
+        common=dict(video="fixture",number="9",fps=30,frames=12)
+        boxes=dict(common,targets={"0":[0,0,.5,.5],"3":[0,0,.5,.5],"6":None,"9":[0,0,1,1]})
+        result=dict(common,stride=3,points=[dict(frame=0,x=.25,y=.25),
+                    dict(frame=3,x=.9,y=.5),dict(frame=6,x=.5,y=.5)])
+        metrics=score(result,boxes)
+        self.assertEqual(metrics["precision"],1/3)
+        self.assertEqual(metrics["visible_recall"],1/3)
+        self.assertEqual(metrics["outside_target"],1)
+        self.assertEqual(metrics["absent_target_predictions"],1)
+        self.assertEqual(metrics["missed"],1)
+        result["points"]=[]
+        self.assertIsNone(score(result,boxes)["precision"])
+        del boxes["targets"]["3"]
+        with self.assertRaises(ValueError):
+            score(result,boxes)
