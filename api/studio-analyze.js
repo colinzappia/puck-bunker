@@ -19,6 +19,7 @@ const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 const MAX_FRAMES = 6;
+const MAX_TILES = 16;
 const MAX_BODY_CHARS = 3600000;
 
 const SCOUT_RULES = `You are an assistant to an experienced hockey scout who publishes NHL draft scouting reports (Puck Bunker).
@@ -167,6 +168,50 @@ module.exports = async (req, res) => {
       const result = extractJSON(out.text);
       if (!result) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 600) });
       return send(res, 200, { ok: true, result, usage: out.usage });
+    }
+
+    if (body.mode === "find") {
+      const tiles = Array.isArray(body.tiles) ? body.tiles.slice(0, MAX_TILES) : [];
+      if (!tiles.length) return send(res, 400, { error: "No image tiles supplied." });
+      const p = body.player || {};
+      const num = clean(p.number, 4);
+      if (!num) return send(res, 400, { error: "Enter the player's jersey number first." });
+      const content = [{
+        type: "text",
+        text:
+          "Task: find ONE specific skater in a wide arena-camera hockey frame that has been cut into numbered tiles.\n" +
+          "Target: jersey number " + num + (p.colour ? ", wearing " + clean(p.colour, 20) : "") + (p.team ? ", team " + clean(p.team, 60) : "") + (p.name ? " (" + clean(p.name, 60) + ")" : "") + ".\n" +
+          "Players are small and often motion-blurred. The tiles overlap, so the same skater can appear in two tiles.\n" +
+          "Rules: report a skater only if you can actually see evidence he is the target. 'number_visible' is true ONLY if you can read the digits on his jersey and they are " + num + ". " +
+          "If you cannot read a number but a skater strongly fits the colours and kit, you may report him with number_visible=false and confidence 'low'. " +
+          "If nothing fits, return an empty list. Never guess a number. Opponents wear a different colour; do not report them.\n" +
+          "box = [x1, y1, x2, y2] around the whole skater, as fractions (0 to 1) of that tile's width and height.",
+      }];
+      tiles.forEach((t, i) => {
+        const data = String((t && t.img) || "").replace(/^data:image\/jpeg;base64,/, "");
+        if (!data || data.length < 100) return;
+        content.push({ type: "text", text: "Tile " + (Number.isInteger(t.id) ? t.id : i) + ":" });
+        content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+      });
+      content.push({
+        type: "text",
+        text:
+          'Reply with one JSON object only: {"matches":[{"tile":<tile number>,"box":[x1,y1,x2,y2],"number_read":"<digits you read or null>","number_visible":true|false,' +
+          '"jersey_colour_matches":true|false,"confidence":"high|medium|low","evidence":"one short sentence"}],"note":"one short sentence on how readable the frame is"}',
+      });
+      const out = await callClaude(content, 700);
+      const result = extractJSON(out.text);
+      if (!result || !Array.isArray(result.matches)) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      const matches = result.matches.slice(0, 8).map((m) => ({
+        tile: Number(m.tile),
+        box: Array.isArray(m.box) ? m.box.slice(0, 4).map((x) => Math.max(0, Math.min(1, Number(x) || 0))) : null,
+        number_read: m.number_read == null ? null : clean(m.number_read, 4),
+        number_visible: m.number_visible === true,
+        jersey_colour_matches: m.jersey_colour_matches === true,
+        confidence: ["high", "medium", "low"].includes(m.confidence) ? m.confidence : "low",
+        evidence: clean(m.evidence, 200),
+      })).filter((m) => m.box && m.box.length === 4 && m.box[2] > m.box[0] && m.box[3] > m.box[1]);
+      return send(res, 200, { ok: true, result: { matches, note: clean(result.note, 200) }, usage: out.usage });
     }
 
     return send(res, 400, { error: "Unknown mode." });
