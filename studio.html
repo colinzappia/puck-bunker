@@ -172,7 +172,16 @@
         <button class="btn sm" id="bClrTrack">Clear track (clip)</button>
         <label style="font-size:12px;color:var(--dim)">size <select id="tsize" class="btn sm"><option value="s">small</option><option value="m" selected>medium</option><option value="l">large</option></select></label>
         <label style="font-size:12px;color:var(--dim)">up to <input id="tmax" type="number" value="10" min="1" max="120" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"> s</label>
+        <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="tRefind" checked> auto re-find after a gap</label>
       </div>
+      <div class="row">
+        <span class="lab">AI find</span>
+        <button class="btn" id="bFind">Find player here (AI)</button>
+        <button class="btn" id="bScan">Auto-scan clip (AI)</button>
+        <label style="font-size:12px;color:var(--dim)">max scans <input id="scanMax" type="number" value="12" min="1" max="60" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"></label>
+        <span class="hint" id="scanInfo" style="margin:0"></span>
+      </div>
+      <div id="aiFindBox"></div>
       <div class="row">
         <span class="lab">Moment</span>
         <button class="btn" id="bIn">Set In <kbd>I</kbd></button>
@@ -417,6 +426,7 @@ function overlayLoop() {
   if (c && c.url) {
     const m = S.moments.find((x) => x.id === selMoment);
     drawMarks(octx, ov.width, ov.height, c.id, v.currentTime, m && m.clip === c.id ? m : null);
+    if (suggest.length) { suggest.forEach((m, i) => { if (Math.abs(m.t - v.currentTime) > 0.3) return; const x = m.x * ov.width, y = m.y * ov.height, r = Math.max(12, S.circle * ov.width); octx.save(); octx.setLineDash([6, 5]); octx.lineWidth = 2; octx.strokeStyle = m.auto ? '#7FB08A' : '#DCDDDD'; octx.beginPath(); octx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); octx.stroke(); octx.setLineDash([]); octx.fillStyle = octx.strokeStyle; octx.font = '700 13px JetBrains Mono, monospace'; octx.fillText('AI ' + (i + 1), x - 14, y - r * 1.25 - 6); octx.restore(); }); }
     if (drag) { octx.strokeStyle = '#F2F2EF'; octx.lineWidth = 3; octx.beginPath(); octx.moveTo(drag.x1 * ov.width, drag.y1 * ov.height); octx.lineTo(drag.x2 * ov.width, drag.y2 * ov.height); octx.stroke(); }
   }
   // transport labels
@@ -453,10 +463,11 @@ $('bMark').onclick = () => { if (!curClip() || !curClip().url) return toast('Add
 /* ---------- tracking (template matching) ---------- */
 const TPL = { s: [20, 32], m: [28, 44], l: [38, 58] };
 const WORK_W = 960, STEP = 0.2, THRESH = 0.62, RADIUS = 38;
+let lastRGB = null;
 async function frameGray(t, wc, wx) {
   await seek(t);
   wx.drawImage(v, 0, 0, wc.width, wc.height);
-  const d = wx.getImageData(0, 0, wc.width, wc.height).data, g = new Float32Array(wc.width * wc.height);
+  const d = wx.getImageData(0, 0, wc.width, wc.height).data, g = new Float32Array(wc.width * wc.height); lastRGB = d;
   for (let i = 0, j = 0; i < d.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   return g;
 }
@@ -466,7 +477,8 @@ function cutPatch(g, W, H, cx, cy, tw, th) {
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) p[y * tw + x] = g[(y0 + y) * W + x0 + x];
   return p;
 }
-function matchStep(g, W, H, tpl, tw, th, cx, cy) {
+function matchStep(g, W, H, tpl, tw, th, cx, cy, radius, pstep) {
+  radius = radius || RADIUS; pstep = pstep || 1;
   // normalised cross-correlation on every 2nd pixel, within RADIUS of the last position
   const idx = []; for (let y = 0; y < th; y += 2) for (let x = 0; x < tw; x += 2) idx.push(y * tw + x);
   const n = idx.length; let tm = 0; for (const i of idx) tm += tpl[i]; tm /= n;
@@ -475,9 +487,9 @@ function matchStep(g, W, H, tpl, tw, th, cx, cy) {
   const offs = []; for (let y = 0; y < th; y += 2) for (let x = 0; x < tw; x += 2) offs.push(y * W + x);
   let best = -1, bx = cx, by = cy;
   const x0c = Math.round(cx - tw / 2), y0c = Math.round(cy - th / 2);
-  for (let dy = -RADIUS; dy <= RADIUS; dy++) {
+  for (let dy = -radius; dy <= radius; dy += pstep) {
     const y0 = y0c + dy; if (y0 < 0 || y0 + th > H) continue;
-    for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+    for (let dx = -radius; dx <= radius; dx += pstep) {
       const x0 = x0c + dx; if (x0 < 0 || x0 + tw > W) continue;
       const base = y0 * W + x0; let s = 0, sq = 0, sc = 0;
       for (let k = 0; k < n; k++) { const val = g[base + offs[k]]; s += val; sq += val * val; sc += val * tz[k]; }
@@ -489,6 +501,16 @@ function matchStep(g, W, H, tpl, tw, th, cx, cy) {
   }
   return { score: best, x: bx, y: by };
 }
+// Colour signature: mean RGB of the top, middle and bottom third of a patch (jersey colours, not exact pixels).
+function sigAt(d, W, H, cx, cy, tw, th) {
+  const x0 = Math.round(cx - tw / 2), y0 = Math.round(cy - th / 2); if (!d || x0 < 0 || y0 < 0 || x0 + tw > W || y0 + th > H) return null;
+  const o = new Float32Array(9), n = [0, 0, 0];
+  for (let y = 0; y < th; y++) { const b = Math.min(2, Math.floor(y * 3 / th)); for (let x = 0; x < tw; x++) { const i = ((y0 + y) * W + x0 + x) * 4; o[b * 3] += d[i]; o[b * 3 + 1] += d[i + 1]; o[b * 3 + 2] += d[i + 2]; n[b]++; } }
+  for (let b = 0; b < 3; b++) for (let c = 0; c < 3; c++) o[b * 3 + c] /= n[b]; return o;
+}
+const sigDist = (a, b) => { let s = 0; for (let i = 0; i < 9; i++) s += Math.abs(a[i] - b[i]); return s / 9; };
+const REFIND_STEPS = 15, REFIND_SCORE = 0.66, REFIND_COLOUR = 30, REFIND_RADIUS = 220;
+
 async function runTrack(dir) {
   const c = curClip(); if (!c || !c.url) return toast('Add a clip first.');
   if (tracking || rendering) return;
@@ -498,10 +520,23 @@ async function runTrack(dir) {
   const WW = WORK_W, WH = Math.round(WW * v.videoHeight / v.videoWidth);
   const wc = document.createElement('canvas'); wc.width = WW; wc.height = WH; const wx = wc.getContext('2d', { willReadFrequently: true });
   const [tw, th] = TPL[$('tsize').value] || TPL.m;
-  const maxS = Math.max(1, +$('tmax').value || 10);
-  let t = v.currentTime, t0 = t, cx = start.x * WW, cy = start.y * WH, why = 'reached the limit', n = 0;
+  const maxS = Math.max(1, +$('tmax').value || 10), refind = $('tRefind').checked;
+  let t = v.currentTime, t0 = t, cx = start.x * WW, cy = start.y * WH, why = 'reached the limit', n = 0, refound = 0;
   let g = await frameGray(t, wc, wx), tpl = cutPatch(g, WW, WH, cx, cy, tw, th);
   if (!tpl) { tracking = false; $('bStop').disabled = true; return toast('Too close to the edge — mark a little further in.'); }
+  const anchor = Float32Array.from(tpl), anchorSig = sigAt(lastRGB, WW, WH, cx, cy, tw, th);
+  async function wide(gg, px, py) {            // wide search with the original and the adapted look, then a fine pass
+    let best = null;
+    for (const tp of [anchor, tpl]) {
+      const r0 = matchStep(gg, WW, WH, tp, tw, th, px, py, REFIND_RADIUS, 3); if (!(r0.score > 0)) continue;
+      const r = matchStep(gg, WW, WH, tp, tw, th, r0.x, r0.y, 4, 1);
+      if (r.score > 0 && (!best || r.score > best.score)) best = r;
+    }
+    if (!best || best.score < REFIND_SCORE) return null;
+    const sg = sigAt(lastRGB, WW, WH, best.x, best.y, tw, th);
+    if (!sg || !anchorSig || sigDist(sg, anchorSig) > REFIND_COLOUR) return null;   // wrong jersey colours: not him
+    return best;
+  }
   while (true) {
     if (trackingStop) { why = 'stopped'; break; }
     t = +(t + dir * STEP).toFixed(2);
@@ -509,19 +544,117 @@ async function runTrack(dir) {
     if (Math.abs(t - t0) > maxS) break;
     g = await frameGray(t, wc, wx);
     const r = matchStep(g, WW, WH, tpl, tw, th, cx, cy);
-    if (!(r.score >= THRESH)) { why = 'lost him at ' + fmt(t - dir * STEP) + ' (match ' + (r.score > 0 ? r.score.toFixed(2) : 'none') + ')'; break; }
-    cx = r.x; cy = r.y; n++;
-    putPoint(pts, { t, x: +(cx / WW).toFixed(4), y: +(cy / WH).toFixed(4) });
-    if (r.score > 0.85) { const np = cutPatch(g, WW, WH, cx, cy, tw, th); if (np) for (let i = 0; i < tpl.length; i++) tpl[i] = 0.85 * tpl[i] + 0.15 * np[i]; }
-    if (n % 3 === 0) renderTimeline();
+    if (r.score >= THRESH) {
+      cx = r.x; cy = r.y; n++;
+      putPoint(pts, { t, x: +(cx / WW).toFixed(4), y: +(cy / WH).toFixed(4) });
+      if (r.score > 0.85) { const np = cutPatch(g, WW, WH, cx, cy, tw, th); if (np) for (let i = 0; i < tpl.length; i++) tpl[i] = 0.85 * tpl[i] + 0.15 * np[i]; }
+      if (n % 3 === 0) renderTimeline();
+      continue;
+    }
+    const lostAt = +(t - dir * STEP).toFixed(2);
+    if (!refind) { why = 'lost him at ' + fmt(lostAt) + ' (match ' + (r.score > 0 ? r.score.toFixed(2) : 'none') + ')'; break; }
+    // ---- he is lost: keep looking ahead for a few seconds, re-attach only on two agreeing, confident sightings ----
+    $('trackMsg').textContent = 'Lost him at ' + fmt(lostAt) + ' — searching ahead…';
+    let prev = null, found = null, rt = t;
+    for (let k = 0; k < REFIND_STEPS && !trackingStop; k++) {
+      if (k > 0) rt = +(rt + dir * STEP).toFixed(2);
+      if (rt < 0 || rt > v.duration - 0.05 || Math.abs(rt - t0) > maxS) break;
+      const gg = k === 0 ? g : await frameGray(rt, wc, wx);
+      const cand = await wide(gg, cx, cy);
+      if (cand && prev && Math.hypot(cand.x - prev.x, cand.y - prev.y) < 40) { found = { a: prev, b: cand, ta: prev.t, tb: rt, gg }; break; }
+      prev = cand ? { x: cand.x, y: cand.y, t: rt } : null;
+    }
+    if (!found) { why = 'lost him at ' + fmt(lostAt) + ' and could not find him again within ' + (REFIND_STEPS * STEP).toFixed(0) + ' s'; break; }
+    putPoint(pts, { t: found.ta, x: +(found.a.x / WW).toFixed(4), y: +(found.a.y / WH).toFixed(4), rf: 1 });
+    putPoint(pts, { t: found.tb, x: +(found.b.x / WW).toFixed(4), y: +(found.b.y / WH).toFixed(4), rf: 1 });
+    cx = found.b.x; cy = found.b.y; t = found.tb; refound++; n += 2;
+    const np = cutPatch(found.gg, WW, WH, cx, cy, tw, th); if (np) tpl = np;
+    renderTimeline();
   }
   tracking = false; $('bStop').disabled = true; changed(); renderTimeline(); refreshClips();
-  $('trackMsg').textContent = 'Tracking ' + why + ' — ' + n + ' steps. Scrub to check the circle is on the right skater; if it drifted, go to the last good frame, re-mark and track again.';
+  $('trackMsg').textContent = 'Tracking ' + why + ' — ' + n + ' steps' + (refound ? ', re-found him ' + refound + '×' : '') + '. Scrub to check the circle is on the right skater (re-found stretches are the ones to check); if it drifted, go to the last good frame, re-mark and track again.';
 }
 $('bTrackF').onclick = () => runTrack(1);
 $('bTrackB').onclick = () => runTrack(-1);
 $('bStop').onclick = () => { trackingStop = true; };
 $('bClrTrack').onclick = () => { const c = curClip(); if (c && confirm('Clear all tracking points for this clip?')) { S.tracks[c.id] = []; changed(); renderTimeline(); refreshClips(); } };
+
+
+/* ---------- AI find: ask the AI to spot the player (by number / colours) in a frame ---------- */
+let suggest = [], scanning = false;
+async function aiFindAt(t) {
+  const c = curClip(); const tk = await token(); if (!tk) throw new Error('Please log in again.');
+  if (!S.player.number.trim()) throw new Error('Enter the player\'s jersey number on the Setup tab first.');
+  await seek(t);
+  const vw = v.videoWidth, vh = v.videoHeight, tw = Math.round(vw / 3), th = Math.round(vh / 3), sx = Math.round(tw * 0.75), sy = Math.round(th * 0.75);
+  const xs = [], ys = []; for (let x = 0; x + tw < vw + sx; x += sx) xs.push(Math.min(x, vw - tw)); for (let y = 0; y + th < vh + sy; y += sy) ys.push(Math.min(y, vh - th));
+  const cand = [], cv = document.createElement('canvas'), sm = document.createElement('canvas'); sm.width = 64; sm.height = 36;
+  const sx2 = sm.getContext('2d', { willReadFrequently: true }), cx2 = cv.getContext('2d'); cv.width = tw; cv.height = th;
+  [...new Set(xs)].forEach((x0) => [...new Set(ys)].forEach((y0) => {
+    sx2.drawImage(v, x0, y0, tw, th, 0, 0, 64, 36); const d = sx2.getImageData(0, 0, 64, 36).data; let m = 0, q = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) { const g = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114; m += g; q += g * g; n++; }
+    cand.push({ x0, y0, std: Math.sqrt(Math.max(0, q / n - (m / n) ** 2)) });
+  }));
+  const picked = cand.sort((a, b) => b.std - a.std).slice(0, 12).map((c2, i) => { c2.id = i; return c2; });
+  const tiles = picked.map((c2) => { cx2.drawImage(v, c2.x0, c2.y0, tw, th, 0, 0, tw, th); return { id: c2.id, img: cv.toDataURL('image/jpeg', 0.82), x0: c2.x0 / vw, y0: c2.y0 / vh, w: tw / vw, h: th / vh }; });
+  const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+    body: JSON.stringify({ mode: 'find', player: S.player, tiles: tiles.map((q) => ({ id: q.id, img: q.img })) }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+  const out = [];
+  (j.result.matches || []).forEach((m) => {
+    const q = tiles.find((x) => x.id === m.tile); if (!q) return;
+    const bw = m.box[2] - m.box[0], bh = m.box[3] - m.box[1]; if (bw > 0.35 || bh > 0.65) return;   // too big to be one skater
+    const x = q.x0 + (m.box[0] + m.box[2]) / 2 * q.w, y = q.y0 + (m.box[1] + m.box[3]) / 2 * q.h;
+    out.push(Object.assign({}, m, { x: +x.toFixed(4), y: +y.toFixed(4), t: +t.toFixed(2) }));
+  });
+  const num = S.player.number.trim();
+  // only a high-confidence match that read the right digits on a jersey of the right colour is trusted automatically
+  out.forEach((m) => { m.auto = m.confidence === 'high' && m.number_visible && m.number_read === num && m.jersey_colour_matches; });
+  out.sort((a, b) => (b.auto - a.auto) || ({ high: 3, medium: 2, low: 1 }[b.confidence] - { high: 3, medium: 2, low: 1 }[a.confidence]));
+  return { matches: out, note: j.result.note || '', usage: j.usage || null };
+}
+function showSuggestions(r, t) {
+  suggest = r.matches.slice(0, 3); const box = $('aiFindBox');
+  if (!suggest.length) { box.innerHTML = '<div class="note">AI found no match at ' + fmt(t) + '. ' + esc(r.note || '') + ' Try another frame where his number faces the camera.</div>'; return; }
+  box.innerHTML = '<div class="note"><b>AI suggestions at ' + fmt(t) + '</b> (dashed rings on the video). ' + esc(r.note || '') + '</div>' +
+    suggest.map((m, i) => '<div class="item"><div class="t"><span>#' + (i + 1) + ' · ' + esc(m.confidence) + (m.number_visible ? ' · read “' + esc(m.number_read) + '”' : ' · number not readable') + (m.auto ? ' · <span class="ok">trusted</span>' : '') + '</span><button class="btn sm" data-acc="' + i + '">Accept as player</button></div><div class="s">' + esc(m.evidence) + '</div></div>').join('');
+  box.querySelectorAll('[data-acc]').forEach((b) => b.onclick = () => { const m = suggest[+b.dataset.acc]; acceptSuggestion(m); });
+}
+function acceptSuggestion(m) {
+  const c = curClip(); if (!c) return;
+  putPoint(trackOf(c.id), { t: m.t, x: m.x, y: m.y, m: 1, ai: 1 }); suggest = []; $('aiFindBox').innerHTML = ''; changed(); renderTimeline();
+  $('trackMsg').textContent = 'Marked from the AI suggestion at ' + fmt(m.t) + '. Check it is the right skater, then press “Track ▶” / “◀ Track”.';
+}
+$('bFind').onclick = async () => {
+  const c = curClip(); if (!c || !c.url) return toast('Add a clip first.'); if (tracking || scanning || rendering) return;
+  v.pause(); const t = v.currentTime, btn = $('bFind'); btn.disabled = true; $('aiFindBox').innerHTML = '<div class="note">Asking the AI to find #' + esc(S.player.number || '?') + '…</div>';
+  try { const r = await aiFindAt(t); showSuggestions(r, t); } catch (e) { $('aiFindBox').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; }
+  btn.disabled = false;
+};
+// Auto-scan: look for him every ~2 s wherever there is no track yet; when the AI is sure (reads the number, right colours),
+// mark him and track both ways from there. Weaker matches are never used automatically.
+const SCAN_STEP = 2;
+$('bScan').onclick = async () => {
+  const c = curClip(); if (!c || !c.url) return toast('Add a clip first.'); if (tracking || scanning || rendering) return;
+  if (!S.player.number.trim()) return toast('Enter the jersey number on the Setup tab first.');
+  const maxN = Math.max(1, Math.min(60, +$('scanMax').value || 12)); scanning = true; trackingStop = false; $('bStop').disabled = false; $('bScan').disabled = $('bFind').disabled = true;
+  let used = 0, found = 0, t = 0, err = null; const dur = v.duration, trk = trackOf(c.id);
+  while (t < dur - 0.3 && used < maxN && !trackingStop) {
+    if (interp(trk, t)) { t = +(t + 0.2).toFixed(2); continue; }
+    used++; $('scanInfo').textContent = 'scan ' + used + '/' + maxN + ' at ' + fmt(t) + ' · found ' + found;
+    let r; try { r = await aiFindAt(t); } catch (e) { err = e.message; break; }
+    const best = r.matches.find((m) => m.auto);
+    if (best) {
+      putPoint(trk, { t: best.t, x: best.x, y: best.y, m: 1, ai: 1 }); found++; renderTimeline();
+      await seek(best.t); await runTrack(1); $('bStop').disabled = false; if (trackingStop) break;
+      await seek(best.t); await runTrack(-1); $('bStop').disabled = false;
+      let u = best.t; while (interp(trk, +(u + 0.2).toFixed(2))) u = +(u + 0.2).toFixed(2); t = +(u + 0.2).toFixed(2);
+    } else t = +(t + SCAN_STEP).toFixed(2);
+  }
+  scanning = false; $('bStop').disabled = true; $('bScan').disabled = $('bFind').disabled = false; changed(); renderTimeline(); refreshClips();
+  $('scanInfo').textContent = '';
+  $('trackMsg').textContent = (err ? 'Auto-scan stopped: ' + err + ' ' : '') + 'Auto-scan used ' + used + ' scan' + (used === 1 ? '' : 's') + ' and found him with confidence ' + found + ' time' + (found === 1 ? '' : 's') + (trackingStop ? ' (stopped)' : '') + '. Gold lines on the timeline are tracked stretches; cyan ticks mark AI-found or re-found points. Scrub through and check them before approving anything.';
+};
 
 /* ---------- transport ---------- */
 $('bPlay').onclick = () => { if (!v.src) return; v.paused ? v.play() : v.pause(); };
@@ -549,6 +682,7 @@ function renderTimeline() {
   const pts = (S.tracks[c.id] || []); let seg = null;
   const flush = () => { if (!seg) return; const d = document.createElement('div'); d.className = 'trk'; d.style.left = pc(seg.a) + '%'; d.style.width = Math.max(0.3, pc(seg.b) - pc(seg.a)) + '%'; tl.appendChild(d); seg = null; };
   pts.forEach((p) => { if (seg && p.t - seg.b <= GAP) seg.b = p.t; else { flush(); seg = { a: p.t, b: p.t }; } }); flush();
+  pts.filter((p) => p.rf || p.ai).forEach((p) => { const d = document.createElement('div'); d.className = 'trk'; d.style.cssText = 'left:' + pc(p.t) + '%;width:0.6%;bottom:8px;height:8px;background:var(--cyan)'; tl.appendChild(d); });
   [markIn, markOut].forEach((t) => { if (t != null) { const d = document.createElement('div'); d.className = 'io'; d.style.left = pc(t) + '%'; tl.appendChild(d); } });
   const ph = document.createElement('div'); ph.className = 'ph'; tl.appendChild(ph);
 }
