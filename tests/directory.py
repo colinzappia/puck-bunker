@@ -11,16 +11,22 @@ def run(browser):
                   league="ohl" if i<500 else "khl",source_season_id="1",position="C",
                   games_played=2,goals=1,assists=0,shots=None) for i in range(501)]
     records[-1].update(games_played=None,goals=None,assists=None)
+    mode="ok"
     def serve(route):
         url=route.request.url
         if '/api/prospect-directory' in url:
             assert route.request.headers['authorization']=='Bearer test'
+            if mode=='denied':
+                return route.fulfill(status=403,json=dict(error="Access denied"))
+            if mode=='logout':
+                page.evaluate("authChanged('SIGNED_OUT',null)")
+                return route.abort()
             offset=int(url.split('offset=')[1])
             return route.fulfill(json=dict(rows=records[offset:offset+500],hasMore=offset==0))
         if 'supabase-js' in url:
             return route.fulfill(content_type='application/javascript',body="""
-            window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{
-              session:location.search?{access_token:'test'}:null}})}})}""")
+            window.supabase={createClient:()=>({auth:{onAuthStateChange:fn=>window.authChanged=fn,getSession:async()=>({data:{
+              session:location.search?{user:{id:'test-user'},access_token:'test'}:null}})}})}""")
         if 'prospect-directory.html' in url:
             return route.fulfill(path='prospect-directory.html',content_type='text/html')
         route.abort()
@@ -40,8 +46,25 @@ def run(browser):
     assert page.locator('#profile tr').filter(has_text='Shooting percentage').locator('td').all_text_contents()==['—','—']
     page.reload()
     page.wait_for_selector('#profile h2:text("Fixture 500")')
+    assert page.locator('#profile select').input_value()
     page.click('#profile a')
     assert not page.is_visible('#profile')
+    page.click('#rows a >> nth=0')
+    page.evaluate("authChanged('SIGNED_OUT',null)")
+    assert not page.locator('#profile').text_content()
+    assert page.locator('#rows a').count()==0
+    assert page.locator('#league option').count()==4
+    page.click('#loadPrivate')
+    page.wait_for_selector('#profile h2')
+    mode='denied'
+    page.click('#loadPrivate')
+    page.wait_for_selector('#sourceStatus:text("Access denied")')
+    assert page.locator('#rows a').count()==0
+    assert not page.locator('#profile').text_content()
+    mode='logout'
+    page.click('#loadPrivate')
+    page.wait_for_selector('#sourceStatus:text("Sign in")')
+    assert page.locator('#rows a').count()==0
     assert not errors,errors
 
 with sync_playwright() as p:
