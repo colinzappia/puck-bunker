@@ -13,8 +13,13 @@ module.exports=async(req,res)=>{
  if(!auth.ok)return send(401,{error:"Login required"});
  const user=await auth.json();
  if(!user.id||!allow.includes(String(user.email||"").toLowerCase()))return send(403,{error:"Access denied"});
- // A server-side database adapter must be configured before live access.
- // Do not expose the private schema through PostgREST or grant browser access.
- return send(503,{error:"Private database adapter not configured"});
+ if(!process.env.PB_DIRECTORY_DATABASE_URL)return send(503,{error:"Private database adapter not configured"});
+ const {Client}=require("pg");
+ const db=new Client({connectionString:process.env.PB_DIRECTORY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+ await db.connect();
+ const result=await db.query("select player_id,display_name,league,team_name,position,games_played,goals,assists,points,shots,points_per_game,source_season_id,retrieved_at from pb_intelligence.directory_rows where (display_name ilike $1 or team_name ilike $1) and ($2='' or league=$2) order by display_name,player_id limit 500",["%"+String(req.query?.q||"").slice(0,100)+"%",String(req.query?.league||"").slice(0,20).toLowerCase()]);
+ return send(200,{rows:result.rows,limit:500});
+ }finally{await db.end().catch(()=>{})}
  }catch{return send(502,{error:"Directory temporarily unavailable"})}
 };
