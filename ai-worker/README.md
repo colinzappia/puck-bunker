@@ -32,3 +32,34 @@ For reports, supply PB_BIRTHDATE privately before starting the worker. The .vtt 
 ## Offline evaluation
 
 Run `python ai-worker/evaluate.py /private/review/001.json /private/labels.json`. Create independent labels with matching video basename, jersey number as a string, fps, decoded frames count and a targets object. Each sampled frame number as a string maps to a normalized [left, top, right, bottom] rectangle around the target or null for no identifiable target. Missing labels invalidate the run. Precision counts predictions inside target boxes divided by all predictions. Visible recall divides those same hits by identifiable target samples. A null ratio indicates an empty denominator. Review overlapping boxes manually since point containment alone cannot confirm identity.
+
+## White and blue pilot
+
+Use a constant frame rate source. This offline option keeps the original worker and panel mode available. It targets white and blue against black and gold. The uniform heuristic does not prove club identity.
+
+```sh
+python ai-worker/track.py /private/game.mp4 --white-blue --weights /private/yolo11n.pt --number 19 --stride 1 --output-dir /private/run
+python ai-worker/reel.py /private/game.mp4 /private/run/001.json /private/new-reel
+python -m unittest discover -s ai-worker
+node tests/studio-candidates.cjs
+```
+
+The CPU path checks torso colours every sample and tests upright and tilted OCR crops. It splits on lost evidence, abrupt motion or appearance changes, duplicate reads, conflicting full-length numbers and likely cuts. Adjacent tracker ID changes require unique spatial and uniform agreement. A fresh segment needs repeated number evidence. This cannot establish continuity through long occlusions. A partial digit alone never confirms 19. Incorrect OCR and switches between teammates are still possible.
+
+Link the same video in Studio, enter the number and white jersey colour, then use **Import candidate JSON** on a clip without existing points. File metadata must match. Imported moments start unapproved. Check each highlight before using Studio's approved-only render. Each overlay lasts one source frame. The private CLI reel requires stride 1, has no audio and includes every candidate with a source frame index. Windows are contiguous observations and do not count toward Studio shift statistics. The existing report eligibility rules still apply.
+
+### Identity audit
+
+Keep validation clips separate from tuning. Label every frame without seeing predictions. Use the evaluate.py format above, counting partially visible targets too. Resolve uncertain visibility independently before scoring. Run `python ai-worker/verify.py /private/run/001.json` to get the prediction digest. In a separate pass review every predicted frame against the source and add these fields to the private labels file.
+
+* Set manual to true and reviewer to a reviewer identifier only after human verification.
+* Set prediction_sha256 to the printed digest.
+* Map frame strings in identities to target, opponent, teammate, other or uncertain. Include exactly the predictions. Uncertain predictions count against precision.
+
+Run `python ai-worker/verify.py /private/run/001.json /private/labels.json`. The digest binds decisions to one output. It cannot establish reviewer independence. The switch list records direct transitions from the target to another skater. Inspect all errors for switches after gaps too. Pool correct counts, highlights and visible frames across the complete held-out set before dividing. Do not extrapolate sampled runs to full-frame coverage.
+
+### Reviewed ice-plane measurements
+
+`python ai-worker/ice.py result.json calibration.json` prints timestamped measurements for independently verified samples only. Supply matching video basename, fps, number, units "m" and samples keyed by frame strings. Each reviewed sample needs verified true, contact [x,y] at the skate contact in normalized image coordinates, and image_to_ice as a 3 by 3 homography for that frame mapping normalized image points onto a common rink plane in metres. Optional puck_m and opposing_carrier_m are independently established rink [x,y] locations. Do not project an airborne puck.
+
+Finite differences break at missing samples and segment changes. Camera calibration error and contact jitter amplify in speed changes and turns. These research measurements cannot establish edge quality, a tactical gap grade, possession or decision quality. Only synthetic geometry has been tested.

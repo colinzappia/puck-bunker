@@ -168,6 +168,7 @@
         <button class="btn" id="bMark">1. Mark player</button>
         <button class="btn" id="bTrackF">2. Track ▶</button>
         <button class="btn" id="bTrackB">◀ Track</button>
+        <label class="btn">Import candidate JSON<input hidden type="file" accept=".json" id="candidateFile"></label>
         <button class="btn" id="bStop" disabled>Stop</button>
         <button class="btn sm" id="bClrTrack">Clear track (clip)</button>
         <label style="font-size:12px;color:var(--dim)">size <select id="tsize" class="btn sm"><option value="s">small</option><option value="m" selected>medium</option><option value="l">large</option></select></label>
@@ -356,12 +357,61 @@ function interp(pts, t) {
   if (t < pts[0].t - 0.25 || t > pts[hi].t + 0.25) return null;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t <= t) lo = mid; else hi = mid; }
   const a = pts[lo], b = pts[hi];
+  if (a.until != null || b.until != null) {
+    const sample = t >= b.t ? b : a;
+    return t >= sample.t && t < (sample.until ?? sample.t + .04) ? sample : null;
+  }
   if (a === b) return { x: a.x, y: a.y };
   if (t <= a.t) return Math.abs(t - a.t) <= 0.25 ? { x: a.x, y: a.y } : null;
   if (t >= b.t) return Math.abs(t - b.t) <= 0.25 ? { x: b.x, y: b.y } : null;
   if (b.t - a.t > GAP) { const da = t - a.t, db = b.t - t; if (Math.min(da, db) > 0.25) return null; return da < db ? { x: a.x, y: a.y } : { x: b.x, y: b.y }; }
   const k = (t - a.t) / (b.t - a.t); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
+function candidateReview(r, c, player) {
+  if (r.method !== 'white_blue_v1' || r.coordinate !== 'box_center' ||
+      r.video !== c.name || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
+      !Number.isFinite(c.duration) || !Number.isFinite(r.fps) || r.fps <= 0 ||
+      !Number.isSafeInteger(r.frames) || !Number.isSafeInteger(r.stride) || r.stride < 1 ||
+      Math.abs(r.frames / r.fps - c.duration) > .1 ||
+      !/^\d{1,2}$/.test(r.number) || r.number !== player.number.trim() ||
+      !/\bwhite\b/i.test(player.colour)) throw Error('Check the linked video, number and white jersey colour.');
+  const moments = [], points = [];
+  let prev;
+  for (const p of r.points) {
+    if (!Number.isSafeInteger(p.frame) || p.frame < 0 || p.frame >= r.frames ||
+        p.frame % r.stride || !Number.isSafeInteger(p.track_id) ||
+        (prev && p.frame <= prev.frame) ||
+        ![p.x,p.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1))
+      throw Error('Invalid candidate points.');
+    const t = p.frame / r.fps;
+    if (!prev || p.frame !== prev.frame + r.stride || prev.track_id !== p.track_id)
+      moments.push({id:uid(),clip:c.id,start:t,tag:'~',cat:'Other',approved:false,
+        note:'Candidate only. Verify identity and shift boundaries.',slow:false,freeze:null,arrow:null,ai:null});
+    const until = Math.min(c.duration, (p.frame+1)/r.fps);
+    if (until <= t) throw Error('Candidate outside clip.');
+    moments[moments.length-1].end = until;
+    points.push({t,x:p.x,y:p.y,until});
+    prev = p;
+  }
+  return {points,moments};
+}
+$('candidateFile').onchange = async function () {
+  const file = this.files[0], c = curClip();
+  this.value = '';
+  if (!file || !c?.file) return toast('Link the source video first.');
+  try {
+    const result = JSON.parse(await file.text());
+    if (c !== curClip() || tracking || rendering || S.tracks[c.id]?.length)
+      return toast('Use an idle clip with no existing tracking points.');
+    const {points,moments} = candidateReview(result,c,S.player);
+    if (!points.length) return toast('No supported candidates.');
+    if (!confirm('Add '+moments.length+' unapproved review moments for white/blue #'+result.number+'? Check the team and identity before approving.')) return;
+    S.tracks[c.id] = points;
+    for (const m of moments) S.moments.push(m);
+    changed(); refreshAll(); tab('p2');
+  } catch (err) { toast(err.message); }
+};
+
 function putPoint(pts, p) {
   const i = pts.findIndex((q) => Math.abs(q.t - p.t) < 0.04);
   if (i >= 0) pts[i] = p; else { pts.push(p); pts.sort((a, b) => a.t - b.t); }
