@@ -95,7 +95,7 @@ class Guard:
                 segment, last_read = self.serial, -math.inf
             reads = {}
             if index-last_read >= .15*self.fps:
-                reads = recognize(reader,image)
+                reads = reader.jersey(image) if hasattr(reader,"jersey") else recognize(reader,image)
                 last_read = index
             if any(k!=self.number and len(k)>=len(self.number) and c>=.8 for k,c in reads.items()):
                 continue

@@ -63,3 +63,20 @@ Run `python ai-worker/verify.py /private/run/001.json /private/labels.json`. The
 `python ai-worker/ice.py result.json calibration.json` prints timestamped measurements for independently verified samples only. Supply matching video basename, fps, number, units "m" and samples keyed by frame strings. Each reviewed sample needs verified true, contact [x,y] at the skate contact in normalized image coordinates, and image_to_ice as a 3 by 3 homography for that frame mapping normalized image points onto a common rink plane in metres. Optional puck_m and opposing_carrier_m are independently established rink [x,y] locations. Do not project an airborne puck.
 
 Finite differences break at missing samples and segment changes. Camera calibration error and contact jitter amplify in speed changes and turns. These research measurements cannot establish edge quality, a tactical gap grade, possession or decision quality. Only synthetic geometry has been tested.
+
+## Experimental wide-angle reader and frame review
+
+The optional `--jersey-weights` mode takes a trusted CPU-loadable PARSeq state dictionary for the 97-token, 32×128 PARSeq base architecture. Install a compatible [PARSeq](https://github.com/baudm/parseq/tree/1902db043c029a7e03a3818c616c06600af574be) package on PYTHONPATH with timm, torchvision and Pillow. Pass a state dictionary only, without a training checkpoint wrapper. Use weights licensed for the intended purpose. Research weights are excluded from this repo. The reference jersey research code has a noncommercial restriction. No clearance for commercial use is implied.
+
+The reader tests three torso views, requires an end token and scores over the full character vocabulary. Multiple views of one observation count once. Large crops use the existing EasyOCR path. Adjacent frames are correlated and token probabilities are not identity probabilities.
+
+```sh
+python ai-worker/track.py /private/game.mp4 --white-blue --number 19 --weights /private/yolo11n.pt --jersey-weights /private/state.pt --stride 10 --output-dir /private/run
+python ai-worker/dense.py /private/game.mp4 /private/run/001.json /private/run/dense.json
+python ai-worker/reel.py /private/game.mp4 /private/run/dense.json /private/review
+python ai-worker/label.py /private/game.mp4 /private/run/dense.json /private/labels
+```
+
+For a constant 50 fps recording the example samples at 5 Hz. Choose a stride of 2–30 frames yielding at least 4 Hz for refinement. The second pass checks optical flow from both endpoints within a single supported track. It drops all intermediate points if flow fails, paths diverge or a frame loses uniform support. A successful motion check is not an independent jersey read. Import dense.json into Studio for frame-level review.
+
+Open review.html in the generated private folder. Keep the JPEGs alongside it. This uses one image per sampled frame and is intended for short validation clips with adequate disk space. The first pass labels white-jersey visibility. Resolve uncertain frames independently before locking. In the second pass inspect each highlighted player. Use Save progress before closing. Resume requires a matching prediction digest. The reviewer must explicitly attest to the final export. Run verify.py on the same result and exported labels. This tool hides overlays in the first pass, but the file contains predictions. Use separate personnel and controlled access for blinded evaluation. Never publish review folders.

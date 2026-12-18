@@ -7,11 +7,15 @@ from pathlib import Path
 from evaluate import score
 
 
+def prediction_digest(result):
+    return hashlib.sha256(json.dumps(result,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
 def audit(result, labels):
     geometry = score(result,labels)
     if not labels.get('reviewer','').strip() or labels.get('manual') is not True:
         raise ValueError('Independent manual review required')
-    digest = hashlib.sha256(json.dumps(result,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    digest = prediction_digest(result)
     if labels.get('prediction_sha256') != digest:
         raise ValueError('Identity decisions must refer to this exact run')
     predictions = {str(p['frame']):p for p in result['points']}
@@ -51,4 +55,4 @@ if __name__=='__main__':
     if args.labels:
         print(json.dumps(audit(result,json.loads(args.labels.read_text())),indent=2))
     else:
-        print(hashlib.sha256(json.dumps(result,sort_keys=True,allow_nan=False).encode()).hexdigest())
+        print(prediction_digest(result))

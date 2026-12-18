@@ -6,20 +6,26 @@ import argparse, json, math
 from collections import defaultdict
 from pathlib import Path
 
-def run(video, number, weights, output, stride=3, colour="white", guarded=False):
+def run(video, number, weights, output, stride=3, colour="white", guarded=False, jersey_weights=None):
     import cv2
     import numpy as np
     if stride < 1:
         raise ValueError("stride must be positive")
+    if jersey_weights and (not guarded or not weights):
+        raise ValueError("PARSeq requires guarded person detection")
     if weights is None:
         from panel_tracker import PanelTracker
         panel_tracker = PanelTracker(number)
     else:
-        import easyocr
         from ultralytics import YOLO
         detector = YOLO(weights)
         import torch
-        reader = easyocr.Reader(["en"], gpu=not guarded and torch.cuda.is_available())
+        if jersey_weights:
+            from jersey_reader import JerseyReader
+            reader = JerseyReader(jersey_weights)
+        else:
+            import easyocr
+            reader = easyocr.Reader(["en"], gpu=not guarded and torch.cuda.is_available())
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise ValueError(f"Cannot open {video}")
@@ -95,7 +101,7 @@ def run(video, number, weights, output, stride=3, colour="white", guarded=False)
             "coverage_of_sampled_frames":len(points)/max(1,frame_index//stride+1),
             "warning":"Experimental OCR evidence, not verified identity or shift boundaries."}
     if guarded:
-        result.update(method="white_blue_v1",coordinate="box_center",
+        result.update(reader="parseq_hybrid" if jersey_weights else "easyocr",method="white_blue_v1",coordinate="box_center",
                       size=Path(video).stat().st_size, width=width,height=height)
     Path(output).write_text(json.dumps(result,indent=2))
     return result
@@ -109,6 +115,7 @@ if __name__=="__main__":
     mode.add_argument("--panels",action="store_true",help="CPU OCR for close-ups with isolated white number panels")
     p.add_argument("--output-dir",required=True)
     p.add_argument("--stride",type=int,default=3)
+    p.add_argument("--jersey-weights",help="Optional PARSeq state dictionary for --white-blue")
     p.add_argument("--white-blue",action="store_true",help="Experimental CPU identity guard for white/blue uniforms")
     p.add_argument("--report",action="store_true",help="Require verified PB_BIRTHDATE and write private review notes")
     a=p.parse_args()
@@ -124,7 +131,7 @@ if __name__=="__main__":
     if a.stride<1: p.error("stride must be positive")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     for i,video in enumerate(a.videos):
-        result=run(video,a.number,a.weights,out/f"{i+1:03d}.json",a.stride,guarded=a.white_blue)
+        result=run(video,a.number,a.weights,out/f"{i+1:03d}.json",a.stride,guarded=a.white_blue,jersey_weights=a.jersey_weights)
         if a.report:
             (out/f"{i+1:03d}.txt").write_text(report(result,dob))
             (out/f"{i+1:03d}.vtt").write_text(review_cues(result,dob))

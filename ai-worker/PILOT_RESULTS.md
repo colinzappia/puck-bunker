@@ -16,3 +16,20 @@ The original worker used class 0 YOLO detections, BoT-SORT and EasyOCR on every 
 * No inference of actual shift length, skating mechanics, decision quality, puck control or tactical grades from these samples. A calibrated ice plane, verified identities and independent puck, stick and pose evidence are missing.
 * Original 004 at 1920 by 1080, 50 fps, stride 10. Before adjacent ID reassociation, two OCR anchors supported nine samples, frames 0 to 80 inclusive every 10 frames. No candidates after the cut. The white center remains visible at frames 90 and 100. Sample yield is not visible-target coverage.
 * Original 002 at 1920 by 1080, 50 fps, stride 10. The worker found no anchors or candidate highlights among 35 samples. Target visibility remains unverified.
+
+## CPU wide-angle development run
+
+The [Koshkina and Elder jersey project](https://github.com/mkoshkina/jersey-number-pipeline) provides a hockey-tuned PARSeq checkpoint. This experiment used its tensor state in a separate PARSeq implementation. Checkpoint SHA-256 was 5a31899866c092ff26b245898d1fb16ecaabcd091afaadeb6a9c056ca6c846e3. The research project's license restricts commercial use. No weights or third-party code were added to the application. Software included torch 2.16.0+cpu, torchvision 0.29.2+cpu, timm 1.0.32 and ultralytics 8.4.245.
+
+The crop survey used the uploaded originals, YOLO11n, BoT-SORT, 960 pixel detector input, 0.2 detection threshold and stride 10. Full body OCR was often unreliable. Upper-body crops recovered repeated reads in 009. A closer central crop helped 007. The resulting hybrid reader was tuned on this footage. Its close-up fallback is EasyOCR.
+
+| Clip | Decoded frames | OCR anchors | Candidate samples | Supported source frames after motion checks |
+| --- | ---: | ---: | ---: | --- |
+| 002 | 350 | 0 | 0 | None |
+| 004 | 400 | 2 | 9 | 0–80 |
+| 007 | 1250 | 3 | 8 | 740–810 |
+| 009 | 1650 | 4 | 7 | 60–90, 100, 110–120 |
+
+Frame numbers are zero-based and ranges inclusive. No interpolation was used across missing detector samples. Repeating refinement with sequential decoding gave identical JSON for 007 and 009. A visual check of the rendered 007 and 009 crops showed white 19 on the clearer views. These clips have not had independent human labelling. The counts above describe output volume only. Raw video duration, sample yield and mask survival cannot establish target visibility or precision.
+
+A synthetic browser check exercised a drawn rectangle, a saved and resumed review, an absence, a target and an overlapping opponent. The audit reported one correct and one wrong highlight and identified the switch. No human labels were generated for the pilot by this test.

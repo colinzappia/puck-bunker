@@ -21,6 +21,10 @@ def review(tracks, votes, fps, stride):
                 if i < len(supported) and supported[i] <= frame+.75*fps:
                     by_frame[frame].append(dict(point,track_id=tid))
     accepted = [ps[0] for _,ps in sorted(by_frame.items()) if len(ps)==1]
+    return accepted, group_windows(accepted,stride),len(by_frame)-len(accepted)
+
+
+def group_windows(accepted,stride):
     windows = []
     for p in accepted:
         if (not windows or windows[-1]['track_id']!=p['track_id']
@@ -28,7 +32,7 @@ def review(tracks, votes, fps, stride):
             windows.append(dict(track_id=p['track_id'],start_frame=p['frame'],samples=0))
         window=windows[-1]
         window.update(end_frame=p['frame'],samples=window['samples']+1)
-    return accepted,windows,len(by_frame)-len(accepted)
+    return windows
 
 def eligible_date(value):
     try:
