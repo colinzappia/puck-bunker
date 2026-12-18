@@ -475,8 +475,9 @@ ov.addEventListener('mousedown', (e) => {
   const c = curClip(); if (!c || !c.url) return;
   const p = rel(e);
   if (mode === 'mark') {
-    putPoint(trackOf(c.id), { t: +v.currentTime.toFixed(2), x: +p.x.toFixed(4), y: +p.y.toFixed(4), m: 1 });
-    setMode(null); changed(); renderTimeline();
+    const mk = { t: +v.currentTime.toFixed(2), x: +p.x.toFixed(4), y: +p.y.toFixed(4) }, cb = markCb; markCb = null;
+    putPoint(trackOf(c.id), Object.assign({ m: 1 }, mk));
+    setMode(null); changed(); renderTimeline(); if (cb) { cb(mk); return; }
     $('trackMsg').textContent = 'Marked at ' + fmt(v.currentTime) + '. Press “Track ▶” to follow him forward, or “◀ Track” to go backward.';
   } else if (mode === 'arrow') { drag = { x1: p.x, y1: p.y, x2: p.x, y2: p.y }; }
 });
@@ -487,7 +488,8 @@ window.addEventListener('mouseup', () => {
   if (m && Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1) > 0.02) { m.arrow = { x1: +drag.x1.toFixed(4), y1: +drag.y1.toFixed(4), x2: +drag.x2.toFixed(4), y2: +drag.y2.toFixed(4) }; changed(); renderMomEdit(); }
   drag = null; setMode(null);
 });
-function setMode(m) { mode = m; $('bMark').classList.toggle('on', m === 'mark'); $('vbox').classList.toggle('mark', !!m); const a = $('bArrow'); if (a) a.classList.toggle('on', m === 'arrow'); }
+let markCb = null;
+function setMode(m) { if (m !== 'mark') markCb = null; mode = m; $('bMark').classList.toggle('on', m === 'mark'); $('vbox').classList.toggle('mark', !!m); const a = $('bArrow'); if (a) a.classList.toggle('on', m === 'arrow'); }
 $('bMark').onclick = () => { if (!curClip() || !curClip().url) return toast('Add a clip first.'); setMode(mode === 'mark' ? null : 'mark'); if (mode === 'mark') { v.pause(); $('trackMsg').textContent = 'Click the player on the video (pause on a frame where you can clearly see him).'; } };
 
 /* ---------- tracking (template matching) ---------- */
@@ -813,84 +815,119 @@ $('bSug').onclick = async () => {
 };
 
 /* ---------- guided mode ---------- */
-// The same Studio, one step at a time. Every button here just presses a button that already exists in Advanced view.
-let gStep = 1, gLast = '', gUserPicked = false, reportBuilt = false, gUndo = null, gRange = null;
-const GSTEPS = ['Set up', 'Find him', 'Review plays', 'Get the notes'];
-function trackedSecs(c) {
-  const pts = (c && S.tracks[c.id]) || []; let tot = 0, a = null, b = null;
-  pts.forEach((p) => { if (a != null && p.t - b <= GAP) b = p.t; else { if (a != null) tot += b - a; a = b = p.t; } }); if (a != null) tot += b - a; return tot;
-}
+// One click per play. You pause on a play and click him once. The Studio follows him for a couple of seconds, grabs a few
+// frames and asks the AI for a draft note. You read it, fix it if needed and approve it. Nothing is approved for you.
+let gStep = 1, gLast = '', gUserPicked = false, reportBuilt = false, gBusyPlay = false;
+const GSTEPS = ['Set up', 'Add plays', 'Get the notes'];
+const GDRAFT_SPAN = [1.5, 2.5];     // seconds before / after the clicked frame that a quick play covers at most
 function gState() {
-  const c = curClip(), pl = S.player;
+  const c = curClip(), pl = S.player, ms = S.moments;
   return { hasClip: !!(c && c.url), needFiles: S.clips.filter((x) => !x.url).length, num: !!pl.number.trim(), col: !!pl.colour.trim(),
-    tracked: Math.round(trackedSecs(c) * 10) / 10, dur: Math.round(((c && (v.duration || c.duration)) || 0)), ideas: sugList.length,
-    drafts: S.moments.filter((m) => !m.approved).length, approved: S.moments.filter((m) => m.approved).length, report: reportBuilt,
-    busy: !!(tracking || scanning || sugRunning || rendering), canUndo: !!gUndo && !!gRange };
+    plays: ms.length, approved: ms.filter((m) => m.approved).length, report: reportBuilt, play: gBusyPlay,
+    drafts: ms.filter((m) => !m.approved).map((m) => [m.id, m.status || '', m.tag, m.cat, !!m.err]),
+    busy: !!(tracking || scanning || sugRunning || rendering || gBusyPlay) };
 }
-const gDone = (g) => [g.hasClip && g.num && g.col, g.tracked >= 3, g.approved >= 1, g.report];
+const gDone = (g) => [g.hasClip && g.num && g.col, g.approved >= 1, g.report];
 function gPress(id) { const b = $(id); if (b && !b.disabled) b.click(); }
-async function followBoth() {
-  const c = curClip(); if (!c || !c.url) return toast('Load a clip first.'); if (tracking || scanning || sugRunning || rendering) return;
-  const trk = trackOf(c.id); let t0 = v.currentTime;
-  gUndo = { cid: c.id, pts: JSON.parse(JSON.stringify(trk)) };
-  if (!interp(trk, t0)) { const near = trk.filter((p) => Math.abs(p.t - t0) <= 2).sort((a, b) => Math.abs(a.t - t0) - Math.abs(b.t - t0))[0]; if (!near) return toast('First find him on this frame: press “Find him here (AI)” and accept, or click him yourself.'); t0 = near.t; await seek(t0); }
-  await runTrack(1); $('bStop').disabled = false; if (trackingStop) { $('bStop').disabled = true; return; }
-  await seek(t0); await runTrack(-1); gLast = '';
-  const added = trackOf(c.id).filter((p) => !gUndo.pts.some((q) => q.t === p.t && q.x === p.x && q.y === p.y)).map((p) => p.t);
-  if (!added.length) { gUndo = null; return; }
-  gRange = { cid: c.id, a: Math.min.apply(null, added), b: Math.max.apply(null, added) };
-  $('gStatus').textContent = 'Followed him from ' + fmt(gRange.a) + ' to ' + fmt(gRange.b) + '. Press “Watch it” and check the circle stays on him. If it jumps to another player, press “Undo last follow”.';
-  gLast = '';
+function trackedRangeAround(cid, t0) {
+  const pts = S.tracks[cid] || []; let a = t0, b = t0;
+  for (const p of pts.filter((q) => q.t <= t0).reverse()) { if (a - p.t <= GAP) a = Math.min(a, p.t); else break; }
+  for (const p of pts.filter((q) => q.t >= t0)) { if (p.t - b <= GAP) b = Math.max(b, p.t); else break; }
+  return { a, b };
 }
-async function watchFollow() {
-  if (!gRange) return; await loadClipIf(gRange.cid); await seek(gRange.a); v.playbackRate = 0.5; v.play();
-  const iv = setInterval(() => { if (v.currentTime >= gRange.b || v.paused) { v.pause(); v.playbackRate = parseFloat($('speed').value); clearInterval(iv); } }, 40);
+function quickPlay() {
+  if (mode === 'mark' && markCb) { setMode(null); $('gStatus').textContent = 'Cancelled.'; gLast = ''; return; }
+  const c = curClip(); if (!c || !c.url) return toast('Load a clip first.'); if (tracking || scanning || sugRunning || rendering || gBusyPlay) return;
+  if (!S.player.number.trim() || !S.player.colour.trim()) return toast('Fill in his jersey number and colour first (step 1).');
+  v.pause(); setMode('mark'); markCb = (pt) => quickPlayRun(c, pt);
+  $('gStatus').textContent = 'Click him on the video now. Use a frame where you can clearly see which skater he is.'; gLast = '';
 }
-function undoFollow() {
-  if (!gUndo) return; S.tracks[gUndo.cid] = gUndo.pts; gUndo = null; gRange = null; changed(); renderTimeline(); refreshClips(); $('gStatus').textContent = 'Undone. The last follow was removed.'; gLast = '';
+async function quickPlayRun(c, pt) {
+  gBusyPlay = true; gLast = '';
+  const keep = { max: $('tmax').value, re: $('tRefind').checked };
+  try {
+    const dur = v.duration, t0 = pt.t;
+    $('gStatus').textContent = 'Following him for a moment…';
+    $('tmax').value = GDRAFT_SPAN[1]; $('tRefind').checked = false;
+    await runTrack(1); await seek(t0); $('tmax').value = GDRAFT_SPAN[0]; await runTrack(-1);
+    const r = trackedRangeAround(c.id, t0);
+    const m = { id: uid(), clip: c.id, start: +Math.max(0, Math.min(r.a, t0 - 1)).toFixed(1), end: +Math.min(dur, Math.max(r.b, t0 + 1.5)).toFixed(1), tag: '~', cat: 'Other', note: '', slow: false, freeze: null, arrow: null, approved: false, ai: null, quick: 1, status: 'writing' };
+    S.moments.push(m); changed(); renderMomList(); renderTimeline(); gLast = '';
+    $('gStatus').textContent = 'Taking frames and asking the AI for a draft note…';
+    const times = []; const lo = Math.max(r.a, m.start), hi = Math.max(lo, r.b);
+    if (hi - lo >= 0.5) for (let k = 0; k < 4; k++) times.push(+(lo + (hi - lo) * k / 3).toFixed(2)); else times.push(+t0.toFixed(2));
+    const frames = [];
+    for (const t of times) frames.push({ label: 'full frame ' + fmt(t), img: await capFrame(t, c, m, 960, false) });
+    frames.push({ label: 'close-up ' + fmt(t0), img: await capFrame(t0, c, m, 960, true) });
+    await seek(t0);
+    aiDraftQuick(m, c, frames);          // runs in the background so you can go straight to the next play
+    $('gStatus').textContent = 'Play added at ' + fmt(m.start) + ' – ' + fmt(m.end) + '. The AI is writing the note; you can go to the next play meanwhile.';
+  } catch (e) { $('gStatus').textContent = 'That play could not be added: ' + e.message; }
+  $('tmax').value = keep.max; $('tRefind').checked = keep.re; gBusyPlay = false; $('bStop').disabled = true; gLast = '';
+}
+async function aiDraftQuick(m, c, frames) {
+  try {
+    const tk = await token(); if (!tk) throw new Error('Please log in again.');
+    const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+      body: JSON.stringify({ mode: 'moment', player: S.player, context: { clip: c.name, start: m.start, end: m.end, category: m.cat, tag: m.tag, note: '', categories: CATS }, frames }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+    const a = j.result; m.ai = a;
+    m.note = [a.what_he_does, a.why_it_matters].filter(Boolean).join(' ');
+    if (['+', '-', '~'].includes(a.suggested_tag)) m.tag = a.suggested_tag; if (CATS.includes(a.suggested_category)) m.cat = a.suggested_category;
+    m.status = 'ready'; m.err = null;
+  } catch (e) { m.status = 'error'; m.err = e.message; }
+  changed(); renderMomList(); gLast = '';
 }
 function gRender() {
   const g = gState(), done = gDone(g), body = $('gBody');
   $('gSteps').innerHTML = GSTEPS.map((n, i) => '<button data-gs="' + (i + 1) + '" class="' + (gStep === i + 1 ? 'cur ' : '') + (done[i] ? 'done' : '') + '">' + (done[i] ? '✓ ' : (i + 1) + '. ') + n + '</button>').join('');
   $('gSteps').querySelectorAll('[data-gs]').forEach((b) => b.onclick = () => { gStep = +b.dataset.gs; gUserPicked = true; gLast = ''; gSideTab(); gRender(); });
   const bz = g.busy ? ' disabled' : '', chk = (ok, t) => '<div class="' + (ok ? 'y' : 'n') + '">' + (ok ? '✓ ' : '○ ') + t + '</div>';
-  const nextBtn = (n, label) => (done[gStep - 1] && gStep < 4 ? '<div class="gnext"><button class="btn primary" data-gnext="' + (gStep + 1) + '">Next: ' + label + ' →</button></div>' : '');
+  const nextBtn = (label) => (done[gStep - 1] && gStep < 3 ? '<div class="gnext"><button class="btn primary" data-gnext="' + (gStep + 1) + '">Next: ' + label + ' →</button></div>' : '');
   let h = '';
   if (gStep === 1) {
     h = '<h2 class="stencil">1. Set up</h2><div class="gtext">Tell the Studio who you\'re scouting and load his game clips. The form is on the right (Setup tab).</div><div class="gcheck">' +
       chk(g.num, 'Jersey number') + chk(g.col, 'Jersey colour') + chk(g.hasClip, 'A clip is loaded') + '</div>' +
-      (g.needFiles ? '<div class="gtext" style="margin-top:8px">' + g.needFiles + ' saved clip' + (g.needFiles === 1 ? '' : 's') + ' still need their video file. Press <b>Choose clips</b> and pick them all at once (Shift-click). Your tracking comes back automatically.</div>' : '') +
-      '<div class="gbtns"><button class="btn primary" data-g="pick">Choose clips</button>' + (!(g.num && g.col) ? '<button class="btn" data-g="form">Go to the form</button>' : '') + '</div>' + nextBtn(2, 'find him');
+      (g.needFiles ? '<div class="gtext" style="margin-top:8px">' + g.needFiles + ' saved clip' + (g.needFiles === 1 ? '' : 's') + ' still need their video file. Press <b>Choose clips</b> and pick them all at once (Shift-click). Your saved plays come back automatically.</div>' : '') +
+      '<div class="gbtns"><button class="btn primary" data-g="pick">Choose clips</button>' + (!(g.num && g.col) ? '<button class="btn" data-g="form">Go to the form</button>' : '') + '</div>' + nextBtn('add plays');
   } else if (gStep === 2) {
-    h = '<h2 class="stencil">2. Find him</h2><div class="gtext">Play or pause on a moment when he is clearly on screen (number facing the camera is best). Press <b>Find him here</b>. If a dashed ring is on the right skater, press <b>Accept as player</b> under the video. Then press <b>Follow him</b>: the gold circle follows him up to 4 seconds each way, then stops. Press <b>Watch it</b> to check it stayed on him, and <b>Undo last follow</b> if it wandered to another player. Then move along and repeat.</div>' +
-      '<div class="gcheck">' + chk(g.tracked >= 3, 'Tracked so far in this clip: ' + fmtS(g.tracked) + ' of ' + fmtS(g.dur)) + '</div>' +
-      '<div class="gbtns"><button class="btn primary" data-g="find"' + bz + '>Find him here (AI)</button><button class="btn primary" data-g="follow"' + bz + '>Follow him (both ways)</button>' +
-      '<button class="btn" data-g="mark"' + bz + '>I\'ll click him myself</button><button class="btn" data-g="scan"' + bz + '>Auto-find through the clip</button>' + (g.canUndo ? '<button class="btn" data-g="watch">Watch it</button><button class="btn" data-g="undo">Undo last follow</button>' : '') + (g.busy ? '<button class="btn danger" data-g="stop">Stop</button>' : '') + '</div>' + nextBtn(3, 'review plays');
-  } else if (gStep === 3) {
-    h = '<h2 class="stencil">3. Review plays</h2><div class="gtext">The AI looks at the stretches where he is tracked and suggests plays worth a look. Press <b>Play</b> on each idea, then <b>Add as draft</b> if you agree. You can also add a play yourself: pause where it starts and press <b>Start</b>, pause where it ends and press <b>End</b>, then <b>Add play</b>. Finally, open <b>Moments</b> and tick <b>approved</b> on the ones you checked.</div>' +
-      '<div class="gcheck">' + chk(g.tracked >= 3, 'He is tracked in this clip (' + fmtS(g.tracked) + ')') + chk(g.approved >= 1, 'AI ideas waiting: ' + g.ideas + ' · drafts: ' + g.drafts + ' · approved: ' + g.approved) + '</div>' +
-      '<div class="gbtns"><button class="btn primary" data-g="plays"' + bz + '>Find plays (AI)</button><button class="btn" data-g="in">Start</button><button class="btn" data-g="out">End</button><button class="btn" data-g="addm">Add play</button><button class="btn" data-g="moments">See my plays</button>' + (g.busy ? '<button class="btn danger" data-g="stop">Stop</button>' : '') + '</div>' + nextBtn(4, 'get the notes');
+    const ds = S.moments.filter((m) => !m.approved);
+    h = '<h2 class="stencil">2. Add plays</h2><div class="gtext">Watch the clip like you normally would. When he does something worth noting, <b>pause on it</b>, press <b>Add a play</b>, and click him on the video. The Studio follows him for a couple of seconds, grabs frames and the AI writes a draft note. Read it, fix it if it\'s wrong, then press <b>Approve</b>. You can keep watching while it writes.</div>' +
+      '<div class="gcheck">' + chk(g.approved >= 1, 'Plays: ' + g.plays + ' · waiting for your approval: ' + ds.length + ' · approved: ' + g.approved) + '</div>' +
+      '<div class="gbtns"><button class="btn primary" data-g="addplay"' + bz + '>' + (mode === 'mark' ? 'Now click him on the video…' : 'Add a play (then click him)') + '</button><button class="btn" data-g="moments">All my plays</button></div>' +
+      ds.map((m) => '<div class="item" style="cursor:default" data-mid="' + m.id + '"><div class="t"><span><span class="tag ' + (m.tag === '+' ? 'p' : m.tag === '-' ? 'n' : 'o') + '">' + (m.tag === '-' ? '−' : m.tag) + '</span> ' + esc(m.cat) + '</span><span class="mono">' + fmt(m.start) + '–' + fmt(m.end) + '</span></div>' +
+        (m.status === 'writing' ? '<div class="s">The AI is writing the note…</div>' : m.status === 'error' ? '<div class="s bad">The AI could not write this one: ' + esc(m.err) + '</div>' : '') +
+        '<div class="f" style="margin:6px 0"><textarea data-gnote="' + m.id + '" style="min-height:64px" placeholder="Your note (edit the AI\'s draft here)">' + esc(m.note) + '</textarea></div>' +
+        '<div class="row" style="margin:0"><button class="btn sm" data-gplay="' + m.id + '">▶ Play</button><button class="btn sm primary" data-gok="' + m.id + '">Approve</button>' +
+        ['+', '-', '~'].map((t) => '<button class="btn sm' + (m.tag === t ? ' on' : '') + '" data-gtag="' + m.id + '|' + t + '">' + (t === '-' ? '−' : t) + '</button>').join('') +
+        '<button class="btn sm danger" data-gdel="' + m.id + '" style="margin-left:auto">Delete</button></div></div>').join('') + nextBtn('get the notes');
   } else {
-    h = '<h2 class="stencil">4. Get the notes</h2><div class="gtext">The report is built only from the plays you approved (' + g.approved + ' so far). Read it against the video before you use it. Speed, stride and gap are shown as “not measured”.</div>' +
+    h = '<h2 class="stencil">3. Get the notes</h2><div class="gtext">The report is built only from the plays you approved (' + g.approved + ' so far). Read it against the video before you use it. Speed, stride and gap are shown as “not measured”.</div>' +
       '<div class="gbtns"><button class="btn primary" data-g="report">Build report</button><button class="btn" data-g="sum">AI summary</button><button class="btn" data-g="copy">Copy text</button><button class="btn" data-g="dl">Download .html</button><button class="btn" data-g="render">Make a video (Render tab)</button></div>';
   }
   body.innerHTML = h;
   body.querySelectorAll('[data-gnext]').forEach((b) => b.onclick = () => { gStep = +b.dataset.gnext; gUserPicked = true; gLast = ''; gSideTab(); gRender(); });
-  const act = { pick: () => $('bPick2').click(), form: () => { tab('p1'); const e = [$('pNum'), $('pCol')].find((x) => !x.value.trim()) || $('pName'); e.focus(); }, find: () => gPress('bFind'), follow: followBoth, watch: watchFollow, undo: undoFollow, mark: () => gPress('bMark'), scan: () => gPress('bScan'),
-    stop: () => { sugStop = true; trackingStop = true; $('bStop').click(); }, plays: () => gPress('bSug'), in: () => $('bIn').click(), out: () => $('bOut2').click(), addm: () => $('bAddM').click(), moments: () => tab('p2'),
+  const act = { pick: () => $('bPick2').click(), form: () => { tab('p1'); const e = [$('pNum'), $('pCol')].find((x) => !x.value.trim()) || $('pName'); e.focus(); }, addplay: quickPlay, moments: () => tab('p2'),
     report: () => { tab('p3'); $('bRep').click(); reportBuilt = true; gLast = ''; }, sum: () => { tab('p3'); $('bAiSum').click(); }, copy: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bCopy').click(); }, dl: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bDlRep').click(); }, render: () => tab('p4') };
   body.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => act[b.dataset.g] && act[b.dataset.g]());
+  const mom = (id) => S.moments.find((x) => x.id === id);
+  body.querySelectorAll('[data-gnote]').forEach((el) => el.oninput = () => { const m = mom(el.dataset.gnote); if (m) { m.note = el.value; changed(); } });
+  body.querySelectorAll('[data-gok]').forEach((b) => b.onclick = () => { const m = mom(b.dataset.gok); if (m) { m.approved = true; changed(); renderMomList(); gLast = ''; } });
+  body.querySelectorAll('[data-gtag]').forEach((b) => b.onclick = () => { const [id, t] = b.dataset.gtag.split('|'), m = mom(id); if (m) { m.tag = t; changed(); renderMomList(); renderTimeline(); gLast = ''; } });
+  body.querySelectorAll('[data-gdel]').forEach((b) => b.onclick = () => { S.moments = S.moments.filter((x) => x.id !== b.dataset.gdel); changed(); renderMomList(); renderTimeline(); gLast = ''; });
+  body.querySelectorAll('[data-gplay]').forEach((b) => b.onclick = async () => { const m = mom(b.dataset.gplay); if (!m) return; await loadClipIf(m.clip); await seek(m.start); v.playbackRate = parseFloat($('speed').value); v.play(); const iv = setInterval(() => { if (v.currentTime >= m.end || v.paused) { v.pause(); clearInterval(iv); } }, 40); });
 }
-function gSideTab() { tab(gStep === 1 ? 'p1' : gStep === 3 ? 'p2' : gStep === 4 ? 'p3' : document.querySelector('#tabs .on').dataset.p); }
+function gSideTab() { tab(gStep === 1 ? 'p1' : gStep === 3 ? 'p3' : 'p2'); }
 function gTick() {
   if (!document.body.classList.contains('guided') || $('appRoot').classList.contains('hidden')) return;
-  const g = gState(), sig = JSON.stringify(g) + gStep;
+  if (document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute('data-gnote')) return;   // never redraw while you are typing a note
+  const g = gState(), sig = JSON.stringify(g) + gStep + mode;
   if (sig === gLast) return; gLast = sig;
-  if (!gUserPicked) { const d = gDone(g), first = d.findIndex((x) => !x); const want = first < 0 ? 4 : first + 1; if (want !== gStep && !(gStep > want && g.busy)) { gStep = want; gSideTab(); } }
+  if (!gUserPicked) { const d = gDone(g), first = d.findIndex((x) => !x); const want = first < 0 ? 3 : first + 1; if (want !== gStep && !(gStep > want && g.busy)) { gStep = want; gSideTab(); } }
   gRender();
 }
 setInterval(gTick, 500);
-['scanInfo', 'sugInfo', 'trackMsg'].forEach((id) => new MutationObserver(() => { const t = $(id).textContent.trim(); if (t) $('gStatus').textContent = t; }).observe($(id), { childList: true, characterData: true, subtree: true }));
+['scanInfo', 'sugInfo', 'trackMsg'].forEach((id) => new MutationObserver(() => { if (gBusyPlay) return; const t = $(id).textContent.trim(); if (t) $('gStatus').textContent = t; }).observe($(id), { childList: true, characterData: true, subtree: true }));
 function setView(guided) { document.body.classList.toggle('guided', guided); $('bView').textContent = guided ? 'Advanced view' : 'Guided view'; try { localStorage.setItem('pb_studio_view', guided ? 'guided' : 'adv'); } catch (e) {} gLast = ''; if (guided) gTick(); }
 $('bRep').addEventListener('click', () => { reportBuilt = true; gLast = ''; });
 $('bView').onclick = () => setView(!document.body.classList.contains('guided'));
