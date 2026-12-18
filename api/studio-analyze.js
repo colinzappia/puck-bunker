@@ -214,6 +214,59 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true, result: { matches, note: clean(result.note, 200) }, usage: out.usage });
     }
 
+    if (body.mode === "suggest") {
+      const frames = Array.isArray(body.frames) ? body.frames.slice(0, MAX_FRAMES) : [];
+      if (frames.length < 2) return send(res, 400, { error: "Need at least two frames." });
+      const cats = (Array.isArray(body.categories) ? body.categories : []).map((c) => clean(c, 40)).filter(Boolean).slice(0, 20);
+      const times = frames.map((f) => Number(f && f.t)).filter((x) => isFinite(x));
+      if (times.length !== frames.length) return send(res, 400, { error: "Each frame needs a time." });
+      const t0 = Math.min.apply(null, times), t1 = Math.max.apply(null, times);
+      const content = [{
+        type: "text",
+        text:
+          "Player the scout is following: " + playerLine(body.player) + ".\n" +
+          "Clip: " + clean(body.clip, 120) + ".\n" +
+          "Below are " + frames.length + " full frames from this clip in time order, about " + clean(body.step, 6) + " seconds apart. A gold circle marks the skater the scout is following.\n" +
+          "Task: suggest up to 3 short moments (1.5 to 8 seconds long) in this stretch that a scout might want to look at again. Only suggest something if the circled skater is clearly involved in a puck play, a defensive stop or battle, a transition, a turnover, a positioning decision or a similar event you can actually see evidence of in the frames. " +
+          "You only have still frames, so do not claim what happened between frames unless the frames clearly imply it, and say 'looks like' or 'appears to' when it is an inference. If nothing noteworthy is visible, return an empty list. Do not pad the list.\n" +
+          "Allowed categories: " + (cats.join(", ") || "Other") + ".",
+      }];
+      frames.forEach((f, i) => {
+        const data = String((f && f.img) || "").replace(/^data:image\/jpeg;base64,/, "");
+        if (!data || data.length < 100) return;
+        content.push({ type: "text", text: "Frame " + (i + 1) + " at " + Number(f.t).toFixed(1) + " s:" });
+        content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+      });
+      content.push({
+        type: "text",
+        text:
+          'Reply with one JSON object only: {"suggestions":[{"start":<seconds, between ' + t0.toFixed(1) + ' and ' + t1.toFixed(1) + '>,"end":<seconds>,"tag":"+ (strength) | - (concern) | ~ (neutral)","category":"<one allowed category>",' +
+          '"what_happens":"1-2 sentences, only what is visible","confidence":"high|medium|low","circled_is_player":"yes|unsure"}],"note":"one short sentence on how usable these frames were"}',
+      });
+      const out = await callClaude(content, 900);
+      const result = extractJSON(out.text);
+      if (!result || !Array.isArray(result.suggestions)) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      const suggestions = [];
+      result.suggestions.slice(0, 3).forEach((m) => {
+        let a = Number(m.start), b = Number(m.end);
+        if (!isFinite(a) || !isFinite(b)) return;
+        a = Math.max(t0, Math.min(t1, a)); b = Math.max(t0, Math.min(t1, b));
+        if (b - a < 1.5) b = Math.min(t1, a + 1.5);
+        if (b - a > 8) b = a + 8;
+        if (b <= a) return;
+        const tag = ["+", "-", "~"].includes(String(m.tag).trim().charAt(0)) ? String(m.tag).trim().charAt(0) : "~";
+        const category = cats.includes(m.category) ? m.category : "Other";
+        const text = clean(m.what_happens, 400);
+        if (!text) return;
+        suggestions.push({
+          start: +a.toFixed(1), end: +b.toFixed(1), tag, category, text,
+          confidence: ["high", "medium", "low"].includes(m.confidence) ? m.confidence : "low",
+          circled_is_player: m.circled_is_player === "yes" ? "yes" : "unsure",
+        });
+      });
+      return send(res, 200, { ok: true, result: { suggestions, note: clean(result.note, 200) }, usage: out.usage });
+    }
+
     return send(res, 400, { error: "Unknown mode." });
   } catch (e) {
     console.error("studio-analyze failed:", e);
