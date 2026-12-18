@@ -6,7 +6,7 @@ import argparse, json, math
 from collections import defaultdict
 from pathlib import Path
 
-def run(video, number, weights, output, stride=3, colour="white"):
+def run(video, number, weights, output, stride=3, colour="white", guarded=False):
     import cv2
     import numpy as np
     if stride < 1:
@@ -19,7 +19,7 @@ def run(video, number, weights, output, stride=3, colour="white"):
         from ultralytics import YOLO
         detector = YOLO(weights)
         import torch
-        reader = easyocr.Reader(["en"], gpu=torch.cuda.is_available())
+        reader = easyocr.Reader(["en"], gpu=not guarded and torch.cuda.is_available())
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise ValueError(f"Cannot open {video}")
@@ -28,6 +28,9 @@ def run(video, number, weights, output, stride=3, colour="white"):
         cap.release()
         raise ValueError("Invalid frame rate")
     width, height = int(cap.get(3)), int(cap.get(4))
+    if guarded:
+        from identity import Guard
+        guard = Guard(number,fps,stride)
     tracks = defaultdict(list)
     votes = defaultdict(list)
     frame_index = -1
@@ -47,6 +50,13 @@ def run(video, number, weights, output, stride=3, colour="white"):
                     tracks[tid].append({"frame":frame_index,"t":frame_index/fps,
                         "x":(x+w/2)/width,"y":(y+h/2)/height})
                     votes[tid].append(frame_index)
+                continue
+            if guarded:
+                boxes = detector.track(frame,persist=True,tracker="botsort.yaml",device="cpu",
+                    classes=[0],conf=.2,imgsz=960,verbose=False)[0].boxes
+                pairs = [] if boxes is None or boxes.id is None else zip(
+                    boxes.id.int().tolist(),boxes.xyxy.tolist())
+                duplicate_frames += guard.sample(frame,frame_index,pairs,reader,tracks,votes)
                 continue
             result = detector.track(frame, persist=True, tracker="botsort.yaml",
                                     classes=[0], conf=.35, verbose=False)[0]
@@ -84,6 +94,9 @@ def run(video, number, weights, output, stride=3, colour="white"):
             "windows":windows,"ambiguous_frames":ambiguous+duplicate_frames,"points":points,"ocr_anchors":sum(map(len,votes.values())),
             "coverage_of_sampled_frames":len(points)/max(1,frame_index//stride+1),
             "warning":"Experimental OCR evidence, not verified identity or shift boundaries."}
+    if guarded:
+        result.update(method="white_blue_v1",coordinate="box_center",
+                      size=Path(video).stat().st_size, width=width,height=height)
     Path(output).write_text(json.dumps(result,indent=2))
     return result
 
@@ -97,8 +110,10 @@ if __name__=="__main__":
     mode.add_argument("--panels",action="store_true",help="CPU OCR for close-ups with isolated white number panels")
     p.add_argument("--output-dir",required=True)
     p.add_argument("--stride",type=int,default=3)
+    p.add_argument("--white-blue",action="store_true",help="Experimental CPU identity guard for white/blue uniforms")
     p.add_argument("--report",action="store_true",help="Require verified PB_BIRTHDATE and write private review notes")
     a=p.parse_args()
+    if a.white_blue and not a.weights: p.error("--white-blue requires weights")
     import os
     os.umask(0o077)
     if a.report:
@@ -121,7 +136,7 @@ if __name__=="__main__":
             result=scan(Path(video),reader,a.stride)
             dest.write_text(json.dumps(result,indent=2))
         else:
-            result=run(video,a.number,a.weights,dest,a.stride)
+            result=run(video,a.number,a.weights,dest,a.stride,guarded=a.white_blue)
         if a.report:
             (out/f"{i+1:03d}.txt").write_text(report(result,dob))
             (out/f"{i+1:03d}.vtt").write_text(review_cues(result,dob))

@@ -44,3 +44,22 @@ class Evaluation(TestCase):
         del boxes["targets"]["3"]
         with self.assertRaises(ValueError):
             score(result,boxes)
+
+class ManualAudit(TestCase):
+    def test_overlap_and_binding(self):
+        from verify import audit
+        import hashlib
+        import json
+        common = dict(video='test',frames=3,number='19',fps=25)
+        result = dict(common,stride=1,points=[dict(frame=i,x=.5,y=.5) for i in range(3)])
+        labels = dict(common,manual=True,reviewer='test',
+                      targets={'0':[0,0,1,1],'1':[0,0,1,1],'2':None},
+                      identities={'0':'target','1':'opponent','2':'uncertain'},
+                      prediction_sha256=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest())
+        metrics = audit(result,labels)
+        self.assertEqual(metrics['precision'],1/3)
+        self.assertEqual(metrics['coverage'],.5)
+        self.assertEqual(metrics['switches_from_target'],[1])
+        result['points'][0]['x'] = .4
+        with self.assertRaises(ValueError):
+            audit(result,labels)

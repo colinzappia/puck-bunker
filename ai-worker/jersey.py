@@ -123,6 +123,15 @@ def follow(frames, start, end):
     return path
 
 
+def source_metadata(video,width,height):
+    from hashlib import sha256
+    digest=sha256()
+    with video.open("rb") as source:
+        for chunk in iter(lambda:source.read(1024*1024), b""):
+            digest.update(chunk)
+    return dict(width=width,height=height,size=video.stat().st_size,sha256=digest.hexdigest())
+
+
 def scan(video, reader, stride):
     """Locate candidates sparsely, then verify each nearby frame at native fps."""
     cap=cv2.VideoCapture(str(video))
@@ -141,6 +150,7 @@ def scan(video, reader, stride):
             if index%stride: continue
             ok,frame=cap.retrieve()
             if not ok: raise ValueError('Decode failed')
+            height,width=frame.shape[:2]
             if detect(frame): seeds.append(index)
         if not count: raise ValueError('Empty clip')
         # Group overlapping refinement intervals to avoid decoding a frame twice.
@@ -197,7 +207,7 @@ def scan(video, reader, stride):
                 frames=frames[-1:]
     finally:
         cap.release()
-    return dict(video=video.name,fps=fps,number='19',frames=count,stride=1,search_stride=stride,
+    return dict(**source_metadata(video,width,height),video=video.name,fps=fps,number='19',frames=count,stride=1,search_stride=stride,
                 status='candidate_review_required' if points else 'unresolved',
                 method='blue_white_19',coordinate='digit_center',windows=windows,ambiguous_frames=ambiguous,
                 points=points,ocr_anchors=anchors,coverage_of_sampled_frames=len(points)/count,
