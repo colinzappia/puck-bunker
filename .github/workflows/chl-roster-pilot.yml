@@ -1,0 +1,51 @@
+name: CHL roster pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [ai-scouting-engine]
+    paths: ['.github/workflows/chl-roster-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::fastRhockey@1.0.0
+          needs: check
+      - name: Discover full roster and stats interfaces
+        shell: Rscript {0}
+        run: |
+          library(fastRhockey)
+          exports <- getNamespaceExports("fastRhockey")
+          for (league in c("qmjhl","ohl","whl")) {
+            cat("\nLEAGUE",league,"\n")
+            for (n in sort(grep(paste0("^",league,"_.*(roster|player|stats|schedule|leader|team)"),exports,value=TRUE))) {
+              cat(n,":",paste(names(formals(getExportedValue("fastRhockey",n))),collapse=", "), "\n")
+            }
+            s <- getExportedValue("fastRhockey",paste0(league,"_season_id"))()
+            print(subset(s,season_yr==2027))
+            Sys.sleep(2)
+          }
+          teams <- qmjhl_teams(season=2027)
+          print(names(teams))
+          candidates <- intersect(c("qmjhl_roster","qmjhl_team_roster","qmjhl_rosters"),exports)
+          for (n in candidates) {
+            f <- getExportedValue("fastRhockey",n)
+            p <- names(formals(f))
+            if (!"team_id" %in% p || !"team_id" %in% names(teams)) next
+            a <- list(team_id=teams$team_id[1])
+            if ("season" %in% p) a$season <- 2027
+            if ("season_id" %in% p) a$season_id <- 214
+            d <- tryCatch(do.call(f,a),error=function(e)e)
+            if(inherits(d,"error")) cat(conditionMessage(d),"\n") else {
+              cat("Roster rows:",NROW(d),"\n"); print(names(d))
+            }
+          }
+          # No publication of player records; diagnostic metadata only.
