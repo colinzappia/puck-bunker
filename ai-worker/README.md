@@ -32,3 +32,22 @@ For reports, supply PB_BIRTHDATE privately before starting the worker. The .vtt 
 ## Offline evaluation
 
 Run `python ai-worker/evaluate.py /private/review/001.json /private/labels.json`. Create independent labels with matching video basename, jersey number as a string, fps, decoded frames count and a targets object. Each sampled frame number as a string maps to a normalized [left, top, right, bottom] rectangle around the target or null for no identifiable target. Missing labels invalidate the run. Precision counts predictions inside target boxes divided by all predictions. Visible recall divides those same hits by identifiable target samples. A null ratio indicates an empty denominator. Review overlapping boxes manually since point containment alone cannot confirm identity.
+
+## Private Supabase pilot
+
+This is a batch job. The reader is disabled between runs. It serves only the eleven allowlisted pilot objects. Do not place media, output, signing credentials or an enabled configuration in the checkout.
+
+1. Run `python ai-worker/access/worker.py /private/new-directory` in a private terminal with Python 3.11+ and cryptography >= 40. The folder must be new. The process holds a fresh Ed25519 private key in memory and prints only the public configuration.
+2. An authorized project operator deploys the two source files from access/ (index.ts and handler.mjs) as pb-pilot-reader, substituting the public configuration plus the fixed pilot filename prefix (the portion before the three-digit object number, including the final underscore) for the disabled object in the in-memory deployment payload. Only this version uses custom signature authentication instead of gateway JWT verification. The public configuration expires in 12 minutes. The request signature covers the reader version, object number and timestamp. The clock tolerance is 30 seconds. TLS is required. The service key stays inside Supabase.
+3. Check that an unsigned POST returns 403. Resume the waiting worker. Compare byte counts with the private storage metadata. On success or failure, immediately redeploy the disabled version from disk with gateway JWT verification enabled, then check that an unsigned POST returns 401. No bucket grants or public URLs are needed.
+4. Use only authorized media. Keep private processing files outside the site. Run `node --test ai-worker/access/test.mjs` and `python -m unittest discover -s ai-worker/access` for offline transfer tests.
+
+## Blue and white jersey 19 pilot
+
+Use OpenCV, NumPy, onnxruntime and a compatible PP-OCRv4 recognition model. The pilot used ch_PP-OCRv4_rec_infer.onnx from rapidocr-onnxruntime 1.4.4 (SHA-256 48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b). Inference runs locally.
+
+```sh
+python ai-worker/track.py /private/clips/*.mp4 --number 19 --stride 10 --jersey19 /private/models/ch_PP-OCRv4_rec_infer.onnx --output-dir /private/review --report
+```
+
+Supply the verified date privately as described above. The first pass finds candidate digit pairs and compensates for rotation before OCR. The second pass reads every frame near those candidates. A window needs two matching OCR observations with consistent optical flow in between. JSON coordinates track the number on a sleeve or back. A window ends at the last supported observation. Sample coverage uses all decoded frames as its denominator. Sparse search can miss an entire play. Review captions and timestamps locally before making any scouting claims. This mode has only been tried on this pilot and does not establish precision, recall, identity or shift duration.
