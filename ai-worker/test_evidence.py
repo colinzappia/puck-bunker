@@ -63,3 +63,28 @@ class ManualAudit(TestCase):
         result['points'][0]['x'] = .4
         with self.assertRaises(ValueError):
             audit(result,labels)
+
+class Corpus(TestCase):
+    def pair(self, name, n, hits):
+        from verify import prediction_digest
+        common=dict(video=name,frames=n,fps=50,number='19')
+        result=dict(common,source_key=name,method='white_blue_v1',stride=1,
+                    points=[dict(frame=i,x=.5,y=.5) for i in range(hits)])
+        labels=dict(common,reviewer='synthetic',manual=True,
+                    prediction_sha256=prediction_digest(result),
+                    targets={str(i):[0,0,1,1] for i in range(n)},
+                    identities={str(i):'target' for i in range(hits)})
+        return result,labels
+
+    def test_pooled_and_missing(self):
+        from benchmark import summarize
+        a,b=self.pair('a',90,90),self.pair('b',10,0)
+        self.assertIsNone(summarize([b])['threshold_comparison'])
+        pooled=summarize([a,b])
+        self.assertEqual(pooled['coverage'],.9)
+        self.assertEqual(pooled['precision'],1)
+        with self.assertRaises(ValueError):
+            summarize([a,a])
+        b[0]['stride']=2
+        with self.assertRaises(ValueError):
+            summarize([a,b])

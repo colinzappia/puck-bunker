@@ -101,3 +101,25 @@ For a constant 50 fps recording the example samples at 5 Hz. Choose a stride of 
 Open review.html in the generated private folder. Keep the JPEGs alongside it. This uses one image per sampled frame and is intended for short validation clips with adequate disk space. The first pass labels white-jersey visibility. Resolve uncertain frames independently before locking. In the second pass inspect each highlighted player. Use Save progress before closing. Resume requires a matching prediction digest. The reviewer must explicitly attest to the final export. Run verify.py on the same result and exported labels. This tool hides overlays in the first pass, but the file contains predictions. Use separate personnel and controlled access for blinded evaluation. Never publish review folders.
 
 The Studio candidate importer also accepts blue_white_19 runs on pilot clips up to 64 MiB. It verifies the linked source with a local SHA-256 digest, so private working copies can be renamed. The digit-center coordinates differ from player boxes. Each moment remains unapproved and requires human review. Keep candidate files outside the public repository.
+
+## Combined offline game workflow
+
+Use a local constant-frame-rate source. A 50 fps example with all optional readers follows. The number-specific ONNX mode supports only white and blue #19. Omit `--digits` for other numbers. Omit `--jersey-weights` for EasyOCR throughout the player detector.
+
+```sh
+python ai-worker/game.py /private/game.mp4 /private/job --weights /private/yolo11n.pt --number 19 --stride 10 --jersey-weights /private/state.pt --digits /private/ch_PP-OCRv4_rec_infer.onnx --reel
+```
+
+Use a new private directory per source and configuration. Repeating the same command reuses completed stages after checking the source, model and code fingerprints. A changed source, model, script or sampling setting requires a new directory. Mid-stage interruptions require that stage to be rerun. Budget storage for local JSON and a silent MP4. Large full-game throughput and variable frame rate sources have not been validated.
+
+The primary path verifies player tracks at the supplied stride. The optional digit reader proposes nearby regions for higher resolution person detection. This second path requires two jersey observations, a unique player with matching uniform and bounded agreement with motion between samples. Local extensions stop on loss of support. If two paths disagree about location the combined output withholds that frame. A handoff between readers requires a shared observation for a continuous segment.
+
+Load the same game in Studio and import `studio.json`. The source check uses SHA-256 over the ordered binary SHA-256 hashes of sequential 4 MiB blocks. Verification stays in the browser. Studio shows possible shifts based on sightings within 0.75 seconds of one another. Select one to seek to two seconds before the first sighting. Use S and D for reviewed on-ice boundaries. Partial sightings cannot establish bench entry or exit. Only marked shifts count in the report. Unapproved candidate moments are excluded from approved reports.
+
+`reel/review.mp4` and `reel/sources.json` are produced for nonempty results with `--reel`. An empty result is unresolved. Both the JSON and the footage are private review material.
+
+### Pilot regression and review
+
+The combined command enables a second search in enlarged blue uniform regions when a digit reader is supplied. To run only this pass alongside the original digit search, add `--magnify` to the `--jersey19` command. Keep outputs from different runs separate.
+
+`python ai-worker/benchmark.py --pair result1.json labels1.json --pair result2.json labels2.json` pools reviewed per-frame counts and lists individual error frames for the supplied set. Supply all intended pairs, including unresolved runs. Empty denominators produce null. It checks prediction digests, source uniqueness, jersey and stride. It cannot attest that labels were made by a human or that the entire intended validation set was included. Pilot tuning clips are unsuitable for estimating generalization.

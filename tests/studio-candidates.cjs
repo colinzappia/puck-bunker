@@ -21,3 +21,18 @@ const jersey = {...result,method:'blue_white_19',coordinate:'digit_center',video
 assert.throws(()=>candidateReview(jersey,clip,player));
 assert.throws(()=>candidateReview(jersey,clip,player,'b'.repeat(64)));
 assert.ok(candidateReview(jersey,clip,player,digest).moments.every(m=>!m.approved));
+const bound = {...result,source_key:digest};
+assert.throws(()=>candidateReview(bound,clip,player,'b'.repeat(64)));
+assert.equal(candidateReview(bound,clip,player,digest).points.length,3);
+const grouping=source.slice(source.indexOf('function evidenceGroups('),source.indexOf('function showShiftReview('));
+const evidenceGroups=Function(grouping+'; return evidenceGroups')();
+const groups=evidenceGroups(moments,clip.id);
+assert.equal(groups.length,1);
+assert.ok(Math.abs(groups[0].seconds-.3)<1e-9);
+assert.equal(groups[0].end,.5);
+const {webcrypto,createHash}=require('node:crypto');
+const sourceKey=Function('crypto',functions+';return sourceKey')(webcrypto);
+const file = new Blob([new Uint8Array(4194305)]);
+const hash = data=>createHash('sha256').update(data).digest();
+const expected=hash(Buffer.concat([hash(Buffer.alloc(4194304)),hash(Buffer.alloc(1))])).toString('hex');
+sourceKey(file).then(actual=>assert.equal(actual,expected)).catch(err=>{console.error(err);process.exitCode=1;});

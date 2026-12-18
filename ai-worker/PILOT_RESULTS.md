@@ -33,3 +33,22 @@ The crop survey used the uploaded originals, YOLO11n, BoT-SORT, 960 pixel detect
 Frame numbers are zero-based and ranges inclusive. No interpolation was used across missing detector samples. Repeating refinement with sequential decoding gave identical JSON for 007 and 009. A visual check of the rendered 007 and 009 crops showed white 19 on the clearer views. These clips have not had independent human labelling. The counts above describe output volume only. Raw video duration, sample yield and mask survival cannot establish target visibility or precision.
 
 A synthetic browser check exercised a drawn rectangle, a saved and resumed review, an absence, a target and an overlapping opponent. The audit reported one correct and one wrong highlight and identified the switch. No human labels were generated for the pilot by this test.
+
+## Cross-reader checks
+
+All eleven original MP4s were transferred using the existing signed pilot reader. All matched storage sizes. The four overlapping uploads also matched byte-for-byte by SHA-256. The reader was restored to its prior disabled configuration with JWT verification. An unsigned probe returned 403 while signed access was enabled and 401 after restoration.
+
+At stride 10 the PP-OCRv4 digit reader returned candidate sequences for 001 (33 frames), 004 (46 frames), and 009 (35 frames). The other eight clips returned none. A close center-ice view at 009 frames 939–950 had readable 19 digits that the original full-frame person path missed. A local detector on a 480 pixel crop found the white and blue skater at each of four probed frames (939, 940, 945, 950). This motivated the additional spatial check in recover.py.
+
+Increasing sampling to 25 Hz in the hybrid person path changed the following development results.
+
+| Clip | Number anchors | Candidate samples | Source ranges at stride 2 |
+| --- | ---: | ---: | --- |
+| 002 | 0 | 0 | None |
+| 004 | 3 | 36 | 18–88 |
+| 007 | 5 | 108 | 662–774 and 782–882 |
+| 009 | 5 | 22 | 52–94 |
+
+Higher sampling improved the observed span in 007 but shortened the span in 009. These runs do not establish which rate has better precision or visible coverage. A review of sampled crops in 007 showed the white player through the clearer part of the sequence, with blur and unreadable digits near its ends. Inspect these edges manually.
+
+A separate blue-region enlargement experiment on 003 found number 19 at source frames 70 and 90 in the first faceoff. Visual inspection of frames 70, 80 and 90 showed white 19. The full enlarged digit scan produced 27 reads and 31 highlighted frames across two windows, 66–93 and 94–96. Raw OCR reads may be repeated detections of the same view. This was a development check and is not independent ground truth.

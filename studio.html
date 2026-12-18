@@ -211,6 +211,7 @@
         <div id="clipList"></div>
         <h3>Shifts in this clip</h3>
         <div id="shiftList"></div>
+        <div id="shiftReview"></div>
         <input type="file" id="fileIn" accept="video/*" multiple class="hidden">
       </div>
 
@@ -367,7 +368,19 @@ function interp(pts, t) {
   if (b.t - a.t > GAP) { const da = t - a.t, db = b.t - t; if (Math.min(da, db) > 0.25) return null; return da < db ? { x: a.x, y: a.y } : { x: b.x, y: b.y }; }
   const k = (t - a.t) / (b.t - a.t); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
+async function sourceKey(file) {
+  const blocks = [];
+  const size = 4*1024*1024;
+  for (let offset=0; offset<file.size; offset+=size) {
+    const buffer = await file.slice(offset,offset+size).arrayBuffer();
+    blocks.push(...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)));
+  }
+  const hash = await crypto.subtle.digest('SHA-256',new Uint8Array(blocks));
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
 function candidateReview(r, c, player, digest) {
+  if ('source_key' in r && (!/^[a-f0-9]{64}$/.test(digest) || r.source_key!==digest))
+    throw Error('The selected video differs from the analysed file.');
   const original = r.method === 'white_blue_v1' && r.coordinate === 'box_center' && r.video === c.name;
   const jersey = r.method === 'blue_white_19' && r.coordinate === 'digit_center' &&
     r.number === '19' && r.stride === 1 && /^[a-f0-9]{64}$/.test(digest) && r.sha256 === digest;
@@ -387,7 +400,7 @@ function candidateReview(r, c, player, digest) {
       throw Error('Invalid candidate points.');
     const t = p.frame / r.fps;
     if (!prev || p.frame !== prev.frame + r.stride || prev.track_id !== p.track_id)
-      moments.push({id:uid(),clip:c.id,start:t,tag:'~',cat:'Other',approved:false,
+      moments.push({id:uid(),clip:c.id,start:t,candidate:r.stride===1,tag:'~',cat:'Other',approved:false,
         note:'Candidate only. Verify identity and shift boundaries.',slow:false,freeze:null,arrow:null,ai:null});
     const until = Math.min(c.duration, (p.frame+1)/r.fps);
     if (until <= t) throw Error('Candidate outside clip.');
@@ -405,7 +418,10 @@ $('candidateFile').onchange = async function () {
     const result = JSON.parse(await file.text());
     const linked = c.file;
     let digest;
-    if (result.method === 'blue_white_19') {
+    if (result.source_key && result.method === 'white_blue_v1') {
+      toast('Checking local video against the analysis…');
+      digest = await sourceKey(linked);
+    } else if (result.method === 'blue_white_19') {
       if (linked.size > 64*1024*1024 || result.size !== linked.size) throw Error('Check the pilot clip size.');
       const bytes = await crypto.subtle.digest('SHA-256', await linked.arrayBuffer());
       digest = Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
@@ -867,8 +883,40 @@ function refreshClips() {
   $('clipList').querySelectorAll('.item').forEach((el) => el.onclick = (e) => { if (e.target.dataset.rm) return; loadClip(el.dataset.id); });
   $('clipList').querySelectorAll('[data-rm]').forEach((a) => a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (!confirm('Remove this clip (and its moments, shifts and tracking) from the project?')) return; const id = a.dataset.rm; S.clips = S.clips.filter((c) => c.id !== id); S.moments = S.moments.filter((m) => m.clip !== id); S.shifts = S.shifts.filter((s) => s.clip !== id); delete S.tracks[id]; if (curId === id) { curId = null; v.removeAttribute('src'); $('empty').classList.remove('hidden'); } changed(); refreshAll(); });
 }
+function evidenceGroups(moments, clip) {
+  const groups = [];
+  for (const m of moments.filter(m=>m.clip===clip && m.candidate).sort((a,b)=>a.start-b.start)) {
+    let g=groups[groups.length-1];
+    if (!g || m.start-g.end>.75) {
+      g={start:m.start,end:m.start,seconds:0};
+      groups.push(g);
+    }
+    g.seconds+=Math.max(0,m.end-Math.max(g.end,m.start));
+    g.end=Math.max(g.end,m.end);
+  }
+  return groups;
+}
+function showShiftReview(c, shifts) {
+  const panel=$('shiftReview');
+  panel.replaceChildren();
+  if (!c) return;
+  const groups=evidenceGroups(S.moments,c.id).filter(g=>!shifts.some(s=>s.in<=g.start && s.out>=g.end));
+  if (!groups.length) return;
+  const heading=document.createElement('h3');
+  heading.textContent='Possible shifts · '+groups.length;
+  const hint=document.createElement('p'); hint.className='hint';
+  hint.textContent='Nearby sightings are grouped for review. Check entry and exit in the video, then mark the actual shift with S and D.';
+  panel.append(heading,hint);
+  for (const g of groups) {
+    const b=document.createElement('button'); b.className='btn sm';
+    b.textContent=fmt(g.start)+' → '+fmt(g.end)+' · '+g.seconds.toFixed(2)+' s highlighted';
+    b.onclick=()=>{v.pause();v.currentTime=Math.max(0,g.start-2)};
+    panel.append(b);
+  }
+}
 function refreshShifts() {
   const c = curClip(); const list = c ? S.shifts.filter((s) => s.clip === c.id) : [];
+  showShiftReview(c,list);
   $('shiftList').innerHTML = list.length ? list.map((s) => '<div class="item" data-id="' + s.id + '"><div class="t"><span>' + fmt(s.in) + ' → ' + fmt(s.out) + '</span><span class="mono">' + (s.out - s.in).toFixed(1) + 's</span></div></div>').join('') : '<div class="hint">None logged for this clip.</div>';
   $('shiftList').querySelectorAll('.item').forEach((el) => el.onclick = () => { const s = S.shifts.find((q) => q.id === el.dataset.id); if (s && confirm('Remove this shift?')) { S.shifts = S.shifts.filter((q) => q !== s); changed(); refreshAll(); } else if (s) { v.pause(); v.currentTime = s.in; } });
 }

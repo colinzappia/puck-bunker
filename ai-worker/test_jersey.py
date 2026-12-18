@@ -47,3 +47,19 @@ class JerseyTests(TestCase):
             self.assertEqual(len(result['windows']),2)
             self.assertEqual(result['points'][2]['evidence'],'flow')
             self.assertEqual(result['points'][0]['evidence'],'ocr')
+
+    def test_magnification_coordinates(self):
+        import numpy as np
+        from jersey import small_proposals
+        frame=np.full((300,400,3),255,np.uint8)
+        frame[100:170,160:210] = (210,60,10)
+        def propose(image):
+            h,w=image.shape[:2]
+            yield (w//2,h//2,20),None
+        with patch('jersey.proposals',propose):
+            proposals=list(small_proposals(frame))
+        self.assertEqual(len(proposals),1)
+        (x,y,size),_=proposals[0]
+        self.assertAlmostEqual(x,185,delta=1)
+        self.assertAlmostEqual(y,135,delta=1)
+        self.assertEqual(size,10)

@@ -116,10 +116,12 @@ if __name__=="__main__":
     mode.add_argument("--panels",action="store_true",help="CPU OCR for close-ups with isolated white number panels")
     p.add_argument("--output-dir",required=True)
     p.add_argument("--stride",type=int,default=3)
+    p.add_argument("--magnify",action="store_true",help="Also inspect enlarged blue regions in --jersey19 mode")
     p.add_argument("--jersey-weights",help="Optional PARSeq state dictionary for --white-blue")
     p.add_argument("--white-blue",action="store_true",help="Experimental CPU identity guard for white/blue uniforms")
     p.add_argument("--report",action="store_true",help="Require verified PB_BIRTHDATE and write private review notes")
     a=p.parse_args()
+    if a.magnify and not a.jersey19: p.error("--magnify requires --jersey19")
     if a.white_blue and not a.weights: p.error("--white-blue requires weights")
     if a.jersey_weights and not a.white_blue: p.error("--jersey-weights requires --white-blue")
     import os
@@ -141,7 +143,7 @@ if __name__=="__main__":
     for i,video in enumerate(a.videos):
         dest=out/f"{i+1:03d}.json"
         if a.jersey19:
-            result=scan(Path(video),reader,a.stride)
+            result=scan(Path(video),reader,a.stride,magnify=a.magnify)
             dest.write_text(json.dumps(result,indent=2))
         else:
             result=run(video,a.number,a.weights,dest,a.stride,guarded=a.white_blue,jersey_weights=a.jersey_weights)

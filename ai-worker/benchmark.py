@@ -1,0 +1,45 @@
+"""Aggregate independent human reviews without averaging clip percentages."""
+import argparse
+import json
+from pathlib import Path
+
+from verify import audit
+
+
+def summarize(pairs):
+    summaries = []
+    sources = set()
+    names = set()
+    for result, labels in pairs:
+        key = result.get('source_key') or result.get('sha256')
+        if not key or key in sources or result['video'] in names:
+            raise ValueError('Each reviewed video needs a unique source fingerprint and name')
+        if (result['stride']!=1 or result['number']!='19' or
+                result['method'] not in ('white_blue_v1','blue_white_19')):
+            raise ValueError('Expected exhaustive white 19 results')
+        sources.add(key)
+        names.add(result['video'])
+        metrics = audit(result,labels)
+        summaries.append(dict(video=result['video'],**metrics))
+    if not summaries:
+        raise ValueError('No reviews')
+    correct = sum(r['correct'] for r in summaries)
+    visible = sum(r['visible'] for r in summaries)
+    highlights = sum(r['highlights'] for r in summaries)
+    precision = correct/highlights if highlights else None
+    coverage = correct/visible if visible else None
+    return dict(clips=summaries,correct=correct,visible=visible,highlights=highlights,
+                precision=precision,coverage=coverage,
+                threshold_comparison=(precision>=.95 and coverage>=.90)
+                    if precision is not None and coverage is not None else None,
+                switches_from_target=sum(len(r['switches_from_target']) for r in summaries),
+                warning='Frame-weighted reviewed subset. Check completeness, reviewer independence and target identity before acceptance.')
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--pair',action='append',nargs=2,required=True,type=Path,
+                        metavar=('RESULT','LABELS'))
+    args = parser.parse_args()
+    print(json.dumps(summarize((json.loads(r.read_text()),json.loads(l.read_text()))
+                               for r,l in args.pair),indent=2))

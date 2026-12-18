@@ -132,7 +132,25 @@ def source_metadata(video,width,height):
     return dict(width=width,height=height,size=video.stat().st_size,sha256=digest.hexdigest())
 
 
-def scan(video, reader, stride):
+def small_proposals(frame):
+    """Magnify likely blue uniform regions, converting detections to source pixels."""
+    height = frame.shape[0]
+    hsv = cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv,(99,70,48),(128,255,240))
+    mask[:int(.14*height)] = 0
+    mask = cv2.morphologyEx(mask,cv2.MORPH_OPEN,cv2.getStructuringElement(cv2.MORPH_RECT,(3,3)))
+    mask = cv2.dilate(mask,cv2.getStructuringElement(cv2.MORPH_RECT,(48,72)))
+    contours,_ = cv2.findContours(mask,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+    for contour in contours:
+        x,y,w,h = cv2.boundingRect(contour)
+        if h<90 or w<53 or h>height*.8:
+            continue
+        crop = cv2.resize(frame[y:y+h,x:x+w],None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
+        for (u,v,size),patch in proposals(crop):
+            yield (x+u/2,y+v/2,size/2),patch
+
+
+def scan(video, reader, stride, magnify=False):
     """Locate candidates sparsely, then verify each nearby frame at native fps."""
     cap=cv2.VideoCapture(str(video))
     fps=cap.get(cv2.CAP_PROP_FPS)
@@ -140,7 +158,14 @@ def scan(video, reader, stride):
         cap.release()
         raise ValueError('Invalid clip or stride')
     def detect(frame):
-        return [loc for loc,patch in proposals(frame) if reader.reads_19(patch)]
+        hits = []
+        for search in ((proposals,small_proposals) if magnify else (proposals,)):
+            for loc,patch in search(frame):
+                if any(math.dist(loc[:2],seen[:2])<.35*min(loc[2],seen[2]) for seen in hits):
+                    continue
+                if reader.reads_19(patch):
+                    hits.append(loc)
+        return hits
     seeds=[]
     count=0
     try:
@@ -209,6 +234,6 @@ def scan(video, reader, stride):
         cap.release()
     return dict(**source_metadata(video,width,height),video=video.name,fps=fps,number='19',frames=count,stride=1,search_stride=stride,
                 status='candidate_review_required' if points else 'unresolved',
-                method='blue_white_19',coordinate='digit_center',windows=windows,ambiguous_frames=ambiguous,
+                method='blue_white_19',magnify=magnify,coordinate='digit_center',windows=windows,ambiguous_frames=ambiguous,
                 points=points,ocr_anchors=anchors,coverage_of_sampled_frames=len(points)/count,
                 warning='Number candidates only. Verify the team and player. No inferred shifts or grades.')
