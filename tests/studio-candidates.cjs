@@ -16,3 +16,8 @@ assert.equal(interp(points,.42).x,.5);
 assert.equal(interp([{t:0,x:0,y:0},{t:1,x:1,y:1}],.5).x,.5);
 for(const edit of [{number:'9'},{video:'other'},{size:43},{points:result.points.slice().reverse()}])
   assert.throws(()=>candidateReview({...result,...edit},clip,player));
+const digest = 'a'.repeat(64);
+const jersey = {...result,method:'blue_white_19',coordinate:'digit_center',video:'renamed.mp4',sha256:digest};
+assert.throws(()=>candidateReview(jersey,clip,player));
+assert.throws(()=>candidateReview(jersey,clip,player,'b'.repeat(64)));
+assert.ok(candidateReview(jersey,clip,player,digest).moments.every(m=>!m.approved));

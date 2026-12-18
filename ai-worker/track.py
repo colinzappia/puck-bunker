@@ -112,6 +112,7 @@ if __name__=="__main__":
     p.add_argument("--number",required=True)
     mode=p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--weights",help="Path to compatible person detector weights")
+    mode.add_argument("--jersey19",type=Path,help="PP-OCRv4 recognition ONNX for blue/white #19 pilot")
     mode.add_argument("--panels",action="store_true",help="CPU OCR for close-ups with isolated white number panels")
     p.add_argument("--output-dir",required=True)
     p.add_argument("--stride",type=int,default=3)
@@ -120,6 +121,7 @@ if __name__=="__main__":
     p.add_argument("--report",action="store_true",help="Require verified PB_BIRTHDATE and write private review notes")
     a=p.parse_args()
     if a.white_blue and not a.weights: p.error("--white-blue requires weights")
+    if a.jersey_weights and not a.white_blue: p.error("--jersey-weights requires --white-blue")
     import os
     os.umask(0o077)
     if a.report:
@@ -130,8 +132,19 @@ if __name__=="__main__":
     if not a.number.isascii() or not a.number.isdigit() or len(a.number)>2: p.error("Invalid jersey number")
     if a.stride<1: p.error("stride must be positive")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
+    if a.jersey19:
+        if a.number!="19": p.error("Pilot reader requires number 19")
+        import cv2
+        from jersey import scan, JerseyReader
+        cv2.setNumThreads(1)
+        reader=JerseyReader(a.jersey19)
     for i,video in enumerate(a.videos):
-        result=run(video,a.number,a.weights,out/f"{i+1:03d}.json",a.stride,guarded=a.white_blue,jersey_weights=a.jersey_weights)
+        dest=out/f"{i+1:03d}.json"
+        if a.jersey19:
+            result=scan(Path(video),reader,a.stride)
+            dest.write_text(json.dumps(result,indent=2))
+        else:
+            result=run(video,a.number,a.weights,dest,a.stride,guarded=a.white_blue,jersey_weights=a.jersey_weights)
         if a.report:
             (out/f"{i+1:03d}.txt").write_text(report(result,dob))
             (out/f"{i+1:03d}.vtt").write_text(review_cues(result,dob))

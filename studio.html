@@ -367,9 +367,11 @@ function interp(pts, t) {
   if (b.t - a.t > GAP) { const da = t - a.t, db = b.t - t; if (Math.min(da, db) > 0.25) return null; return da < db ? { x: a.x, y: a.y } : { x: b.x, y: b.y }; }
   const k = (t - a.t) / (b.t - a.t); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
-function candidateReview(r, c, player) {
-  if (r.method !== 'white_blue_v1' || r.coordinate !== 'box_center' ||
-      r.video !== c.name || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
+function candidateReview(r, c, player, digest) {
+  const original = r.method === 'white_blue_v1' && r.coordinate === 'box_center' && r.video === c.name;
+  const jersey = r.method === 'blue_white_19' && r.coordinate === 'digit_center' &&
+    r.number === '19' && r.stride === 1 && /^[a-f0-9]{64}$/.test(digest) && r.sha256 === digest;
+  if (!(original || jersey) || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
       !Number.isFinite(c.duration) || !Number.isFinite(r.fps) || r.fps <= 0 ||
       !Number.isSafeInteger(r.frames) || !Number.isSafeInteger(r.stride) || r.stride < 1 ||
       Math.abs(r.frames / r.fps - c.duration) > .1 ||
@@ -401,9 +403,16 @@ $('candidateFile').onchange = async function () {
   if (!file || !c?.file) return toast('Link the source video first.');
   try {
     const result = JSON.parse(await file.text());
-    if (c !== curClip() || tracking || rendering || S.tracks[c.id]?.length)
+    const linked = c.file;
+    let digest;
+    if (result.method === 'blue_white_19') {
+      if (linked.size > 64*1024*1024 || result.size !== linked.size) throw Error('Check the pilot clip size.');
+      const bytes = await crypto.subtle.digest('SHA-256', await linked.arrayBuffer());
+      digest = Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+    }
+    if (c !== curClip() || c.file !== linked || tracking || rendering || S.tracks[c.id]?.length)
       return toast('Use an idle clip with no existing tracking points.');
-    const {points,moments} = candidateReview(result,c,S.player);
+    const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
     if (!confirm('Add '+moments.length+' unapproved review moments for white/blue #'+result.number+'? Check the team and identity before approving.')) return;
     S.tracks[c.id] = points;
