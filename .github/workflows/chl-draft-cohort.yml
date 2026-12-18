@@ -1,0 +1,68 @@
+name: CHL draft cohort
+on:
+  workflow_dispatch:
+  push:
+    branches: [ai-scouting-engine]
+    paths: ['.github/workflows/chl-draft-cohort.yml']
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - league: ohl
+            sid: 88
+          - league: whl
+            sid: 295
+          - league: qmjhl
+            sid: 214
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::fastRhockey@1.0.0
+          needs: check
+      - name: Validate coverage
+        env:
+          LEAGUE: ${{ matrix.league }}
+          SID: ${{ matrix.sid }}
+        shell: Rscript {0}
+        run: |
+          library(fastRhockey)
+          league <- Sys.getenv("LEAGUE")
+          sid <- as.integer(Sys.getenv("SID"))
+          fn <- function(n) getExportedValue("fastRhockey",paste0(league,"_",n))
+          seasons <- fn("season_id")()
+          s <- subset(seasons,season_id==sid)
+          stopifnot(nrow(s)==1,grepl("Regular",s$season_name,ignore.case=TRUE),grepl("2026",s$season_name))
+          teams <- fn("teams")(season_id=sid)
+          stopifnot(nrow(teams)>0,!anyDuplicated(teams$team_id))
+          rosters <- lapply(teams$team_id,function(id){
+            Sys.sleep(2)
+            d <- fn("team_roster")(team_id=id,season_id=sid)
+            stopifnot(nrow(d)>0,"player_id" %in% names(d))
+            d
+          })
+          r <- dplyr::bind_rows(rosters)
+          cat("League:",league,"Teams:",nrow(teams),"Unique players:",length(unique(na.omit(r$player_id))),"\n")
+          source("data-worker/draft-eligibility.R")
+          # Prefer verified ISO dates; quarantine conflicting or unknown dates.
+          stopifnot("birthdate" %in% names(r))
+          r <- r[!is.na(r$player_id),]
+          dates <- split(as.character(r$birthdate),r$player_id)
+          conflict <- names(Filter(function(x) length(unique(na.omit(x)))>1,dates))
+          r <- r[!duplicated(r$player_id),]
+          r$birthdate[r$player_id %in% conflict] <- NA
+          x <- pb_draft_cohort(r)
+          stopifnot(nrow(x$players)+nrow(x$unverified)+x$excluded_count==nrow(r))
+          cat("Draft cohort:",league,"Eligible:",nrow(x$players),"Unverified:",nrow(x$unverified),"Outside window:",x$excluded_count,"Conflicting IDs:",length(conflict),"\n")
+          cat("Birthdate format counts: ISO:",sum(grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$",r$birthdate),na.rm=TRUE),"\n")
+          if(league=="qmjhl") cat("Alexis Joseph included:",any(tolower(x$players$first_name)=="alexis"&tolower(x$players$last_name)=="joseph",na.rm=TRUE),"\n")
+          # Aggregate counts only; no public data export.
