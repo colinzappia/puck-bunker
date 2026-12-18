@@ -17,7 +17,11 @@ module.exports=async(req,res)=>{
  if(!process.env.PB_DIRECTORY_DATABASE_URL)return send(503,{error:"Private database adapter not configured"});
  stage="driver";
  const {Client}=require("pg");
- const db=new Client({connectionString:process.env.PB_DIRECTORY_DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:5000});
+ const ca=process.env.PB_DIRECTORY_DATABASE_CA;
+ if(!ca)return send(503,{error:"Database CA certificate not configured"});
+ const uri=new URL(process.env.PB_DIRECTORY_DATABASE_URL);
+ for(const k of ["sslmode","sslcert","sslkey","sslrootcert","ssl"])uri.searchParams.delete(k);
+ const db=new Client({connectionString:uri.toString(),ssl:{ca:ca.replace(/\\n/g,"\n"),rejectUnauthorized:true},connectionTimeoutMillis:5000,statement_timeout:5000});
  try{
  stage="connection";
  await db.connect();
