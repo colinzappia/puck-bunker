@@ -55,3 +55,17 @@ jobs:
             then raise exception 'Directory integrity failure'; end if;
           end $$;
           SQL
+      - name: Verify international roster import without network or real data
+        run: |
+          python3 data-worker/test-international.py
+          python3 data-worker/test-international.py --fixture > "$RUNNER_TEMP/international.sql"
+          psql -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/international.sql"
+          psql -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/international.sql"
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $$ begin
+            if (select count(*) from pb_intelligence.directory_rows where source='wikidata+tracker')<>15
+              or (select count(distinct league) from pb_intelligence.directory_rows where source='wikidata+tracker')<>15
+              or exists(select from pb_intelligence.directory_rows where source='wikidata+tracker' and (games_played is not null or points is not null))
+            then raise exception 'International directory assertion failed'; end if;
+          end $$;
+          SQL
