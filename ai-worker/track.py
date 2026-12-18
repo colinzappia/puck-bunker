@@ -11,7 +11,8 @@ def run(video, number, weights, output, stride=3, colour="white"):
     import easyocr
     from ultralytics import YOLO
     detector = YOLO(weights)
-    reader = easyocr.Reader(["en"], gpu=False)
+    import torch
+    reader = easyocr.Reader(["en"], gpu=torch.cuda.is_available())
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise ValueError(f"Cannot open {video}")
