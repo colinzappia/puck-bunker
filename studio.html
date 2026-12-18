@@ -507,6 +507,43 @@ function cutPatch(g, W, H, cx, cy, tw, th) {
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) p[y * tw + x] = g[(y0 + y) * W + x0 + x];
   return p;
 }
+// ---- camera motion: the arena camera pans, so the whole picture slides between frames. We measure that slide on a small
+// copy of the picture (ignoring the area around the player) and move the search window with it, instead of hoping he is still nearby.
+const CAM = 4, CAM_RANGE = 28;
+function smallGray(g, W, H) {
+  const w = Math.floor(W / CAM), h = Math.floor(H / CAM), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let a = 0; for (let j = 0; j < CAM; j++) { const row = (y * CAM + j) * W + x * CAM; for (let i = 0; i < CAM; i++) a += g[row + i]; } o[y * w + x] = a / (CAM * CAM); }
+  return { o, w, h };
+}
+const CAM_SCALES = [1];   // slide only: also trying camera zoom here made tracking worse in testing, so the skater's own size is tracked instead (TRACK_SCALES)
+function camMotion(A, B, px, py, pr) {     // how did the picture move from A to B (zoom + slide)? small-pixel units
+  const w = A.w, h = A.h, m = CAM_RANGE, mx = w / 2, my = h / 2;
+  const cost = (sc, dx, dy) => {
+    let s = 0, n = 0;
+    for (let y = 8; y < h - 8; y += 2) for (let x = 8; x < w - 8; x += 2) {
+      if (Math.abs(x - px) < pr && Math.abs(y - py) < pr) continue;   // skip the player's own area
+      const x2 = Math.round(mx + (x - mx) * sc + dx), y2 = Math.round(my + (y - my) * sc + dy);
+      if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h) continue;
+      s += Math.abs(B.o[y2 * w + x2] - A.o[y * w + x]); n++;
+    }
+    return n > 200 ? s / n : 1e9;
+  };
+  let best = 1e18, bs = 1, bx = 0, by = 0;
+  for (const sc of CAM_SCALES) for (let dy = -m; dy <= m; dy += 4) for (let dx = -m; dx <= m; dx += 4) { const c = cost(sc, dx, dy); if (c < best) { best = c; bs = sc; bx = dx; by = dy; } }
+  const s0 = bs, x0 = bx, y0 = by;
+  for (let dy = y0 - 3; dy <= y0 + 3; dy++) for (let dx = x0 - 3; dx <= x0 + 3; dx++) { const c = cost(s0, dx, dy); if (c < best) { best = c; bx = dx; by = dy; } }
+  const c0 = cost(1, 0, 0);
+  return best < c0 * 0.9 ? { s: bs, dx: bx, dy: by, mx, my } : { s: 1, dx: 0, dy: 0, mx, my };   // only trust a clear improvement over "nothing moved"
+}
+// Shrink or grow a template (bilinear) — the camera zooms, so the skater changes size from one moment to the next.
+function resizePatch(p, w, h, nw, nh) {
+  const o = new Float32Array(nw * nh);
+  for (let y = 0; y < nh; y++) { const fy = (y + 0.5) * h / nh - 0.5, y0 = Math.max(0, Math.min(h - 1, Math.floor(fy))), y1 = Math.min(h - 1, y0 + 1), wy = Math.max(0, Math.min(1, fy - y0));
+    for (let x = 0; x < nw; x++) { const fx = (x + 0.5) * w / nw - 0.5, x0 = Math.max(0, Math.min(w - 1, Math.floor(fx))), x1 = Math.min(w - 1, x0 + 1), wx = Math.max(0, Math.min(1, fx - x0));
+      o[y * nw + x] = (p[y0 * w + x0] * (1 - wx) + p[y0 * w + x1] * wx) * (1 - wy) + (p[y1 * w + x0] * (1 - wx) + p[y1 * w + x1] * wx) * wy; } }
+  return o;
+}
+const TRACK_SCALES = [0.93, 1.08, 0.86, 1.16];
 function matchStep(g, W, H, tpl, tw, th, cx, cy, radius, pstep) {
   radius = radius || RADIUS; pstep = pstep || 1;
   // normalised cross-correlation on every 2nd pixel, within RADIUS of the last position
@@ -539,6 +576,7 @@ function sigAt(d, W, H, cx, cy, tw, th) {
   for (let b = 0; b < 3; b++) for (let c = 0; c < 3; c++) o[b * 3 + c] /= n[b]; return o;
 }
 const sigDist = (a, b) => { let s = 0; for (let i = 0; i < 9; i++) s += Math.abs(a[i] - b[i]); return s / 9; };
+const TRACK_COLOUR = 38;
 const REFIND_STEPS = 15, REFIND_SCORE = 0.66, REFIND_COLOUR = 30, REFIND_RADIUS = 220;
 
 async function runTrack(dir) {
@@ -549,21 +587,22 @@ async function runTrack(dir) {
   v.pause(); tracking = true; trackingStop = false; $('bStop').disabled = false;
   const WW = WORK_W, WH = Math.round(WW * v.videoHeight / v.videoWidth);
   const wc = document.createElement('canvas'); wc.width = WW; wc.height = WH; const wx = wc.getContext('2d', { willReadFrequently: true });
-  const [tw, th] = TPL[$('tsize').value] || TPL.m;
+  let [tw, th] = TPL[$('tsize').value] || TPL.m; const atw = tw, ath = th;
   const maxS = Math.max(1, +$('tmax').value || 10), refind = $('tRefind').checked;
   let t = v.currentTime, t0 = t, cx = start.x * WW, cy = start.y * WH, why = 'reached the limit', n = 0, refound = 0;
   let g = await frameGray(t, wc, wx), tpl = cutPatch(g, WW, WH, cx, cy, tw, th);
   if (!tpl) { tracking = false; $('bStop').disabled = true; return toast('Too close to the edge — mark a little further in.'); }
-  const anchor = Float32Array.from(tpl), anchorSig = sigAt(lastRGB, WW, WH, cx, cy, tw, th);
+  const anchor = Float32Array.from(tpl), anchorSig = sigAt(lastRGB, WW, WH, cx, cy, atw, ath);
+  let gs = smallGray(g, WW, WH);
   async function wide(gg, px, py) {            // wide search with the original and the adapted look, then a fine pass
     let best = null;
-    for (const tp of [anchor, tpl]) {
-      const r0 = matchStep(gg, WW, WH, tp, tw, th, px, py, REFIND_RADIUS, 3); if (!(r0.score > 0)) continue;
-      const r = matchStep(gg, WW, WH, tp, tw, th, r0.x, r0.y, 4, 1);
-      if (r.score > 0 && (!best || r.score > best.score)) best = r;
+    for (const [tp, ptw, pth] of [[anchor, atw, ath], [tpl, tw, th]]) {
+      const r0 = matchStep(gg, WW, WH, tp, ptw, pth, px, py, REFIND_RADIUS, 3); if (!(r0.score > 0)) continue;
+      const r = matchStep(gg, WW, WH, tp, ptw, pth, r0.x, r0.y, 4, 1);
+      if (r.score > 0 && (!best || r.score > best.score)) { best = r; best.tw = ptw; best.th = pth; }
     }
     if (!best || best.score < REFIND_SCORE) return null;
-    const sg = sigAt(lastRGB, WW, WH, best.x, best.y, tw, th);
+    const sg = sigAt(lastRGB, WW, WH, best.x, best.y, best.tw, best.th);
     if (!sg || !anchorSig || sigDist(sg, anchorSig) > REFIND_COLOUR) return null;   // wrong jersey colours: not him
     return best;
   }
@@ -573,11 +612,27 @@ async function runTrack(dir) {
     if (t < 0 || t > v.duration - 0.05) { why = 'reached the end of the clip'; break; }
     if (Math.abs(t - t0) > maxS) break;
     g = await frameGray(t, wc, wx);
-    const r = matchStep(g, WW, WH, tpl, tw, th, cx, cy);
+    const gs2 = smallGray(g, WW, WH), sh = camMotion(gs, gs2, cx / CAM, cy / CAM, 14);
+    const pxp = (sh.mx + (cx / CAM - sh.mx) * sh.s + sh.dx) * CAM, pyp = (sh.my + (cy / CAM - sh.my) * sh.s + sh.dy) * CAM;
+    let r = matchStep(g, WW, WH, tpl, tw, th, pxp, pyp, RADIUS + 12); r.tw = tw; r.th = th;
+    if (r.score < THRESH && (sh.dx || sh.dy || sh.s !== 1)) { const r2 = matchStep(g, WW, WH, tpl, tw, th, cx, cy); if (r2.score > r.score) { r = r2; r.tw = tw; r.th = th; } }
+    // the camera zooms, so also try the template a little smaller and bigger; a different size has to win clearly to be used
+    for (const sc of TRACK_SCALES) {
+      if (r.score >= 0.9) break;
+      const tw2 = Math.max(Math.round(atw * 0.5), Math.min(Math.round(atw * 2), Math.round(tw * sc))), th2 = Math.max(Math.round(ath * 0.5), Math.min(Math.round(ath * 2), Math.round(th * sc)));
+      if (tw2 === tw && th2 === th) continue;
+      const tp2 = resizePatch(tpl, tw, th, tw2, th2), rr = matchStep(g, WW, WH, tp2, tw2, th2, pxp, pyp, RADIUS + 12);
+      if (rr.score > r.score + 0.03) { r = rr; r.tw = tw2; r.th = th2; r.tp = tp2; }
+    }
+    if (r.score >= THRESH) {                       // right-looking match: is it also the right colours? (a dark jersey is not him)
+      const sgNow = sigAt(lastRGB, WW, WH, r.x, r.y, r.tw, r.th), cd = sgNow && anchorSig ? sigDist(sgNow, anchorSig) : 0;
+      if (cd > TRACK_COLOUR) r.score = 0;
+    }
     if (r.score >= THRESH) {
-      cx = r.x; cy = r.y; n++;
+      cx = r.x; cy = r.y; n++; gs = gs2;
       putPoint(pts, { t, x: +(cx / WW).toFixed(4), y: +(cy / WH).toFixed(4) });
-      if (r.score > 0.85) { const np = cutPatch(g, WW, WH, cx, cy, tw, th); if (np) for (let i = 0; i < tpl.length; i++) tpl[i] = 0.85 * tpl[i] + 0.15 * np[i]; }
+      if (r.tw !== tw || r.th !== th) { tw = r.tw; th = r.th; tpl = cutPatch(g, WW, WH, cx, cy, tw, th) || r.tp; }
+      else if (r.score > 0.85) { const np = cutPatch(g, WW, WH, cx, cy, tw, th); if (np) for (let i = 0; i < tpl.length; i++) tpl[i] = 0.85 * tpl[i] + 0.15 * np[i]; }
       if (n % 3 === 0) renderTimeline();
       continue;
     }
@@ -597,7 +652,8 @@ async function runTrack(dir) {
     if (!found) { why = 'lost him at ' + fmt(lostAt) + ' and could not find him again within ' + (REFIND_STEPS * STEP).toFixed(0) + ' s'; break; }
     putPoint(pts, { t: found.ta, x: +(found.a.x / WW).toFixed(4), y: +(found.a.y / WH).toFixed(4), rf: 1 });
     putPoint(pts, { t: found.tb, x: +(found.b.x / WW).toFixed(4), y: +(found.b.y / WH).toFixed(4), rf: 1 });
-    cx = found.b.x; cy = found.b.y; t = found.tb; refound++; n += 2;
+    cx = found.b.x; cy = found.b.y; t = found.tb; refound++; n += 2; tw = found.b.tw || tw; th = found.b.th || th;
+    gs = smallGray(found.gg, WW, WH);
     const np = cutPatch(found.gg, WW, WH, cx, cy, tw, th); if (np) tpl = np;
     renderTimeline();
   }
