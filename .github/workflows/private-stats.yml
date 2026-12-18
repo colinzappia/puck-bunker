@@ -33,14 +33,19 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::fastRhockey@1.0.0, any::DBI, any::RPostgres, any::jsonlite
+          extra-packages: |
+            any::fastRhockey@1.0.0
+            any::DBI
+            any::RPostgres
+            any::jsonlite
+            any::janitor
           needs: check
       - name: Collect and reconcile in private temporary storage
         run: |
           umask 077
           export PB_PRIVATE_STAGE="$(mktemp -d)"
           echo "PB_PRIVATE_STAGE=$PB_PRIVATE_STAGE" >> "$GITHUB_ENV"
-          Rscript data-worker/collect-prospects.R "$LEAGUE" "$SID" 500
+          Rscript data-worker/collect-prospects.R "$LEAGUE" "$SID" 500 >"$RUNNER_TEMP/collection.log" 2>&1
       - name: Import atomically
         env:
           PGHOST: ${{ secrets.PB_PGHOST }}

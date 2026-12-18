@@ -12,6 +12,7 @@ normalize_player <- function(d, league, player_id, season_id, retrieved_at=Sys.t
     x <- suppressWarnings(as.numeric(raw))
     bad <- !is.na(raw)&!raw %in% c("","-","--","NA","N/A")&!is.finite(x)
     if(any(bad)) stop(paste("Invalid numeric field",n))
+    if(any(x!=trunc(x),na.rm=TRUE)) stop("Fractional count")
     if(nonnegative && any(x<0,na.rm=TRUE)) stop(paste("Negative field",n))
     x
   }
@@ -25,6 +26,7 @@ normalize_player <- function(d, league, player_id, season_id, retrieved_at=Sys.t
   keys <- out[c("source_team_id","stat_type")]
   if(anyNA(keys)||any(keys$source_team_id=="")||any(keys$stat_type=="")||anyDuplicated(keys)) stop("Ambiguous team/stat rows; review before import")
   if(anyNA(out[c("games_played","goals","assists","points")])) stop("Incomplete scoring row")
+  if(any(out$games_played==0 & out$points>0) || any(out$goals>out$shots,na.rm=TRUE)) stop("Impossible scoring row")
   if(any(out$goals+out$assists!=out$points,na.rm=TRUE)) stop("Scoring reconciliation failed")
   if(any(out$faceoff_wins>out$faceoff_attempts,na.rm=TRUE)) stop("Faceoff reconciliation failed")
   out

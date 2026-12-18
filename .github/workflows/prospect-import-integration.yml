@@ -38,3 +38,20 @@ jobs:
           Rscript data-worker/import-stage.R /tmp/stage.rds /tmp/teams.csv
           Rscript data-worker/import-stage.R /tmp/stage.rds /tmp/teams.csv
           psql -v ON_ERROR_STOP=1 -c "do \$\$ begin if (select count(*) from pb_intelligence.players)<>1 or (select count(*) from pb_intelligence.player_seasons where points=7 and ice_time_seconds is null)<>1 then raise exception 'Integration assertion failed'; end if; end \$\$;"
+      - name: Verify roster visibility, conflicting dates and refresh without statistics
+        run: |
+          psql -v ON_ERROR_STOP=1 -f data-worker/export-directory.sql
+          Rscript data-worker/test-stage.R
+          Rscript data-worker/import-stage.R /tmp/roster.rds
+          Rscript data-worker/import-stage.R /tmp/roster.rds
+          Rscript data-worker/import-stage.R /tmp/roster-only.rds
+          if Rscript data-worker/import-stage.R /tmp/conflict.rds; then exit 1; fi
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $$ begin
+            if (select count(*) from pb_intelligence.directory_rows where team_name='Fixture Team')<>360
+              or (select count(*) from pb_intelligence.directory_rows where team_name='Fixture Team' and points is null)<>359
+              or (select count(*) from pb_intelligence.directory_rows where team_name='Fixture Team' and points=7)<>1
+              or exists(select from pb_intelligence.players where birthdate not between '2008-09-16' and '2009-09-15')
+            then raise exception 'Directory integrity failure'; end if;
+          end $$;
+          SQL
