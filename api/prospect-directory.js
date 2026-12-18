@@ -26,7 +26,7 @@ module.exports=async(req,res)=>{
  stage="connection";
  await db.connect();
  stage="query";
- const result=await db.query("select player_id,display_name,league,team_name,position,games_played,goals,assists,points,shots,points_per_game,source_season_id,retrieved_at from pb_intelligence.directory_rows where (display_name ilike $1 or team_name ilike $1) and ($2='' or league=$2) order by display_name,player_id,league,source_season_id,team_name,position limit 501 offset $3",["%"+String(req.query?.q||"").slice(0,100)+"%",String(req.query?.league||"").slice(0,20).toLowerCase(),Math.min(1000000,Math.max(0,Math.floor(Number(req.query?.offset)||0)))]);
+ const result=await db.query("select source,player_id,display_name,league,team_name,position,games_played,goals,assists,points,shots,points_per_game,source_season_id,retrieved_at from pb_intelligence.directory_rows where birthdate between '2008-09-16' and '2009-09-15' and (display_name ilike $1 or team_name ilike $1) and ($2='' or league=$2) order by display_name,player_id,league,source_season_id,team_name,position limit 501 offset $3",["%"+String(req.query?.q||"").slice(0,100)+"%",String(req.query?.league||"").slice(0,20).toLowerCase(),Math.min(1000000,Math.max(0,Math.floor(Number(req.query?.offset)||0)))]);
  return send(200,{rows:result.rows.slice(0,500),limit:500,hasMore:result.rows.length>500});
  }finally{await db.end().catch(()=>{})}
  }catch(e){const code=String(e?.code||"UNKNOWN");const safe=/^[A-Z0-9_]{1,40}$/.test(code)?code:"UNKNOWN";console.error("Directory failure",stage,safe);return send(502,{error:"Directory temporarily unavailable ("+stage+": "+safe+")"})}

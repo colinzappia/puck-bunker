@@ -1,0 +1,57 @@
+name: Private CHL statistics
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: private-chl
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && vars.PB_DATA_COLLECTION_AUTHORIZED == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - {league: ohl, season: 88}
+          - {league: whl, season: 295}
+          - {league: qmjhl, season: 214}
+    env:
+      PB_DATA_COLLECTION_AUTHORIZED: 'yes'
+      PB_DAILY: 'yes'
+      LEAGUE: ${{ matrix.league }}
+      SID: ${{ matrix.season }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::fastRhockey@1.0.0, any::DBI, any::RPostgres, any::jsonlite
+          needs: check
+      - name: Collect and reconcile in private temporary storage
+        run: |
+          umask 077
+          export PB_PRIVATE_STAGE="$(mktemp -d)"
+          echo "PB_PRIVATE_STAGE=$PB_PRIVATE_STAGE" >> "$GITHUB_ENV"
+          Rscript data-worker/collect-prospects.R "$LEAGUE" "$SID" 500
+      - name: Import atomically
+        env:
+          PGHOST: ${{ secrets.PB_PGHOST }}
+          PGUSER: ${{ secrets.PB_PGUSER }}
+          PGPASSWORD: ${{ secrets.PB_PGPASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/ca.crt
+          PB_CA: ${{ secrets.PB_PG_CA }}
+        run: |
+          set -eu
+          test -n "$PGHOST" && test -n "$PGUSER" && test -n "$PGPASSWORD" && test -n "$PB_CA" || exit 1
+          printf '%s\n' "$PB_CA" > "$PGSSLROOTCERT"
+          Rscript data-worker/import-stage.R "$PB_PRIVATE_STAGE/$LEAGUE-$SID-prospects.rds" >"$RUNNER_TEMP/import.log" 2>&1

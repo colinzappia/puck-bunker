@@ -24,6 +24,7 @@ normalize_player <- function(d, league, player_id, season_id, retrieved_at=Sys.t
     faceoff_attempts=num("faceoff_attempts"),retrieved_at=format(retrieved_at,tz="UTC",usetz=TRUE))
   keys <- out[c("source_team_id","stat_type")]
   if(anyNA(keys)||any(keys$source_team_id=="")||any(keys$stat_type=="")||anyDuplicated(keys)) stop("Ambiguous team/stat rows; review before import")
+  if(anyNA(out[c("games_played","goals","assists","points")])) stop("Incomplete scoring row")
   if(any(out$goals+out$assists!=out$points,na.rm=TRUE)) stop("Scoring reconciliation failed")
   if(any(out$faceoff_wins>out$faceoff_attempts,na.rm=TRUE)) stop("Faceoff reconciliation failed")
   out

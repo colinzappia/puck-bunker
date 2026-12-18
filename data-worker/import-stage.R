@@ -1,14 +1,15 @@
 # Run from repo root; requires DBI, RPostgres, jsonlite.
 # PG connection settings supplied securely via environment, never committed.
 args <- commandArgs(trailingOnly=TRUE)
-stopifnot(length(args)==2)
-stage <- readRDS(args[1]); teams <- read.csv(args[2],colClasses="character")
+stopifnot(length(args) %in% 1:2)
+stage <- readRDS(args[1]); teams <- if(length(args)==1) stage$teams else read.csv(args[2],colClasses="character")
 i <- stage$index; m <- stage$metrics
 stopifnot(nrow(i)>0,nrow(i)<=500,length(unique(i$league))==1,length(unique(i$source_season_id))==1,
  !anyDuplicated(i$source_player_id),all(i$birthdate>= "2008-09-16" & i$birthdate<= "2009-09-15"))
 league <- unique(i$league); sid <- unique(i$source_season_id)
 stopifnot(all(c("source_team_id","team_name") %in% names(teams)),!anyDuplicated(teams$source_team_id))
 if(nrow(m)){
+ stopifnot(!anyNA(m[c("games_played","goals","assists","points")]),all(m$points==m$goals+m$assists),all(m$stat_type=="regular"))
  stopifnot(all(m$source_player_id %in% i$source_player_id),all(m$league==league),all(m$source_season_id==sid),all(m$source=="hockeytech"))
  m$team_name <- teams$team_name[match(m$source_team_id,teams$source_team_id)]
  m$position <- i$position[match(m$source_player_id,i$source_player_id)]
