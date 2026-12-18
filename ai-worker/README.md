@@ -123,3 +123,15 @@ Load the same game in Studio and import `studio.json`. The source check uses SHA
 The combined command enables a second search in enlarged blue uniform regions when a digit reader is supplied. To run only this pass alongside the original digit search, add `--magnify` to the `--jersey19` command. Keep outputs from different runs separate.
 
 `python ai-worker/benchmark.py --pair result1.json labels1.json --pair result2.json labels2.json` pools reviewed per-frame counts and lists individual error frames for the supplied set. Supply all intended pairs, including unresolved runs. Empty denominators produce null. It checks prediction digests, source uniqueness, jersey and stride. It cannot attest that labels were made by a human or that the entire intended validation set was included. Pilot tuning clips are unsuitable for estimating generalization.
+
+### Local browser upload
+
+Run the local worker from a trusted checkout with a fresh private directory outside the repository.
+
+```sh
+python ai-worker/local_review.py /private/game-review --weights /private/yolo11n.pt --jersey-weights /private/state.pt --digits /private/ch_PP-OCRv4_rec_infer.onnx --stride 10
+```
+
+Open the private URL printed in the terminal on that same computer. The fragment is an access secret. Do not paste it into a public ticket, expose the port or forward the link. The server binds a random loopback port and accepts one video up to 32 GiB. It saves a copy, processes it locally and exposes only this job's result files through authenticated requests. Keep sufficient disk space for the copy, the reel and intermediate files. Stop the worker with Ctrl+C after processing. The private folder remains on disk. For very large results, open the files in its job subdirectory directly. Only trusted inputs and model files should be used.
+
+After downloading the JSON, link the same recording in Studio, enter the jersey number and white colour, and import the candidate JSON. Uploading to this local worker does not send a video to the hosted Studio or call the AI drafting API.
