@@ -138,11 +138,16 @@ module.exports = async (req, res) => {
           ' "translation": "1 sentence on how it may translate, or say it cannot be judged from this sample",' +
           ' "development_focus": "1 sentence, or empty string",' +
           ' "confidence": "high | medium | low (how well the footage supports this)",' +
+          ' "suggested_tag": "+ (strength) | - (concern) | ~ (neutral or unclear)",' +
+          ' "suggested_category": "one of: ' + ((Array.isArray(ctx.categories) ? ctx.categories : []).map((c) => clean(c, 40)).filter(Boolean).slice(0, 20).join(", ") || "Other") + '",' +
           ' "cannot_assess": ["things the scout may expect but that cannot be judged from these frames"]}',
       });
-      const out = await callClaude(content, 900);
+      const out = await callClaude(content, 1100);
       const result = extractJSON(out.text);
       if (!result) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 600) });
+      const cats = (Array.isArray(ctx.categories) ? ctx.categories : []).map((c) => clean(c, 40));
+      result.suggested_tag = ["+", "-", "~"].includes(String(result.suggested_tag || "").trim().charAt(0)) ? String(result.suggested_tag).trim().charAt(0) : "~";
+      result.suggested_category = cats.includes(result.suggested_category) ? result.suggested_category : "Other";
       return send(res, 200, { ok: true, result, usage: out.usage });
     }
 
