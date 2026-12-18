@@ -243,9 +243,16 @@ module.exports = async (req, res) => {
           'Reply with one JSON object only: {"suggestions":[{"start":<seconds, between ' + t0.toFixed(1) + ' and ' + t1.toFixed(1) + '>,"end":<seconds>,"tag":"+ (strength) | - (concern) | ~ (neutral)","category":"<one allowed category>",' +
           '"what_happens":"1-2 sentences, only what is visible","confidence":"high|medium|low","circled_is_player":"yes|unsure"}],"note":"one short sentence on how usable these frames were"}',
       });
-      const out = await callClaude(content, 900);
-      const result = extractJSON(out.text);
-      if (!result || !Array.isArray(result.suggestions)) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      const out = await callClaude(content, 1600);
+      let result = extractJSON(out.text);
+      if (!result || !Array.isArray(result.suggestions)) {
+        // the reply was cut off or wrapped in extra text: keep any complete suggestion objects we can still read
+        const rescued = [];
+        (String(out.text || "").match(/\{[^{}]*"start"[^{}]*\}/g) || []).forEach((chunk) => { try { rescued.push(JSON.parse(chunk)); } catch (e) {} });
+        if (rescued.length) result = { suggestions: rescued, note: "" };
+        else if (result && typeof result === "object") result = { suggestions: [], note: clean(result.note, 200) };
+        else return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      }
       const suggestions = [];
       result.suggestions.slice(0, 3).forEach((m) => {
         let a = Number(m.start), b = Number(m.end);
