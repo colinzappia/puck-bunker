@@ -103,6 +103,22 @@
   .prog{height:6px;background:var(--steel);margin:8px 0;} .prog div{height:100%;background:var(--hazard);width:0;}
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:40;padding:20px;}
   .modal .box{background:var(--panel);border:1px solid var(--steel);max-width:520px;width:100%;max-height:80vh;overflow:auto;padding:18px;}
+
+  /* guided mode */
+  .guide{background:var(--panel);border:1px solid var(--hazard-2,var(--steel));padding:14px 16px;margin-top:12px;}
+  .gsteps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+  .gsteps button{background:var(--panel-2);border:1px solid var(--steel);padding:6px 10px;color:var(--dim);font-weight:600;font-size:12px;}
+  .gsteps button.cur{border-color:var(--hazard);color:var(--hazard);background:rgba(222,174,106,.12);}
+  .gsteps button.done{color:var(--green);}
+  .guide h2{font-size:22px;margin-bottom:4px;}
+  .guide .gtext{color:var(--ice-dim);font-size:14px;line-height:1.5;margin-bottom:10px;max-width:760px;}
+  .guide .gcheck div{font-size:13px;margin:2px 0;} .guide .gcheck .y{color:var(--green);} .guide .gcheck .n{color:var(--hazard);}
+  .guide .gbtns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;}
+  .guide .gbtns .btn{padding:10px 14px;font-size:14px;}
+  .guide .gstat{font-size:12px;color:var(--ice-dim);margin-top:6px;min-height:16px;}
+  .guide .gnext{margin-top:8px;}
+  body.guided .adv{display:none !important;}
+  body:not(.guided) #guide{display:none;}
 </style>
 </head>
 <body>
@@ -130,6 +146,7 @@
     <button class="btn" id="bNew">New</button>
     <span class="save-state" id="saveState"></span>
     <span class="sp"></span>
+    <button class="btn" id="bView">Advanced view</button>
     <a class="btn" href="admin.html" style="text-decoration:none">Admin</a>
     <button class="btn" id="bOut">Log out</button>
   </div>
@@ -163,7 +180,12 @@
       <div class="tl" id="tl"></div>
       <div class="legend"><i style="background:#4C7DA8"></i>shifts <i style="background:var(--green)"></i>+ <i style="background:var(--red)"></i>− <i style="background:var(--hazard)"></i>~ moments <i style="background:var(--hazard);height:3px"></i>tracked</div>
 
-      <div class="row">
+      <div class="guide" id="guide">
+        <div class="gsteps" id="gSteps"></div>
+        <div id="gBody"></div>
+        <div class="gstat" id="gStatus"></div>
+      </div>
+      <div class="row adv">
         <span class="lab">Player</span>
         <button class="btn" id="bMark">1. Mark player</button>
         <button class="btn" id="bTrackF">2. Track ▶</button>
@@ -174,14 +196,14 @@
         <label style="font-size:12px;color:var(--dim)">up to <input id="tmax" type="number" value="10" min="1" max="120" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"> s</label>
         <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="tRefind" checked> auto re-find after a gap</label>
       </div>
-      <div class="row">
+      <div class="row adv">
         <span class="lab">AI find</span>
         <button class="btn" id="bFind">Find player here (AI)</button>
         <button class="btn" id="bScan">Auto-scan clip (AI)</button>
         <label style="font-size:12px;color:var(--dim)">max scans <input id="scanMax" type="number" value="12" min="1" max="60" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"></label>
         <span class="hint" id="scanInfo" style="margin:0"></span>
       </div>
-      <div class="row">
+      <div class="row adv">
         <span class="lab">AI moments</span>
         <button class="btn" id="bSug">Find moments (AI)</button>
         <label style="font-size:12px;color:var(--dim)">max chunks <input id="sugMax" type="number" value="6" min="1" max="30" style="width:52px;background:var(--black);border:1px solid var(--steel);padding:3px"></label>
@@ -189,7 +211,7 @@
       </div>
       <div id="aiFindBox"></div>
       <div id="sugBox"></div>
-      <div class="row">
+      <div class="row adv">
         <span class="lab">Moment</span>
         <button class="btn" id="bIn">Set In <kbd>I</kbd></button>
         <button class="btn" id="bOut2">Set Out <kbd>O</kbd></button>
@@ -198,7 +220,7 @@
         <button class="btn" id="bShiftOn">Shift on <kbd>S</kbd></button>
         <button class="btn" id="bShiftOff">Shift off <kbd>D</kbd></button>
       </div>
-      <div class="hint" id="trackMsg">Click “Mark player”, then click the player on the video. Press “Track ▶” and the circle follows him until it loses him — then it stops and you re-mark. <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step.</div>
+      <div class="hint adv" id="trackMsg">Click “Mark player”, then click the player on the video. Press “Track ▶” and the circle follows him until it loses him — then it stops and you re-mark. <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step.</div>
     </div>
 
     <div class="side">
@@ -339,14 +361,14 @@ async function addFiles(files) {
   const list = [...files].filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!list.length) { toast('No video files found.'); return; }
   toast('Reading ' + list.length + ' file' + (list.length === 1 ? '' : 's') + '…', 1500);
-  let first = null, warned = [];
+  let first = null, warned = [], jump = null;
   for (const f of list) {
     const fp = await fingerprint(f);
     // 1) a saved clip with the same fingerprint (even if the file was renamed), 2) same name + size with no fingerprint saved yet
     let c = S.clips.find((x) => !x.url && x.fp && x.fp === fp);
     if (!c) c = S.clips.find((x) => !x.url && !x.fp && x.name === f.name && (!x.size || x.size === f.size));
     if (!c && S.clips.some((x) => !x.url && x.fp && x.fp !== fp && x.name === f.name && x.size === f.size)) warned.push(f.name);
-    if (!c && S.clips.some((x) => x.url && x.fp === fp)) { toast(f.name + ' is already loaded.'); continue; }
+    if (!c) { const lc = S.clips.find((x) => x.url && x.fp === fp); if (lc) { toast(f.name + ' is already loaded — opening it.'); jump = lc; continue; } }
     if (!c) { c = { id: uid(), name: f.name, size: f.size, duration: 0 }; S.clips.push(c); }
     c.fp = fp; c.file = f; c.url = URL.createObjectURL(f); c.size = f.size; c.name = f.name;
     const probe = document.createElement('video'); probe.preload = 'metadata'; probe.src = c.url;
@@ -355,6 +377,7 @@ async function addFiles(files) {
   }
   if (warned.length) toast('Not the same video: ' + warned.join(', ') + ' has the same name and size as a saved clip but different content, so it was added as a NEW clip and the saved tracking was not attached.', 9000);
   if (first && (!curId || !curClip() || !curClip().url)) loadClip(first.id);
+  else if (jump && !first) loadClip(jump.id);
   changed(); refreshAll();
 }
 function loadClip(id) {
@@ -732,6 +755,77 @@ $('bSug').onclick = async () => {
   $('sugInfo').textContent = (err ? 'Stopped: ' + err + ' ' : '') + 'Looked at ' + done + ' chunk' + (done === 1 ? '' : 's') + ', ' + added + ' idea' + (added === 1 ? '' : 's') + (sugStop ? ' (stopped)' : '') + '.' + (skipped ? ' ' + skipped + ' chunk' + (skipped === 1 ? '' : 's') + ' skipped because the AI reply could not be read. Run it again to retry.' : '') + (!added && !err && lastNote ? ' ' + lastNote : '');
   await seek(0.01); renderSug(); if (sugList.length) $('sugBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 };
+
+/* ---------- guided mode ---------- */
+// The same Studio, one step at a time. Every button here just presses a button that already exists in Advanced view.
+let gStep = 1, gLast = '', gUserPicked = false, reportBuilt = false;
+const GSTEPS = ['Set up', 'Find him', 'Review plays', 'Get the notes'];
+function trackedSecs(c) {
+  const pts = (c && S.tracks[c.id]) || []; let tot = 0, a = null, b = null;
+  pts.forEach((p) => { if (a != null && p.t - b <= GAP) b = p.t; else { if (a != null) tot += b - a; a = b = p.t; } }); if (a != null) tot += b - a; return tot;
+}
+function gState() {
+  const c = curClip(), pl = S.player;
+  return { hasClip: !!(c && c.url), needFiles: S.clips.filter((x) => !x.url).length, num: !!pl.number.trim(), col: !!pl.colour.trim(),
+    tracked: Math.round(trackedSecs(c) * 10) / 10, dur: Math.round(((c && (v.duration || c.duration)) || 0)), ideas: sugList.length,
+    drafts: S.moments.filter((m) => !m.approved).length, approved: S.moments.filter((m) => m.approved).length, report: reportBuilt,
+    busy: !!(tracking || scanning || sugRunning || rendering) };
+}
+const gDone = (g) => [g.hasClip && g.num && g.col, g.tracked >= 3, g.approved >= 1, g.report];
+function gPress(id) { const b = $(id); if (b && !b.disabled) b.click(); }
+async function followBoth() {
+  const c = curClip(); if (!c || !c.url) return toast('Load a clip first.'); if (tracking || scanning || sugRunning || rendering) return;
+  const trk = trackOf(c.id); let t0 = v.currentTime;
+  if (!interp(trk, t0)) { const near = trk.filter((p) => Math.abs(p.t - t0) <= 2).sort((a, b) => Math.abs(a.t - t0) - Math.abs(b.t - t0))[0]; if (!near) return toast('First find him on this frame: press “Find him here (AI)” and accept, or click him yourself.'); t0 = near.t; await seek(t0); }
+  await runTrack(1); $('bStop').disabled = false; if (trackingStop) { $('bStop').disabled = true; return; }
+  await seek(t0); await runTrack(-1); gLast = '';
+}
+function gRender() {
+  const g = gState(), done = gDone(g), body = $('gBody');
+  $('gSteps').innerHTML = GSTEPS.map((n, i) => '<button data-gs="' + (i + 1) + '" class="' + (gStep === i + 1 ? 'cur ' : '') + (done[i] ? 'done' : '') + '">' + (done[i] ? '✓ ' : (i + 1) + '. ') + n + '</button>').join('');
+  $('gSteps').querySelectorAll('[data-gs]').forEach((b) => b.onclick = () => { gStep = +b.dataset.gs; gUserPicked = true; gLast = ''; gSideTab(); gRender(); });
+  const bz = g.busy ? ' disabled' : '', chk = (ok, t) => '<div class="' + (ok ? 'y' : 'n') + '">' + (ok ? '✓ ' : '○ ') + t + '</div>';
+  const nextBtn = (n, label) => (done[gStep - 1] && gStep < 4 ? '<div class="gnext"><button class="btn primary" data-gnext="' + (gStep + 1) + '">Next: ' + label + ' →</button></div>' : '');
+  let h = '';
+  if (gStep === 1) {
+    h = '<h2 class="stencil">1. Set up</h2><div class="gtext">Tell the Studio who you\'re scouting and load his game clips. The form is on the right (Setup tab).</div><div class="gcheck">' +
+      chk(g.num, 'Jersey number') + chk(g.col, 'Jersey colour') + chk(g.hasClip, 'A clip is loaded') + '</div>' +
+      (g.needFiles ? '<div class="gtext" style="margin-top:8px">' + g.needFiles + ' saved clip' + (g.needFiles === 1 ? '' : 's') + ' still need their video file. Press <b>Choose clips</b> and pick them all at once (Shift-click). Your tracking comes back automatically.</div>' : '') +
+      '<div class="gbtns"><button class="btn primary" data-g="pick">Choose clips</button>' + (!(g.num && g.col) ? '<button class="btn" data-g="form">Go to the form</button>' : '') + '</div>' + nextBtn(2, 'find him');
+  } else if (gStep === 2) {
+    h = '<h2 class="stencil">2. Find him</h2><div class="gtext">Play or pause on a moment when he is clearly on screen (number facing the camera is best). Press <b>Find him here</b>. If a dashed ring is on the right skater, press <b>Accept as player</b> under the video. Then press <b>Follow him</b> and the gold circle tracks him both ways. When it loses him, find him again further along.</div>' +
+      '<div class="gcheck">' + chk(g.tracked >= 3, 'Tracked so far in this clip: ' + fmtS(g.tracked) + ' of ' + fmtS(g.dur)) + '</div>' +
+      '<div class="gbtns"><button class="btn primary" data-g="find"' + bz + '>Find him here (AI)</button><button class="btn primary" data-g="follow"' + bz + '>Follow him (both ways)</button>' +
+      '<button class="btn" data-g="mark"' + bz + '>I\'ll click him myself</button><button class="btn" data-g="scan"' + bz + '>Auto-find through the clip</button>' + (g.busy ? '<button class="btn danger" data-g="stop">Stop</button>' : '') + '</div>' + nextBtn(3, 'review plays');
+  } else if (gStep === 3) {
+    h = '<h2 class="stencil">3. Review plays</h2><div class="gtext">The AI looks at the stretches where he is tracked and suggests plays worth a look. Press <b>Play</b> on each idea, then <b>Add as draft</b> if you agree. You can also add a play yourself: pause where it starts and press <b>Start</b>, pause where it ends and press <b>End</b>, then <b>Add play</b>. Finally, open <b>Moments</b> and tick <b>approved</b> on the ones you checked.</div>' +
+      '<div class="gcheck">' + chk(g.tracked >= 3, 'He is tracked in this clip (' + fmtS(g.tracked) + ')') + chk(g.approved >= 1, 'AI ideas waiting: ' + g.ideas + ' · drafts: ' + g.drafts + ' · approved: ' + g.approved) + '</div>' +
+      '<div class="gbtns"><button class="btn primary" data-g="plays"' + bz + '>Find plays (AI)</button><button class="btn" data-g="in">Start</button><button class="btn" data-g="out">End</button><button class="btn" data-g="addm">Add play</button><button class="btn" data-g="moments">See my plays</button>' + (g.busy ? '<button class="btn danger" data-g="stop">Stop</button>' : '') + '</div>' + nextBtn(4, 'get the notes');
+  } else {
+    h = '<h2 class="stencil">4. Get the notes</h2><div class="gtext">The report is built only from the plays you approved (' + g.approved + ' so far). Read it against the video before you use it. Speed, stride and gap are shown as “not measured”.</div>' +
+      '<div class="gbtns"><button class="btn primary" data-g="report">Build report</button><button class="btn" data-g="sum">AI summary</button><button class="btn" data-g="copy">Copy text</button><button class="btn" data-g="dl">Download .html</button><button class="btn" data-g="render">Make a video (Render tab)</button></div>';
+  }
+  body.innerHTML = h;
+  body.querySelectorAll('[data-gnext]').forEach((b) => b.onclick = () => { gStep = +b.dataset.gnext; gUserPicked = true; gLast = ''; gSideTab(); gRender(); });
+  const act = { pick: () => $('bPick2').click(), form: () => { tab('p1'); const e = [$('pNum'), $('pCol')].find((x) => !x.value.trim()) || $('pName'); e.focus(); }, find: () => gPress('bFind'), follow: followBoth, mark: () => gPress('bMark'), scan: () => gPress('bScan'),
+    stop: () => { sugStop = true; trackingStop = true; $('bStop').click(); }, plays: () => gPress('bSug'), in: () => $('bIn').click(), out: () => $('bOut2').click(), addm: () => $('bAddM').click(), moments: () => tab('p2'),
+    report: () => { tab('p3'); $('bRep').click(); reportBuilt = true; gLast = ''; }, sum: () => { tab('p3'); $('bAiSum').click(); }, copy: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bCopy').click(); }, dl: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bDlRep').click(); }, render: () => tab('p4') };
+  body.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => act[b.dataset.g] && act[b.dataset.g]());
+}
+function gSideTab() { tab(gStep === 1 ? 'p1' : gStep === 3 ? 'p2' : gStep === 4 ? 'p3' : document.querySelector('#tabs .on').dataset.p); }
+function gTick() {
+  if (!document.body.classList.contains('guided') || $('appRoot').classList.contains('hidden')) return;
+  const g = gState(), sig = JSON.stringify(g) + gStep;
+  if (sig === gLast) return; gLast = sig;
+  if (!gUserPicked) { const d = gDone(g), first = d.findIndex((x) => !x); const want = first < 0 ? 4 : first + 1; if (want !== gStep && !(gStep > want && g.busy)) { gStep = want; gSideTab(); } }
+  gRender();
+}
+setInterval(gTick, 500);
+['scanInfo', 'sugInfo', 'trackMsg'].forEach((id) => new MutationObserver(() => { const t = $(id).textContent.trim(); if (t) $('gStatus').textContent = t; }).observe($(id), { childList: true, characterData: true, subtree: true }));
+function setView(guided) { document.body.classList.toggle('guided', guided); $('bView').textContent = guided ? 'Advanced view' : 'Guided view'; try { localStorage.setItem('pb_studio_view', guided ? 'guided' : 'adv'); } catch (e) {} gLast = ''; if (guided) gTick(); }
+$('bRep').addEventListener('click', () => { reportBuilt = true; gLast = ''; });
+$('bView').onclick = () => setView(!document.body.classList.contains('guided'));
+try { setView(localStorage.getItem('pb_studio_view') !== 'adv'); } catch (e) { setView(true); }
 
 /* ---------- transport ---------- */
 $('bPlay').onclick = () => { if (!v.src) return; v.paused ? v.play() : v.pause(); };
