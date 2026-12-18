@@ -1,0 +1,40 @@
+name: Prospect importer integration
+on:
+  push:
+    paths:
+      - 'data-worker/**'
+      - '.github/workflows/prospect-import-integration.yml'
+  workflow_dispatch:
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only
+      PGDATABASE: postgres
+      PB_DATA_COLLECTION_AUTHORIZED: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+      - run: Rscript -e 'install.packages(c("DBI","RPostgres","jsonlite"))'
+      - run: |
+          psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated;'
+          psql -v ON_ERROR_STOP=1 -f data-worker/player-schema.sql
+          psql -v ON_ERROR_STOP=1 -f data-worker/import-prospects.sql
+          psql -v ON_ERROR_STOP=1 -f data-worker/import-season.sql
+          psql -v ON_ERROR_STOP=1 -c "insert into pb_intelligence.leagues values ('qmjhl','Synthetic league','Canada'); insert into pb_intelligence.seasons values ('qmjhl','214','2026-27','regular');"
+      - run: |
+          Rscript -e 'i <- data.frame(source_player_id="fixture",display_name="Synthetic Prospect",birthdate="2009-01-01",league="qmjhl",source_season_id="214",position="C"); m <- data.frame(source="hockeytech",league="qmjhl",source_season_id="214",source_player_id="fixture",source_team_id="fixture",stat_type="regular",games_played=10,goals=3,assists=4,points=7,shots=20); saveRDS(list(index=i,metrics=m),"/tmp/stage.rds"); write.csv(data.frame(source_team_id="fixture",team_name="Synthetic Team"),"/tmp/teams.csv",row.names=FALSE)'
+          Rscript data-worker/import-stage.R /tmp/stage.rds /tmp/teams.csv
+          Rscript data-worker/import-stage.R /tmp/stage.rds /tmp/teams.csv
+          psql -v ON_ERROR_STOP=1 -c "do \$\$ begin if (select count(*) from pb_intelligence.players)<>1 or (select count(*) from pb_intelligence.player_seasons where points=7 and ice_time_seconds is null)<>1 then raise exception 'Integration assertion failed'; end if; end \$\$;"
