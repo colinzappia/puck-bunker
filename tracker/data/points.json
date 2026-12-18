@@ -28857,13 +28857,13 @@
     },
     {
      "league": "WHL",
-     "game_id": "1023436",
-     "matchup": "LET @ SC"
+     "game_id": "1023431",
+     "matchup": "PA @ BDN"
     },
     {
      "league": "WHL",
-     "game_id": "1023431",
-     "matchup": "PA @ BDN"
+     "game_id": "1023436",
+     "matchup": "LET @ SC"
     },
     {
      "league": "WHL",
@@ -28911,10 +28911,350 @@
      "matchup": "MKG @ NTDP"
     }
    ],
-   "updated": "2026-12-17T12:17:33-05:00"
+   "updated": "2026-12-18T11:53:31-05:00"
+  },
+  "2026-12-17": {
+   "date": "2026-12-17",
+   "points": [
+    {
+     "date": "2026-12-17",
+     "player": "Ludovic Perreault",
+     "team": "Victoria",
+     "league": "WHL",
+     "opponent": "vs Vancouver",
+     "g": 1,
+     "a": 3,
+     "game_id": "1023437",
+     "score": "VAN 4 @ VIC 8",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Malik L'Italien",
+     "team": "Halifax",
+     "league": "QMJHL",
+     "opponent": "@ Moncton",
+     "g": 1,
+     "a": 2,
+     "game_id": "32923",
+     "score": "Hal 11 @ Mon 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Levi Harper",
+     "team": "Saginaw",
+     "league": "OHL",
+     "opponent": "vs Sault Ste. Marie",
+     "g": 1,
+     "a": 1,
+     "game_id": "29320",
+     "score": "SOO 6 @ SAG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Blake Chorney",
+     "team": "Vancouver",
+     "league": "WHL",
+     "opponent": "@ Victoria",
+     "g": 0,
+     "a": 2,
+     "game_id": "1023437",
+     "score": "VAN 4 @ VIC 8",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Trevor Daley Jr.",
+     "team": "Soo",
+     "league": "OHL",
+     "opponent": "@ Saginaw",
+     "g": 0,
+     "a": 2,
+     "game_id": "29320",
+     "score": "SOO 6 @ SAG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Ryerson Edgar",
+     "team": "Niagara",
+     "league": "OHL",
+     "opponent": "@ Peterborough",
+     "g": 0,
+     "a": 2,
+     "game_id": "29319",
+     "score": "NIAG 3 @ PBO 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Cameron Minella",
+     "team": "Halifax",
+     "league": "QMJHL",
+     "opponent": "@ Moncton",
+     "g": 0,
+     "a": 2,
+     "game_id": "32923",
+     "score": "Hal 11 @ Mon 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Vladimir Shtyrkhunov",
+     "team": "Shawinigan",
+     "league": "QMJHL",
+     "opponent": "vs Val-d'Or",
+     "g": 0,
+     "a": 2,
+     "game_id": "33114",
+     "score": "VdO 2 @ Sha 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Liam Armit",
+     "team": "Baie-Comeau",
+     "league": "QMJHL",
+     "opponent": "@ Rimouski",
+     "g": 1,
+     "a": 0,
+     "game_id": "33020",
+     "score": "BaC 2 @ Rim 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Zack Arsenault",
+     "team": "Rimouski",
+     "league": "QMJHL",
+     "opponent": "vs Baie-Comeau",
+     "g": 1,
+     "a": 0,
+     "game_id": "33020",
+     "score": "BaC 2 @ Rim 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Michael Tang",
+     "team": "Barrie",
+     "league": "OHL",
+     "opponent": "vs Brampton",
+     "g": 1,
+     "a": 0,
+     "game_id": "29317",
+     "score": "BRAM 3 @ BAR 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Braidy Wassilyn",
+     "team": "Saginaw",
+     "league": "OHL",
+     "opponent": "vs Sault Ste. Marie",
+     "g": 1,
+     "a": 0,
+     "game_id": "29320",
+     "score": "SOO 6 @ SAG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Frederic Bergeron",
+     "team": "Shawinigan",
+     "league": "QMJHL",
+     "opponent": "vs Val-d'Or",
+     "g": 0,
+     "a": 1,
+     "game_id": "33114",
+     "score": "VdO 2 @ Sha 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Peter Green",
+     "team": "Brampton",
+     "league": "OHL",
+     "opponent": "@ Barrie",
+     "g": 0,
+     "a": 1,
+     "game_id": "29317",
+     "score": "BRAM 3 @ BAR 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Noah Laus",
+     "team": "Soo",
+     "league": "OHL",
+     "opponent": "@ Saginaw",
+     "g": 0,
+     "a": 1,
+     "game_id": "29320",
+     "score": "SOO 6 @ SAG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Caiden Pellegrino",
+     "team": "Rimouski",
+     "league": "QMJHL",
+     "opponent": "vs Baie-Comeau",
+     "g": 0,
+     "a": 1,
+     "game_id": "33020",
+     "score": "BaC 2 @ Rim 5",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "player": "Dmitri Savin",
+     "team": "Saginaw",
+     "league": "OHL",
+     "opponent": "vs Guelph",
+     "g": 0,
+     "a": 1,
+     "game_id": "29318",
+     "score": "GUE 1 @ NB 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "goalies": [
+    {
+     "date": "2026-12-17",
+     "goalie": "Connor Haffner",
+     "team": "Niagara",
+     "league": "OHL",
+     "opponent": "@ Peterborough",
+     "shots": 28,
+     "saves": 25,
+     "ga": 3,
+     "toi": "62:49",
+     "qualifies": false,
+     "game_id": "29319",
+     "score": "NIAG 3 @ PBO 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "goalie": "David Vermirovsky",
+     "team": "Sault Ste. Marie",
+     "league": "OHL",
+     "opponent": "@ Saginaw",
+     "shots": 34,
+     "saves": 30,
+     "ga": 4,
+     "toi": "60:00",
+     "qualifies": false,
+     "game_id": "29320",
+     "score": "SOO 6 @ SAG 4",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "goalie": "Jacoby Weiner",
+     "team": "Moncton",
+     "league": "QMJHL",
+     "opponent": "vs Halifax",
+     "shots": 23,
+     "saves": 17,
+     "ga": 6,
+     "toi": "29:39",
+     "qualifies": false,
+     "game_id": "32923",
+     "score": "Hal 11 @ Mon 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-17",
+     "goalie": "Mathys Fortin",
+     "team": "Drummondville",
+     "league": "QMJHL",
+     "opponent": "vs Rouyn-Noranda",
+     "shots": 36,
+     "saves": 35,
+     "ga": 1,
+     "toi": "60:00",
+     "qualifies": true,
+     "game_id": "32825",
+     "score": "Rou 1 @ Dru 3",
+     "source": "hockeytech",
+     "confidence": "official"
+    }
+   ],
+   "games_checked": [
+    {
+     "league": "OHL",
+     "game_id": "29317",
+     "matchup": "BRAM @ BAR"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29318",
+     "matchup": "GUE @ NB"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29319",
+     "matchup": "NIAG @ PBO"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29320",
+     "matchup": "SOO @ SAG"
+    },
+    {
+     "league": "WHL",
+     "game_id": "1023437",
+     "matchup": "VAN @ VIC"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32923",
+     "matchup": "Hal @ Mon"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "32825",
+     "matchup": "Rou @ Dru"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "33020",
+     "matchup": "BaC @ Rim"
+    },
+    {
+     "league": "QMJHL",
+     "game_id": "33114",
+     "matchup": "VdO @ Sha"
+    }
+   ],
+   "updated": "2026-12-18T11:53:13-05:00"
   }
  },
- "updated": "2026-12-17T12:17:41-05:00",
+ "updated": "2026-12-18T11:53:31-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
