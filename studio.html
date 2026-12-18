@@ -307,20 +307,38 @@ function toast(msg, ms) {
 
 /* ---------- clips ---------- */
 const curClip = () => S.clips.find((c) => c.id === curId) || null;
-function addFiles(files) {
+// A quick fingerprint of a video file: its size plus SHA-256 of the first, middle and last 2 MB.
+// It lets the Studio tell "same video" from "different video that happens to share a name and size",
+// so saved tracking and moments can never attach to the wrong footage.
+async function fingerprint(file) {
+  const CH = 2 * 1024 * 1024, parts = [new TextEncoder().encode(String(file.size))];
+  const spots = file.size <= CH * 3 ? [0] : [0, Math.max(0, Math.floor(file.size / 2) - CH / 2), file.size - CH];
+  for (const o of spots) parts.push(new Uint8Array(await file.slice(o, file.size <= CH * 3 ? file.size : o + CH).arrayBuffer()));
+  let total = 0; parts.forEach((p) => total += p.length);
+  const all = new Uint8Array(total); let k = 0; parts.forEach((p) => { all.set(p, k); k += p.length; });
+  const h = await crypto.subtle.digest('SHA-256', all);
+  return Array.from(new Uint8Array(h), (n) => n.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+async function addFiles(files) {
   const list = [...files].filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!list.length) { toast('No video files found.'); return; }
-  let first = null;
-  list.forEach((f) => {
-    // relink to a saved project clip with the same name + size
-    let c = S.clips.find((x) => !x.url && x.name === f.name && (!x.size || x.size === f.size));
+  toast('Reading ' + list.length + ' file' + (list.length === 1 ? '' : 's') + '…', 1500);
+  let first = null, warned = [];
+  for (const f of list) {
+    const fp = await fingerprint(f);
+    // 1) a saved clip with the same fingerprint (even if the file was renamed), 2) same name + size with no fingerprint saved yet
+    let c = S.clips.find((x) => !x.url && x.fp && x.fp === fp);
+    if (!c) c = S.clips.find((x) => !x.url && !x.fp && x.name === f.name && (!x.size || x.size === f.size));
+    if (!c && S.clips.some((x) => !x.url && x.fp && x.fp !== fp && x.name === f.name && x.size === f.size)) warned.push(f.name);
+    if (!c && S.clips.some((x) => x.url && x.fp === fp)) { toast(f.name + ' is already loaded.'); continue; }
     if (!c) { c = { id: uid(), name: f.name, size: f.size, duration: 0 }; S.clips.push(c); }
-    c.file = f; c.url = URL.createObjectURL(f); c.size = f.size;
+    c.fp = fp; c.file = f; c.url = URL.createObjectURL(f); c.size = f.size; c.name = f.name;
     const probe = document.createElement('video'); probe.preload = 'metadata'; probe.src = c.url;
     probe.onloadedmetadata = () => { c.duration = probe.duration; c.w = probe.videoWidth; c.h = probe.videoHeight; refreshAll(); };
     if (!first) first = c;
-  });
-  if (!curId || !curClip() || !curClip().url) loadClip(first.id);
+  }
+  if (warned.length) toast('Not the same video: ' + warned.join(', ') + ' has the same name and size as a saved clip but different content, so it was added as a NEW clip and the saved tracking was not attached.', 9000);
+  if (first && (!curId || !curClip() || !curClip().url)) loadClip(first.id);
   changed(); refreshAll();
 }
 function loadClip(id) {
@@ -822,13 +840,13 @@ function refreshAll() {
 /* ---------- save / load ---------- */
 function snapshot() {
   return { player: S.player, scope: S.scope, circle: S.circle, summary: S.summary,
-    clips: S.clips.map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration })),
+    clips: S.clips.map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration, fp: c.fp })),
     tracks: S.tracks, shifts: S.shifts, moments: S.moments.map((m) => { const o = Object.assign({}, m); delete o._n; delete o._holdFreeze; return o; }) };
 }
 function applySnapshot(d, id, name) {
   S = newState(); S.id = id || null; S.name = name || 'Untitled project';
   Object.assign(S.player, d.player || {}); S.scope = d.scope || ''; S.circle = d.circle || 0.035; S.summary = d.summary || null;
-  S.clips = (d.clips || []).map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration }));
+  S.clips = (d.clips || []).map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration, fp: c.fp }));
   S.tracks = d.tracks || {}; S.shifts = d.shifts || []; S.moments = d.moments || [];
   curId = null; selMoment = null; v.removeAttribute('src'); $('empty').classList.remove('hidden');
   refreshAll(); dirty = false; $('saveState').textContent = S.clips.length ? 'Opened — add the clip files again to link them (same file names).' : '';
