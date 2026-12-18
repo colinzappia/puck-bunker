@@ -16,3 +16,5 @@ Initial implementation supports white jerseys only. Detector and OCR are not hoc
 Label target visibility and identity independently on the 11 Joseph clips. Measure correct highlights / all highlights, correct highlights / visible target samples, and identity switches. Inspect every false positive. Aim for >=95% precision and >=90% coverage of identifiable samples before production. These are targets, not results. No model benchmark has been run yet.
 
 Next: hockey-specific detector and jersey recognition, camera-cut detection, reidentification, rendering, then authenticated asynchronous integration with studio.html. Do not deploy this worker as a public endpoint.
+
+Add `--report` with a verified ISO date supplied privately in `PB_BIRTHDATE` to generate a local text review sheet per clip. Keep footage, JSON and reports outside the site tree. The report contains timestamps, sample counts and ambiguity flags. Review the original frames for jersey and team before drawing conclusions. Run `python -m unittest discover -s ai-worker` for offline regression tests.

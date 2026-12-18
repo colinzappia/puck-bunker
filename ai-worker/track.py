@@ -1,6 +1,7 @@
 """Experimental offline automatic jersey-seeded tracking. No manual seed.
 Requires a licensed detector checkpoint and OCR model. Not validated on hockey.
 """
+from evidence import review, report
 import argparse, json, math
 from collections import defaultdict
 from pathlib import Path
@@ -55,18 +56,10 @@ def run(video, number, weights, output, stride=3, colour="white"):
         cap.release()
     # Only emit points near repeated independent OCR anchors. Never bridge long
     # occlusions or claim a tracker ID is an identity for the entire shift.
-    candidates=[]
-    for tid, anchors in votes.items():
-        if len(anchors)<2: continue
-        for p in tracks[tid]:
-            if min(abs(p["frame"]-a) for a in anchors)<=fps*.75:
-                candidates.append(dict(p,track_id=tid))
-    by_frame=defaultdict(list)
-    for p in candidates: by_frame[p["frame"]].append(p)
-    points=[ps[0] for _,ps in sorted(by_frame.items()) if len(ps)==1]
+    points,windows,ambiguous=review(tracks,votes,fps,stride)
     result={"video":Path(video).name,"fps":fps,"number":str(number),
             "status":"candidate_review_required" if points else "unresolved",
-            "points":points,"ocr_anchors":sum(map(len,votes.values())),
+            "windows":windows,"ambiguous_frames":ambiguous,"points":points,"ocr_anchors":sum(map(len,votes.values())),
             "coverage_of_sampled_frames":len(points)/max(1,frame_index//stride+1),
             "warning":"Experimental OCR evidence, not verified identity or shift boundaries."}
     Path(output).write_text(json.dumps(result,indent=2))
@@ -79,8 +72,18 @@ if __name__=="__main__":
     p.add_argument("--weights",required=True)
     p.add_argument("--output-dir",required=True)
     p.add_argument("--stride",type=int,default=3)
+    p.add_argument("--report",action="store_true",help="Require verified PB_BIRTHDATE and write private review notes")
     a=p.parse_args()
+    import os
+    if a.report:
+        from datetime import date
+        dob=os.environ.get("PB_BIRTHDATE","")
+        if not (len(dob)==10 and "2008-09-16"<=dob<="2009-09-15" and date.fromisoformat(dob).isoformat()==dob):
+            p.error("Eligible PB_BIRTHDATE required")
+    if not a.number.isdigit() or len(a.number)>2: p.error("Invalid jersey number")
     if a.stride<1: p.error("stride must be positive")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     for i,video in enumerate(a.videos):
-        run(video,a.number,a.weights,out/f"{i+1:03d}.json",a.stride)
+        result=run(video,a.number,a.weights,out/f"{i+1:03d}.json",a.stride)
+        if a.report:
+            (out/f"{i+1:03d}.txt").write_text(report(result,dob))
