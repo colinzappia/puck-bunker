@@ -16,6 +16,7 @@ const SITE_URL = "https://www.puckbunker.com";
 const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 
 const { renderHys } = require("../../hys-block.js");
+const { loadCardData, renderCard } = require("../../prospect-card.js");
 
 function escapeHtml(str) {
   return String(str || "")
@@ -225,7 +226,7 @@ function renderConsensus(c, name) {
     </script>`;
 }
 
-function renderPlayerPage(reports, slug) {
+function renderPlayerPage(reports, slug, cardHtml) {
   const latest = reports[0];
   const name = latest.name || "Unnamed Prospect";
   const n = reports.length;
@@ -494,6 +495,7 @@ ${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
     <h1 class="stencil">${escapeHtml(name)}</h1>
     ${metaLine ? `<div class="prospect-meta">${metaLine}</div>` : ""}
     <div class="pp-count">${n} scouting report${n === 1 ? "" : "s"}</div>
+    ${cardHtml || ""}
     ${n > 1 ? `<div class="gh-wrap"><h2 class="gh-title">Grade history · by date filed</h2><div class="gh">${history}</div></div>` : ""}
     ${n > 1 ? renderConsensus(buildConsensus(reports), name) : ""}
 
@@ -522,7 +524,13 @@ module.exports = async (req, res) => {
     if (!ids.length) return send(404, renderNotFoundPage());
     const reports = await fetchReportsByIds(ids);
     if (!reports.length) return send(404, renderNotFoundPage());
-    return send(200, renderPlayerPage(reports, slug), true);
+    // The Prospect Card is a bonus: if any of its data is slow or missing, the page still loads without it.
+    let cardHtml = "";
+    try {
+      const consensus = reports.length > 1 ? buildConsensus(reports) : null;
+      cardHtml = renderCard(await loadCardData(reports[0].name || "", reports, consensus), slug);
+    } catch (e) { console.error("prospect card skipped:", e); }
+    return send(200, renderPlayerPage(reports, slug, cardHtml), true);
   } catch (err) {
     console.error("player page error:", err);
     return send(500, renderNotFoundPage());
