@@ -518,7 +518,10 @@
    "name": "Max Mares",
    "league": "QMJHL",
    "team": "Rimouski",
-   "ncs": "B"
+   "ncs": "B",
+   "aliases": [
+    "Maxmilian Mares"
+   ]
   },
   {
    "name": "Caiden Pellegrino",
@@ -555,7 +558,10 @@
    "name": "Leonards Aleksandrs Grundmanis",
    "league": "QMJHL",
    "team": "Charlottetown",
-   "ncs": "W"
+   "ncs": "W",
+   "aliases": [
+    "Aleksandrs Leonards Grundmanis"
+   ]
   },
   {
    "name": "Artyom Mate",
@@ -679,7 +685,10 @@
    "name": "Ben Geiger",
    "league": "USHL",
    "team": "USA Hockey NTDP",
-   "ncs": "B"
+   "ncs": "B",
+   "aliases": [
+    "Benjamin Geiger"
+   ]
   },
   {
    "name": "Finn Sears",
