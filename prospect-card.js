@@ -98,16 +98,24 @@ async function loadSeason(name) {
   });
   let through = "", start = null;
   base.forEach((r) => { const c = String(r.covers_through || "").slice(0, 10); if (c > through) through = c; if (nameKey(r.player) === nameKey(name)) start = r; });
+  const games = [];
   let g = start ? (start.g || 0) : 0, a = start ? (start.a || 0) : 0, team = start ? start.team : "", league = start ? start.league : "", seen = !!start, last = through;
   Object.keys(days).sort().forEach((d) => {
     if (d <= through) return;
     if (d > last) last = d;
     (days[d].points || []).forEach((p) => {
       if (p.confidence === "probable" || nameKey(p.player) !== nameKey(name)) return;
+      games.push({ d, opp: p.opponent || "", g: p.g || 0, a: p.a || 0 });
       g += p.g || 0; a += p.a || 0; team = p.team || team; league = p.league || league; seen = true;
     });
   });
-  return seen ? { g, a, p: g + a, through: last, team, league } : null;
+  if (!seen) return null;
+  // Is this player's league actually being tracked up to date? (NCAA / Europe feeds may lag behind the CHL / USHL.)
+  // If the newest game we hold for his league is more than 10 days older than the newest game overall, the totals are stale: leave them off rather than show wrong numbers.
+  let leagueLast = "";
+  Object.keys(days).forEach((d) => { if (d > leagueLast && (days[d].points || []).some((p) => p.league === league)) leagueLast = d; });
+  if (!leagueLast || apart(leagueLast, last) > 10) return null;
+  return { g, a, p: g + a, through: last, team, league, games: games.slice(-6).reverse() };
 }
 
 async function loadNcs(name) {
@@ -152,6 +160,9 @@ function renderCard(c, slug) {
     ? `<div class="pc-lad"><div class="pc-k">Where the scouts have him</div><div class="pc-pills">${c.ladder.map((l) => `<span class="pc-pill" title="${esc(l.label)}"><b>#${l.rank}</b> ${esc(l.short)}</span>`).join("")}</div>` +
       `<a class="pc-more" href="/rankings-compare.html">Compare every scout's list →</a></div>`
     : "";
+  const recent = c.season && c.season.games && c.season.games.length
+    ? `<div class="pc-lad"><div class="pc-k">Recent games</div><table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:13px">${c.season.games.map((x) => `<tr style="border-top:1px solid var(--steel-soft)"><td style="padding:5px 0;color:var(--ice-dim);width:70px">${esc(dateText(x.d))}</td><td style="padding:5px 0">${esc(x.opp)}</td><td style="padding:5px 0;text-align:right;font-family:'JetBrains Mono',monospace">${x.g}G ${x.a}A</td></tr>`).join("")}</table><div class="pc-s" style="margin-top:4px">Games where he picked up a point.</div></div>`
+    : "";
   const json = esc(JSON.stringify({ name: c.name, slug, meta: c.meta, grade: c.grade, gradeLabel: c.gradeLabel, reports: c.reports, board: c.board, ladder: c.ladder.slice(0, 7), season: c.season, ncs: c.ncs, snap: c.snap }));
   return `
     <section class="pc" id="prospect-card" data-card="${json}" aria-label="Prospect card">
@@ -176,7 +187,7 @@ function renderCard(c, slug) {
       </style>
       <div class="pc-head"><span class="pc-title">Prospect card · 2027 NHL Draft</span></div>
       ${tiles.length ? `<div class="pc-tiles">${tiles.join("")}</div>` : ""}
-      ${ladder}
+      ${ladder}${recent}
       ${c.snap ? `<p class="pc-snap">${esc(c.snap)}</p>` : ""}
       <div class="pc-btns">
         <button class="pc-btn pri" id="pcPng" type="button">Download card</button>
