@@ -324,7 +324,8 @@ const v = $('v'), ov = $('ov'), octx = ov.getContext('2d');
 /* ---------- auth ---------- */
 async function showApp() {
   $('gate').classList.add('hidden'); $('appRoot').classList.remove('hidden');
-  restoreAutosave(); refreshAll(); sizeOverlay();
+  loadUid().then(() => { restoreAutosave(); });
+  refreshAll(); sizeOverlay();
 }
 function showGate(msg) { $('appRoot').classList.add('hidden'); $('gate').classList.remove('hidden'); $('gErr').textContent = msg || ''; }
 $('gateForm').addEventListener('submit', async (e) => {
@@ -334,8 +335,12 @@ $('gateForm').addEventListener('submit', async (e) => {
   if (error) { $('gErr').textContent = error.message || 'Login failed.'; return; }
   showApp();
 });
-$('bOut').onclick = async () => { await sb.auth.signOut(); showGate(); };
+$('bOut').onclick = async () => { try { localStorage.removeItem(akey()); } catch (e) {} await sb.auth.signOut(); studioUid = ''; showGate(); };
 sb.auth.getSession().then(({ data }) => { if (data && data.session) showApp(); });
+// Autosave is kept per signed-in account, so another account on the same computer never sees this one's project.
+let studioUid = '';
+function akey() { return 'pb_studio_autosave' + (studioUid ? ':' + studioUid : ':none'); }
+async function loadUid() { try { const { data } = await sb.auth.getSession(); studioUid = (data && data.session && data.session.user && data.session.user.id) || ''; } catch (e) { studioUid = ''; } try { localStorage.removeItem('pb_studio_autosave'); } catch (e) {} }
 async function token() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; }
 
 function toast(msg, ms) {
@@ -1263,9 +1268,9 @@ function applySnapshot(d, id, name) {
   refreshAll(); dirty = false; $('saveState').textContent = S.clips.length ? 'Opened — add the clip files again to link them (same file names).' : '';
 }
 let autoT = null;
-function changed() { dirty = true; $('saveState').textContent = 'Unsaved changes'; clearTimeout(autoT); autoT = setTimeout(() => { try { localStorage.setItem('pb_studio_autosave', JSON.stringify({ id: S.id, name: S.name, d: snapshot() })); } catch (e) {} }, 800); }
+function changed() { dirty = true; $('saveState').textContent = 'Unsaved changes'; clearTimeout(autoT); autoT = setTimeout(() => { try { localStorage.setItem(akey(), JSON.stringify({ id: S.id, name: S.name, d: snapshot() })); } catch (e) {} }, 800); }
 function restoreAutosave() {
-  try { const raw = localStorage.getItem('pb_studio_autosave'); if (!raw) return; const a = JSON.parse(raw); if (a && a.d && (a.d.clips || []).length + (a.d.moments || []).length > 0) applySnapshot(a.d, a.id, a.name); $('saveState').textContent = 'Restored your last session — re-add the clip files to continue.'; } catch (e) {}
+  try { const raw = localStorage.getItem(akey()); if (!raw) return; const a = JSON.parse(raw); if (a && a.d && (a.d.clips || []).length + (a.d.moments || []).length > 0) applySnapshot(a.d, a.id, a.name); $('saveState').textContent = 'Restored your last session — re-add the clip files to continue.'; } catch (e) {}
 }
 $('bSave').onclick = async () => {
   S.name = $('projName').value.trim() || 'Untitled project'; $('bSave').disabled = true;
@@ -1279,7 +1284,7 @@ $('bSave').onclick = async () => {
   } catch (e) { toast('Save failed: ' + (e.message || e) + (/relation|permission|does not exist/i.test(e.message || '') ? ' — run the studio SQL in Supabase first.' : ''), 7000); }
   $('bSave').disabled = false;
 };
-$('bNew').onclick = () => { if (dirty && !confirm('Start a new project? Unsaved changes will be lost.')) return; applySnapshot({}, null, 'Untitled project'); try { localStorage.removeItem('pb_studio_autosave'); } catch (e) {} };
+$('bNew').onclick = () => { if (dirty && !confirm('Start a new project? Unsaved changes will be lost.')) return; applySnapshot({}, null, 'Untitled project'); try { localStorage.removeItem(akey()); } catch (e) {} };
 $('bOpen').onclick = async () => {
   const { data, error } = await sb.from('puckbunker_studio_projects').select('id,name,updated_at').order('updated_at', { ascending: false }).limit(50);
   const m = document.createElement('div'); m.className = 'modal';
