@@ -132,8 +132,12 @@ async function loadSeason(name) {
   // If the newest game we hold for his league is more than 10 days older than the newest game overall, the totals are stale: leave them off rather than show wrong numbers.
   let leagueLast = "";
   Object.keys(days).forEach((d) => { if (d > leagueLast && (days[d].points || []).some((p) => p.league === league)) leagueLast = d; });
+  // A total entered by hand (the baseline row's "updated" date) counts as fresh too: that is how NCAA / Europe players are kept current.
+  const handDate = start && start.updated_at ? String(start.updated_at).slice(0, 10) : "";
+  const byHand = handDate > "2026-10-25" && handDate > leagueLast;       // a total typed in by hand after his last tracked game
+  if (byHand) leagueLast = handDate;
   if (!leagueLast || apart(leagueLast, last) > 10) return null;
-  return { g, a, p: g + a, through: last, team, league, games: games.slice(-6).reverse() };
+  return { g, a, p: g + a, through: byHand ? handDate : last, team, league, games: games.slice(-6).reverse() };
 }
 
 async function loadNcs(name) {
