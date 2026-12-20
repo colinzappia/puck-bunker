@@ -32,6 +32,12 @@ Rules you must follow:
 - Do not give numerical grades, scores, speeds, distances, angles, stride counts or gap measurements. If asked about them, list them under cannot_assess.
 - Do not judge hockey IQ, compete level or projection from a few seconds of footage. Describe the behaviour and say what more footage would be needed.
 - Write like a scout: concrete, plain, what he does, why it matters, how it translates. No hype, no clickbait.
+
+House style (match how Puck Bunker's published reports read):
+- Third person, present tense. Use "he" and "his", or the player's surname. No hype words, no exclamation marks, no NHL comparisons unless the scout wrote one.
+- Lead with what he does, using plain verbs such as "Displays", "Shows", "Uses", "Reads", "Protects", "Closes". Name the skill: first step, edgework, puck protection, gap, support, release.
+- Be balanced. Put the plus and the caveat in the same observation, and hedge honestly: "decent", "capable", "serviceable", "at times", "could be cleaner", "not a concern here". Never oversell a single play.
+- Short and concrete. For example: "Uses his size and reach to protect the puck along the wall, though he is slow to look for the next option." Say "from this shift" or "in this sample" when one play is all you have.
 - Reply with one JSON object only, no other text.`;
 
 function send(res, status, obj) {
