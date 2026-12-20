@@ -43,6 +43,24 @@ function altKey(name) {     // "Last, First" or "LAST First"
   let last = parts[parts.length - 1]; last = LAST_ALIAS[last] || last;
   return last + "|" + parts[0].charAt(0);
 }
+// Two players can share a last name and first initial (Lenni and Luukas Kokkonen), so a key match is only
+// accepted when the full first names agree too (equal, or one a short form of the other: Matt / Matthew).
+function firstOf(name, alt) {
+  const c = stripBrackets(name); let parts;
+  if (alt) {
+    if (c.indexOf(",") > -1) { const seg = c.split(","); parts = norm(seg[1] + " " + seg[0]).split(" "); }
+    else { parts = norm(c).split(" "); if (parts.length > 1) parts = parts.slice(1).concat(parts[0]); }
+  } else parts = norm(c).split(" ");
+  parts = parts.filter((p) => p && p !== "jr" && p !== "sr");
+  return parts[0] || "";
+}
+function firstsAgree(a, b) {
+  if (!a || !b) return true;
+  if (a === b) return true;
+  if (a.length === 1 || b.length === 1) return a.charAt(0) === b.charAt(0);       // an initial on its own
+  const s = a.length < b.length ? a : b, l = a.length < b.length ? b : a;
+  return s.length >= 3 && l.indexOf(s) === 0;
+}
 function nameKey(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
 
 // ---- small fetch helpers that never throw: a missing piece just leaves that part of the card out ----
@@ -65,7 +83,7 @@ async function loadLadder(name) {
   if (!data || !Array.isArray(data.sources)) return [];
   const want = keyOf(name), out = [];
   data.sources.forEach((s) => {
-    const i = (s.ranks || []).findIndex((n) => keyOf(n) === want);
+    const i = (s.ranks || []).findIndex((n) => (keyOf(n) === want && firstsAgree(firstOf(name), firstOf(n))) || (altKey(n) === want && firstsAgree(firstOf(name), firstOf(n, true))));
     if (i >= 0) out.push({ short: s.short || s.label || s.id, label: s.label || s.short || "", rank: i + 1, size: (s.ranks || []).length });
   });
   return out.sort((a, b) => a.rank - b.rank);
@@ -74,7 +92,7 @@ async function loadLadder(name) {
 async function loadBoardRank(name) {
   const board = await rows("puckbunker_draft_board", "select=name,rank&order=rank.asc");
   const want = keyOf(name);
-  for (let i = 0; i < board.length && i < BOARD_SHOW; i++) if (keyOf(board[i].name) === want || altKey(board[i].name) === want) return i + 1;
+  for (let i = 0; i < board.length && i < BOARD_SHOW; i++) if ((keyOf(board[i].name) === want && firstsAgree(firstOf(name), firstOf(board[i].name))) || (altKey(board[i].name) === want && firstsAgree(firstOf(name), firstOf(board[i].name, true)))) return i + 1;
   return null;
 }
 
@@ -199,4 +217,4 @@ function renderCard(c, slug) {
     </section>`;
 }
 
-module.exports = { loadCardData, renderCard, keyOf, altKey, snapshot };
+module.exports = { loadCardData, renderCard, keyOf, altKey, snapshot, firstOf, firstsAgree };
