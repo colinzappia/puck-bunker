@@ -84,6 +84,11 @@ def load_players():
     return by_league
 
 
+# Players who share a name with another player in the same league. Only goals/assists scored FOR this team count.
+# (Add a line here if the tracker ever shows a name twin: the key is the lowercase name, the value is the lowercase team city.)
+SAME_NAME_TEAM = {"adam nemec": "brantford"}
+
+
 def match(idx, person):
     """Find a tracked player from a feed player object {id, firstName, lastName}."""
     if not person:
@@ -152,6 +157,11 @@ def parse_game(league, sb, summary, idx, day):
             for person, kind in people:
                 p = match(idx, person)
                 if not p or p.get("pos") == "G":
+                    continue
+                # Two different players with the same name (e.g. the two Adam Nemecs in the OHL):
+                # only count the one who plays for the right team.
+                need = SAME_NAME_TEAM.get(norm(p["name"]))
+                if need and need not in norm(home_name if str(team.get("id")) == home_id else vis_name):
                     continue
                 row = tally.setdefault(p["name"], {
                     "date": day.isoformat(), "player": p["name"], "team": p["team"],
