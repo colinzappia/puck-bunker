@@ -211,8 +211,7 @@
       if (where) bits.push(where);
       if (p.reports.length) bits.push(p.reports.length + (p.reports.length > 1 ? " reports" : " report"));
       var url;
-      if (p.reports.length > 1) url = "/player/" + p.slug;
-      else if (p.reports.length === 1) url = p.reports[0].slug ? "/report/" + p.reports[0].slug : "/api/report/" + p.reports[0].id;
+      if (p.reports.length > 0) url = "/player/" + p.slug;
       else url = "index.html#board";
       list.push({
         type: "prospect", name: p.name, sub: bits.join(" · "), url: url, badge: p.grade || "",
