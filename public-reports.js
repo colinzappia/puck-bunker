@@ -228,7 +228,7 @@ function pbBuildCard(report) {
   const pslug = pbPlayerSlug(report.name);
   const pcount = PB_COUNTS[pslug] || 0;
   const multi = pcount > 1
-    ? `<span class="pb-multi" data-href="/player/${pslug}" title="See all ${pcount} reports on ${pbEscape(report.name)}">${pcount} REPORTS ›</span>`
+    ? `<span class="pb-multi" data-href="/player/${pslug}" title="Open the prospect card and all ${pcount} reports on ${pbEscape(report.name)}">PROSPECT CARD · ${pcount} REPORTS ›</span>`
     : (pslug ? `<span class="pb-multi" data-href="/player/${pslug}" title="Open the prospect card for ${pbEscape(report.name)}">PROSPECT CARD ›</span>` : '');
   const reportUrl = report.slug ? `/report/${report.slug}` : `/api/report/${report.id}`;
   return `<a href="${reportUrl}" class="pb-card-link" style="text-decoration:none; color:inherit;">
