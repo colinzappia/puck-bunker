@@ -155,6 +155,22 @@ function snapshot(notes, max) {
   return stop > max * 0.5 ? cut.slice(0, stop + 1) : cut.replace(/\s+\S*$/, "") + "…";
 }
 
+// Strengths / watch list from the scouts' category scores (0-10), averaged over every report.
+function profile(reports) {
+  const sum = {}, n = {};
+  (reports || []).forEach((r) => {
+    const sc = r && r.scores && typeof r.scores === "object" ? r.scores : {};
+    Object.keys(sc).forEach((k) => { const v = Number(sc[k]); if (isFinite(v) && v > 0) { sum[k] = (sum[k] || 0) + v; n[k] = (n[k] || 0) + 1; } });
+  });
+  const rows = Object.keys(sum).map((k) => ({ k, v: sum[k] / n[k] })).sort((a, b) => b.v - a.v || (a.k < b.k ? -1 : 1));
+  if (rows.length < 4) return { strengths: [], watch: [] };
+  const mean = rows.reduce((t, r) => t + r.v, 0) / rows.length;
+  const strengths = rows.slice(0, 3).filter((r) => r.v >= 6).map((r) => r.k);
+  const rest = rows.slice(3).reverse();   // lowest first
+  const watch = rest.filter((r) => r.v <= mean - 0.75 && r.v < 7).slice(0, 2).map((r) => r.k);
+  return { strengths, watch };
+}
+
 async function loadCardData(name, reports, consensus) {
   const latest = reports[0] || {};
   const isGoalie = /^g/i.test(String(latest.position || "").trim());
@@ -163,7 +179,7 @@ async function loadCardData(name, reports, consensus) {
   return {
     name, slug: "", meta: [latest.position, latest.team, latest.league, latest.nation].filter(Boolean).join(" · "),
     grade: letter, gradeLabel: consensus && reports.length > 1 ? "Bunker consensus" : "Puck Bunker grade", reports: reports.length,
-    board, ladder, season, ncs, snap: snapshot(latest.notes, 260), video: latest.video_url || "",
+    board, ladder, season, ncs, profile: profile(reports), video: latest.video_url || "",
   };
 }
 
@@ -185,7 +201,14 @@ function renderCard(c, slug) {
   const recent = c.season && c.season.games && c.season.games.length
     ? `<div class="pc-lad"><div class="pc-k">Recent games</div><table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:13px">${c.season.games.map((x) => `<tr style="border-top:1px solid var(--steel-soft)"><td style="padding:5px 0;color:var(--ice-dim);width:70px">${esc(dateText(x.d))}</td><td style="padding:5px 0">${esc(x.opp)}</td><td style="padding:5px 0;text-align:right;font-family:'JetBrains Mono',monospace">${x.g}G ${x.a}A</td></tr>`).join("")}</table><div class="pc-s" style="margin-top:4px">Games where he picked up a point.</div></div>`
     : "";
-  const json = esc(JSON.stringify({ name: c.name, slug, meta: c.meta, grade: c.grade, gradeLabel: c.gradeLabel, reports: c.reports, board: c.board, ladder: c.ladder.slice(0, 7), season: c.season, ncs: c.ncs, snap: c.snap }));
+  const P = c.profile || { strengths: [], watch: [] };
+  const prof = P.strengths.length || P.watch.length
+    ? `<div class="pc-lad">` +
+      (P.strengths.length ? `<div class="pc-k">Strengths</div><div class="pc-pills">${P.strengths.map((t) => `<span class="pc-pill pc-up">${esc(t)}</span>`).join("")}</div>` : "") +
+      (P.watch.length ? `<div class="pc-k" style="margin-top:10px">Watch</div><div class="pc-pills">${P.watch.map((t) => `<span class="pc-pill pc-dn">${esc(t)}</span>`).join("")}</div>` : "") +
+      `</div>`
+    : "";
+  const json = esc(JSON.stringify({ name: c.name, slug, meta: c.meta, grade: c.grade, gradeLabel: c.gradeLabel, reports: c.reports, board: c.board, ladder: c.ladder.slice(0, 7), season: c.season, ncs: c.ncs, profile: P }));
   return `
     <section class="pc" id="prospect-card" data-card="${json}" aria-label="Prospect card">
       <style>
@@ -201,6 +224,7 @@ function renderCard(c, slug) {
         .pc-pills{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
         .pc-pill{ background:var(--panel-2); border:1px solid var(--steel); padding:3px 9px; font-size:13px; } .pc-pill b{ color:var(--hazard); font-family:'JetBrains Mono',monospace; }
         .pc-more{ display:inline-block; margin-top:8px; font-size:12px; }
+        .pc-up{ border-color:var(--hazard-2); } .pc-dn{ color:var(--ice-dim); border-style:dashed; }
         .pc-snap{ margin-top:14px; font-size:14px; color:#D6D7D9; border-left:3px solid var(--hazard-2); padding-left:10px; }
         .pc-btns{ display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
         .pc-btn{ background:var(--panel-2); border:1px solid var(--steel); color:var(--ice); padding:8px 13px; font:600 13px 'Archivo',sans-serif; cursor:pointer; text-decoration:none; display:inline-block; }
@@ -210,7 +234,7 @@ function renderCard(c, slug) {
       <div class="pc-head"><span class="pc-title">Prospect card · 2027 NHL Draft</span></div>
       ${tiles.length ? `<div class="pc-tiles">${tiles.join("")}</div>` : ""}
       ${ladder}${recent}
-      ${c.snap ? `<p class="pc-snap">${esc(c.snap)}</p>` : ""}
+      ${prof}
       <div class="pc-btns">
         <button class="pc-btn pri" id="pcPng" type="button">Download card</button>
         <button class="pc-btn" id="pcShare" type="button" style="display:none">Share</button>
