@@ -300,8 +300,8 @@ ${JSON.stringify({
         <span class="cl-label">Bunker consensus · ${playerCount} reports</span>
         <span class="cl-sub">${consensus.overall.toFixed(1)} average · ${escapeHtml(consensus.scouts.map(s => `${s.name.split(" ")[0]} ${s.grade}`).join(" · "))}</span>
       </span>
-      <span class="cl-go">${consensus.scouts.length > 1 ? "Scout vs. scout" : `All ${playerCount} reports`} →</span>
-    </a>` : playerCount > 1 ? `<a class="player-link" href="/player/${playerSlug(report.name)}">All ${playerCount} reports on ${escapeHtml(report.name)} →</a>` : `<a class="player-link" href="/player/${playerSlug(report.name)}">Prospect card: ${escapeHtml(report.name)} →</a>`}
+      <span class="cl-go">${consensus.scouts.length > 1 ? "Prospect card · scout vs. scout" : `Prospect card · all ${playerCount} reports`} →</span>
+    </a>` : playerCount > 1 ? `<a class="player-link" href="/player/${playerSlug(report.name)}">Prospect card · all ${playerCount} reports on ${escapeHtml(report.name)} →</a>` : `<a class="player-link" href="/player/${playerSlug(report.name)}">Prospect card: ${escapeHtml(report.name)} →</a>`}
 
     ${videoHtml}
 
