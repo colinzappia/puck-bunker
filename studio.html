@@ -177,6 +177,12 @@
         <span class="time" id="clipLbl" style="color:var(--ice-dim);min-width:0"></span>
       </div>
 
+      <div class="row">
+        <label class="time" for="trail">Player trail</label>
+        <select class="btn sm" id="trail"><option value="0">Off</option><option value="1">1 second</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select>
+        <button class="btn sm" id="still">Save frame · PNG</button>
+      </div>
+      <div class="note">Track a player to show their number and trail in playback and exports. Camera movement affects the trail.</div>
       <div class="tl" id="tl"></div>
       <div class="legend"><i style="background:#4C7DA8"></i>shifts <i style="background:var(--green)"></i>+ <i style="background:var(--red)"></i>− <i style="background:var(--hazard)"></i>~ moments <i style="background:var(--hazard);height:3px"></i>tracked</div>
 
@@ -315,7 +321,7 @@ const MEASURE_NOT_DONE = [
 let S = newState();
 function newState() {
   return { id: null, name: 'Untitled project', player: { name: '', number: '', team: '', colour: '', position: '' }, scope: '',
-           clips: [], tracks: {}, shifts: [], moments: [], summary: null, circle: 0.035 };
+           clips: [], tracks: {}, shifts: [], moments: [], summary: null, trail: 0, circle: 0.035 };
 }
 let curId = null, selMoment = null, mode = null, markIn = null, markOut = null, shiftStart = null;
 let trackingStop = false, tracking = false, renderCancel = false, rendering = false, dirty = false;
@@ -431,11 +437,76 @@ function putPoint(pts, p) {
 const trackOf = (cid) => S.tracks[cid] || (S.tracks[cid] = []);
 
 /* ---------- overlay drawing (shared with render) ---------- */
+// Only use the continuous history leading up to this frame. Seeking backwards
+// must never reveal the future route or bridge a lost player.
+function trailPoints(pts, t, seconds) {
+  let lo = 0, hi = pts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].t <= t) lo = mid + 1; else hi = mid;
+  }
+  const last = lo - 1;
+  if (last < 0 || t - pts[last].t > 0.25 && (!pts[lo] || pts[lo].t - pts[last].t > GAP)) return [];
+  // interp may already be showing the next segment near a gap.
+  if (pts[lo] && pts[lo].t - pts[last].t > GAP && pts[lo].t - t <= t - pts[last].t) return [];
+  let first = last;
+  while (first > 0 && pts[first-1].t >= t - seconds && pts[first].t - pts[first-1].t <= GAP) first--;
+  return pts.slice(first, lo);
+}
+
+$('trail').onchange = () => { S.trail = Number($('trail').value); changed(); };
+$('still').onclick = () => {
+  const c = curClip();
+  if (!c || !c.url || v.readyState < 2 || v.seeking || tracking || scanning || rendering || sugRunning || gBusyPlay)
+    return toast('Load a clip and wait for processing to finish.');
+  v.pause();
+  const t = v.currentTime;
+  const m = S.moments.find(q => q.id === selMoment && q.clip === c.id && t >= q.start && t <= q.end);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1600;
+  canvas.height = Math.round(canvas.width * v.videoHeight / v.videoWidth);
+  drawFrame(canvas.getContext('2d'), canvas.width, canvas.height, c, m, t, { captions: !!m });
+  canvas.toBlob(blob => {
+    if (!blob) return toast('Could not create the image.');
+    const link = document.createElement('a');
+    link.download = 'puck-bunker-' + fmt(t).replace(':', '-') + '.png';
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  });
+};
+
 function drawMarks(ctx, W, H, cid, t, m) {
   const p = interp(S.tracks[cid], t);
   if (p) {
     const r = Math.max(10, S.circle * W);
     const x = p.x * W, y = p.y * H;
+    if (S.trail) {
+      const history = trailPoints(S.tracks[cid], t, S.trail);
+      ctx.save();
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (const q of history) ctx.lineTo(q.x * W, q.y * H);
+      ctx.lineTo(x, y);
+      ctx.lineWidth = Math.max(4, W / 240);
+      ctx.strokeStyle = 'rgba(11,12,13,.8)';
+      ctx.stroke();
+      ctx.lineWidth *= .52;
+      ctx.strokeStyle = '#DEAE6A';
+      ctx.stroke();
+      const number = String(S.player.number).trim().replace(/^#/, '');
+      if (/^\d{1,2}$/.test(number)) {
+        const size = Math.max(12, W / 65);
+        const bx = Math.max(size, Math.min(W - size, x));
+        const by = y > r * 1.25 + 16 + size * 2 ? y - r * 1.25 - 16 - size : y + r * 1.25 + size;
+        ctx.fillStyle = '#101316';
+        ctx.beginPath(); ctx.arc(bx, by, size * .93, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.font = 'bold ' + size + 'px Archivo, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff'; ctx.fillText(number, bx, by);
+      }
+      ctx.restore();
+    }
     ctx.save(); ctx.lineWidth = Math.max(2, W / 400); ctx.strokeStyle = '#DEAE6A'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4;
     ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x - 7, y - r * 1.25 - 14); ctx.lineTo(x + 7, y - r * 1.25 - 14); ctx.lineTo(x, y - r * 1.25 - 3); ctx.closePath(); ctx.fillStyle = '#DEAE6A'; ctx.fill();
@@ -1248,6 +1319,7 @@ function refreshShifts() {
   $('shiftList').querySelectorAll('.item').forEach((el) => el.onclick = () => { const s = S.shifts.find((q) => q.id === el.dataset.id); if (s && confirm('Remove this shift?')) { S.shifts = S.shifts.filter((q) => q !== s); changed(); refreshAll(); } else if (s) { v.pause(); v.currentTime = s.in; } });
 }
 function refreshAll() {
+  $('trail').value = String(S.trail);
   $('pName').value = S.player.name; $('pNum').value = S.player.number; $('pTeam').value = S.player.team; $('pCol').value = S.player.colour; $('pPos').value = S.player.position; $('pScope').value = S.scope; $('projName').value = S.name;
   refreshClips(); refreshShifts(); renderMomList(); renderMomEdit(); renderTimeline();
   $('clipLbl').textContent = curClip() ? curClip().name : '';
@@ -1255,13 +1327,13 @@ function refreshAll() {
 
 /* ---------- save / load ---------- */
 function snapshot() {
-  return { player: S.player, scope: S.scope, circle: S.circle, summary: S.summary,
+  return { player: S.player, scope: S.scope, trail: S.trail, circle: S.circle, summary: S.summary,
     clips: S.clips.map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration, fp: c.fp })),
     tracks: S.tracks, shifts: S.shifts, moments: S.moments.map((m) => { const o = Object.assign({}, m); delete o._n; delete o._holdFreeze; return o; }) };
 }
 function applySnapshot(d, id, name) {
   S = newState(); S.id = id || null; S.name = name || 'Untitled project';
-  Object.assign(S.player, d.player || {}); S.scope = d.scope || ''; S.circle = d.circle || 0.035; S.summary = d.summary || null;
+  Object.assign(S.player, d.player || {}); S.scope = d.scope || ''; S.trail = [1,3,5].includes(d.trail) ? d.trail : 0; S.circle = d.circle || 0.035; S.summary = d.summary || null;
   S.clips = (d.clips || []).map((c) => ({ id: c.id, name: c.name, size: c.size, duration: c.duration, fp: c.fp }));
   S.tracks = d.tracks || {}; S.shifts = d.shifts || []; S.moments = d.moments || [];
   curId = null; selMoment = null; v.removeAttribute('src'); $('empty').classList.remove('hidden');
