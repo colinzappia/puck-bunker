@@ -111,6 +111,9 @@ const PB_BADGES_ON = true;
         ${T(40, 30, fsb1, L || F, `url(#${id}d)`, "rgba(255,255,255,.55)")}
         ${T(40, 45, fsb2, L ? F : "", `url(#${id}d)`, "rgba(255,255,255,.5)")}
       </g>
+      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146" fill="none" stroke="rgba(0,0,0,.65)" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(.9 1.1)"/>
+      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146" fill="none" stroke="url(#${id}r)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="0.1 5.4" opacity=".85"/>
+      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(-.7 -.8)"/>
       <rect x="6" y="36" width="150" height="76" rx="${FR}" fill="url(#${id}f)"/>
       <rect x="6" y="36" width="150" height="76" rx="${FR}" fill="url(#${id}s)"/>
       <rect x="5.4" y="35.4" width="150" height="76" rx="${FR}" fill="none" stroke="rgba(255,255,255,.38)" stroke-width="1.2"/>
@@ -123,9 +126,9 @@ const PB_BADGES_ON = true;
       <ellipse cx="22" cy="74" rx="8.4" ry="4.2" fill="none" stroke="rgba(0,0,0,.6)" stroke-width="3.2" transform="rotate(-35 22 74) translate(.6 .8)"/>
       <ellipse cx="22" cy="74" rx="8.4" ry="4.2" fill="none" stroke="url(#${id}r)" stroke-width="2.4" transform="rotate(-35 22 74)"/>
       <path d="M17.5 70.8 A6 6 0 0 1 24 68.2" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1" stroke-linecap="round"/>
-      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="rgba(0,0,0,.65)" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(.9 1.1)"/>
-      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="url(#${id}r)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="0.1 5.4"/>
-      <path d="M22 76 C6 90 -18 104 -18 124 C-18 148 8 152 20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(-.7 -.8)"/>
+      <path d="M20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="rgba(0,0,0,.65)" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(.9 1.1)"/>
+      <path d="M20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="url(#${id}r)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="0.1 5.4"/>
+      <path d="M20 146 C34 138 34 100 26 84 C25 80 24 78 22 76" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(-.7 -.8)"/>
       ${T(38, 60, 8.5, "SCOUT", `url(#${id}g)`, "rgba(255,244,214,.8)")}
       ${T(38, 76, fs1, F, `url(#${id}t)`, "rgba(255,255,255,.85)")}
       ${T(38, 91, fs2, L, `url(#${id}t)`, "rgba(255,255,255,.85)")}
