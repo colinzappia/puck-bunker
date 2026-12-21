@@ -34040,19 +34040,6 @@
     },
     {
      "date": "2026-12-19",
-     "player": "Hudson Salvador",
-     "team": "USA Hockey NTDP",
-     "league": "USHL",
-     "opponent": "@ Youngstown",
-     "g": 0,
-     "a": 1,
-     "game_id": "13698",
-     "score": "NTDP 3 @ YNG 7",
-     "source": "hockeytech",
-     "confidence": "official"
-    },
-    {
-     "date": "2026-12-19",
      "player": "Rhett Sather",
      "team": "Spokane",
      "league": "WHL",
@@ -34087,6 +34074,19 @@
      "a": 1,
      "game_id": "29333",
      "score": "SBY 6 @ OS 2",
+     "source": "hockeytech",
+     "confidence": "official"
+    },
+    {
+     "date": "2026-12-19",
+     "player": "Brayden Willis",
+     "team": "USA Hockey NTDP",
+     "league": "USHL",
+     "opponent": "@ Youngstown",
+     "g": 0,
+     "a": 1,
+     "game_id": "13698",
+     "score": "NTDP 3 @ YNG 7",
      "source": "hockeytech",
      "confidence": "official"
     },
@@ -34156,8 +34156,8 @@
      "team": "Spokane",
      "league": "WHL",
      "opponent": "vs Tri-City",
-     "shots": 26,
-     "saves": 22,
+     "shots": 30,
+     "saves": 26,
      "ga": 4,
      "toi": "60:00",
      "qualifies": false,
@@ -34249,23 +34249,23 @@
     },
     {
      "league": "OHL",
-     "game_id": "29333",
-     "matchup": "SBY @ OS"
-    },
-    {
-     "league": "OHL",
      "game_id": "29331",
      "matchup": "KGN @ NIAG"
     },
     {
      "league": "OHL",
-     "game_id": "29335",
-     "matchup": "LDN @ WSR"
+     "game_id": "29333",
+     "matchup": "SBY @ OS"
     },
     {
      "league": "OHL",
      "game_id": "29334",
      "matchup": "FLNT @ SAG"
+    },
+    {
+     "league": "OHL",
+     "game_id": "29335",
+     "matchup": "LDN @ WSR"
     },
     {
      "league": "OHL",
@@ -34328,7 +34328,7 @@
      "matchup": "DBQ @ CR"
     }
    ],
-   "updated": "2026-12-20T21:51:41-05:00"
+   "updated": "2026-12-21T15:23:48-05:00"
   },
   "2026-10-12": {
    "date": "2026-10-12",
@@ -34725,10 +34725,10 @@
      "matchup": "PBO @ OSH"
     }
    ],
-   "updated": "2026-12-20T21:51:42-05:00"
+   "updated": "2026-12-21T15:23:25-05:00"
   }
  },
- "updated": "2026-12-20T21:51:42-05:00",
+ "updated": "2026-12-21T15:23:48-05:00",
  "problems": {
   "hockeytech": [],
   "europe": []
