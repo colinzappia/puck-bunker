@@ -78,15 +78,20 @@
       y += 22;
     }
 
-    // snapshot
-    var footY = H - 146;
-    if (D.snap && y < footY - 120) {
-      x.fillStyle = HAZ; x.fillRect(L, y, 5, 10); x.fillStyle = HAZ; x.font = '700 20px ' + MONO; x.fillText('SCOUTING SNAPSHOT', L + 18, y + 12); y += 40;
-      var size = 28, lines, lh;
-      for (; size >= 20; size -= 2) { x.font = '500 ' + size + 'px ' + BODY; lh = Math.round(size * 1.4); lines = wrap(x, D.snap, W - 2 * L - 24, 99); if (y + lines.length * lh < footY - 10) break; }
-      var maxL = Math.max(1, Math.floor((footY - 10 - y) / lh)); lines = wrap(x, D.snap, W - 2 * L - 24, maxL);
-      x.fillStyle = '#D6D7D9'; x.font = '500 ' + size + 'px ' + BODY; lines.forEach(function (ln, i) { x.fillText(ln, L + 6, y + size + i * lh); });
-    }
+    // strengths / watch
+    var footY = H - 146, PR = D.profile || {}, pillRows = [['STRENGTHS', PR.strengths || [], HAZ], ['WATCH', PR.watch || [], DIM]];
+    pillRows.forEach(function (row) {
+      if (!row[1].length || y > footY - 110) return;
+      x.fillStyle = row[2]; x.font = '700 20px ' + MONO; x.fillText(row[0], L, y + 16); y += 40;
+      var px = L;
+      row[1].forEach(function (t) {
+        x.font = '600 28px ' + BODY; var tw2 = x.measureText(t).width + 36;
+        if (px + tw2 > W - L) { px = L; y += 58; }
+        x.fillStyle = PANEL; x.fillRect(px, y, tw2, 46); x.strokeStyle = row[2]; x.lineWidth = 2; if (row[0] === 'WATCH') x.setLineDash([6, 5]); x.strokeRect(px, y, tw2, 46); x.setLineDash([]);
+        x.fillStyle = ICE; x.fillText(t, px + 18, y + 33); px += tw2 + 12;
+      });
+      y += 72;
+    });
 
     // footer
     x.fillStyle = HAZ; x.fillRect(L, H - 128, W - 2 * L, 3);
