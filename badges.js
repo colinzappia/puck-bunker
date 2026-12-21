@@ -82,7 +82,7 @@ const PB_BADGES_ON = true;
     const F = esc((first || name).toUpperCase()), L = esc((last || "").toUpperCase());
     const fit = (txt, max, room) => Math.min(max, room / (Math.max(txt.length, 1) * 0.62));
     const bottom = filed ? `${filed} FILED` : "PUCK BUNKER";
-    const h = Math.round(width * 122 / 176);
+    const h = Math.round(width * 150 / 182);
     const T = (x, y, size, txt, face, hi) => {
       if (!txt) return "";
       const a = `font-family="'JetBrains Mono',monospace" font-weight="800" font-size="${size.toFixed(1)}" letter-spacing="0.4"`;
@@ -93,7 +93,7 @@ const PB_BADGES_ON = true;
     const fs1 = fit(F, 13, 104), fs2 = fit(L, 13, 104);
     const fsb1 = fit(L || F, 12, 72), fsb2 = fit(F, 12, 72);
     const R = 19, FR = 15;
-    return `<svg viewBox="0 -6 176 122" width="${width}" height="${h}" role="img" aria-label="Scouted by ${esc(name)}">
+    return `<svg viewBox="-6 -34 182 150" width="${width}" height="${h}" role="img" aria-label="Scouted by ${esc(name)}">
       <defs>
         <linearGradient id="${id}f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5E6166"/><stop offset=".5" stop-color="#3D3F43"/><stop offset="1" stop-color="#27292C"/></linearGradient>
         <linearGradient id="${id}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#46484C"/><stop offset="1" stop-color="#222426"/></linearGradient>
@@ -103,7 +103,10 @@ const PB_BADGES_ON = true;
         <linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7DDAF"/><stop offset=".55" stop-color="#DEAE6A"/><stop offset="1" stop-color="#AA8753"/></linearGradient>
         <linearGradient id="${id}d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D2D4D7"/><stop offset=".5" stop-color="#A3A6AA"/><stop offset="1" stop-color="#7E8185"/></linearGradient>
       </defs>
-      <path d="M17 70 Q-1 48 12 22" fill="none" stroke="#8B8D90" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 3.6"/>
+      <path d="M22 70 C-4 62 -4 22 24 2 C40 -10 60 -22 84 -27" fill="none" stroke="rgba(0,0,0,.65)" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(.9 1.1)"/>
+      <path d="M22 70 C-4 62 -4 22 24 2 C40 -10 60 -22 84 -27" fill="none" stroke="url(#${id}r)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="0.1 5.4"/>
+      <path d="M22 70 C-4 62 -4 22 24 2 C40 -10 60 -22 84 -27" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="0.1 5.4" transform="translate(-.7 -.8)"/>
+      <circle cx="22" cy="69" r="5" fill="none" stroke="url(#${id}r)" stroke-width="2"/>
       <g transform="rotate(-8 96 42)">
         <rect x="26" y="6" width="140" height="72" rx="${R}" fill="url(#${id}b)"/>
         <rect x="25.4" y="5.4" width="140" height="72" rx="${R}" fill="none" stroke="rgba(255,255,255,.30)"/>
