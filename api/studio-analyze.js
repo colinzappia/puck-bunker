@@ -266,9 +266,13 @@ module.exports = async (req, res) => {
           '"matches":[{"tile":<tile number>,"box":[x1,y1,x2,y2],"number_read":"<digits you read or null>","number_visible":true|false,"confidence":"high|medium|low","evidence":"one short sentence"}],' +
           '"note":"one short sentence"}. Use "circled":"none" when no circle was drawn. "visible" is true only if you are fairly sure the target is in a tile. Give at most one match unless two skaters are equally likely.',
       });
-      const out = await callClaude(content, 600);
-      const result = extractJSON(out.text);
-      if (!result || !Array.isArray(result.matches)) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      const out = await callClaude(content, 1000);
+      let result = extractJSON(out.text);
+      if (!result || typeof result !== "object") {
+        // unreadable reply: treat as "could not tell" instead of failing the whole follow run
+        return send(res, 200, { ok: true, result: { circled: hasCircle ? "unsure" : "none", visible: false, matches: [], note: "unreadable reply" }, raw: clean(out.text, 300), usage: out.usage });
+      }
+      if (!Array.isArray(result.matches)) result.matches = [];
       const matches = result.matches.slice(0, 3).map((m) => ({
         tile: Number(m.tile),
         box: Array.isArray(m.box) ? m.box.slice(0, 4).map((x) => Math.max(0, Math.min(1, Number(x) || 0))) : null,
