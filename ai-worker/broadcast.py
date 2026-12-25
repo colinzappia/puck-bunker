@@ -1,4 +1,5 @@
 """Broadcast hockey analysis with YOLOX raw COCO output and PP-OCRv4."""
+from collections import Counter, defaultdict
 import math
 import cv2
 import numpy as np
@@ -115,18 +116,99 @@ def height(box):
     return box[3]-box[1]
 
 
+def link_players(rows, pans):
+    """Associate all detections one-to-one before assigning jersey identities.
+
+    Use reciprocal best matches. Start a fresh track when either end of a
+    proposed link has a similarly plausible alternative.
+    """
+    tracks = []
+    serial = 0
+    for i, row in enumerate(rows):
+        ids = [None]*len(row)
+        edges = []
+        if i:
+            pan = np.array(pans[i] if pans[i] is not None else [0,0])
+            for j, (a, wa, da, _) in enumerate(rows[i-1]):
+                for k, (b, wb, db, _) in enumerate(row):
+                    scale = max(height(a),height(b))
+                    change = abs(math.log(height(a)/height(b)))
+                    if change > .68 or (min(wa,wb)<-.1 and max(wa,wb)>.16):
+                        continue
+                    delta = center(b)-center(a)
+                    motion = min(np.linalg.norm(delta-pan),np.linalg.norm(delta)+.12*scale)
+                    score = motion/scale + .27*change + .16*(abs(wa-wb)+abs(da-db))
+                    if score < .96:
+                        edges.append((score,j,k))
+            for score,j,k in edges:
+                if not any((jj==j or kk==k) and (jj,kk)!=(j,k) and cost<score+.12
+                           for cost,jj,kk in edges):
+                    ids[k] = tracks[-1][j]
+        for k, identity in enumerate(ids):
+            if identity is None:
+                serial += 1
+                ids[k] = serial
+        tracks.append(ids)
+    return tracks
+
+
+def confirm_panels(rows, pans, cuts, panels):
+    """Require separate frames on one track before admitting tight-crop OCR.
+
+    A high confidence pair can establish a number. For lower confidence
+    pairs require independent wide-crop evidence in the same camera shot.
+    Track IDs are local to a shot and never confer player identity.
+    """
+    ids = []
+    bounds = [0,*cuts,len(rows)]
+    for start,end in zip(bounds,bounds[1:]):
+        local = link_players(rows[start:end],pans[start:end])
+        ids.extend(local)
+        broad = Counter()
+        groups = defaultdict(list)
+        for i,track_ids in enumerate(local,start):
+            for k,tid in enumerate(track_ids):
+                broad.update(word for word,score in rows[i][k][3].items() if score>=.79)
+                for word,score in panels[i][k].items():
+                    if score>=.85:
+                        groups[tid,word].append((i,k,score))
+        for (_,word),hits in groups.items():
+            for j,(i,k,score) in enumerate(hits):
+                neighbors = hits[max(0,j-7):j]+hits[j+1:j+8]
+                if any(abs(i-frame)<=7 and (max(score,other)>=.95 or broad[word]>=2)
+                       for frame,_,other in neighbors):
+                    reads = rows[i][k][3]
+                    reads[word] = max(reads.get(word,0),score)
+    return ids
+
+
 def support(rows, pans, number, fps):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
+    tracks = link_players(rows,pans)
+    def teammate(i,k):
+        _,white,dark,_ = rows[i][k]
+        if white>=.105 and dark<=.72:
+            return True
+        if white<.025 or dark>.8:
+            return False
+        # Weak visibility needs local team evidence from the same track.
+        tid = tracks[i][k]
+        return sum(1 for j in range(max(0,i-4),min(len(rows),i+5))
+                   if tid in tracks[j] and rows[j][tracks[j].index(tid)][1]>=.15)>=2
+
     seeds = {}
     blocked = set()
     for i,row in enumerate(rows):
         hits = [k for k,(_,white,dark,reads) in enumerate(row)
-                if white>=.12 and dark<=.7 and reads.get(number,0)>=.79]
+                if teammate(i,k) and reads.get(number,0)>=.79]
         if len(hits)>1:
             blocked.add(i)
         elif hits:
             seeds[i] = hits[0]
 
+    votes = Counter(tracks[i][k] for i,k in seeds.items())
+
+    # A single isolated read cannot establish or redirect a track.
     def walk(start, direction):
         last = start
         box = rows[start][seeds[start]][0]
@@ -138,7 +220,7 @@ def support(rows, pans, number, fps):
         pan = np.zeros(2)
         for i in range(start+direction,len(rows) if direction>0 else -1,direction):
             gap = abs(i-last)
-            if gap>max(2,round(.8*fps)) or i in blocked or abs(i-start)>fps*12:
+            if gap>max(2,round(.8*fps)) or i in blocked or abs(i-start)>fps*17:
                 break
             shift = pans[max(i,i-direction)]
             if shift is not None:
@@ -149,15 +231,20 @@ def support(rows, pans, number, fps):
                 expected[1] = pos[1]+velocity[1]+pan[1]
             choices = []
             for k,(candidate,white,dark,reads) in enumerate(rows[i]):
-                h = max(height(box), typical) if gap>1 else height(box)
+                h = max(height(box), typical) if gap>1 or height(box)<.65*typical else height(box)
                 ratio = height(candidate)/h
-                if not .52<ratio<1.8 or white<.105 or dark>.72:
+                linked = tracks[last][paths[last]]==tracks[i][k]
+                if not .5<ratio<1.8 or not teammate(i,k):
                     continue
                 dist = np.linalg.norm(center(candidate)-expected)/h
                 if gap==1 and len(paths)>2:
                     screen_error = np.linalg.norm(center(candidate)-pos-screen_velocity)/h
                     dist = .55*dist+.45*screen_error
-                cost = dist+.36*abs(math.log(ratio))+.35*max(.4-white,0)
+                if linked and dist>.6:
+                    dist = min(dist, .65*np.linalg.norm(center(candidate)-pos)/h)
+                if len(paths)>3 and gap==1:
+                    dist += .4*abs(candidate[1]-box[1]-pan[1])/h
+                cost = dist+.36*abs(math.log(height(candidate)/typical))+.35*max(.4-white,0)
                 if cost<.92+.23*(gap-1):
                     choices.append((cost,k))
             choices.sort()
@@ -165,11 +252,16 @@ def support(rows, pans, number, fps):
                 continue
             cost,k = choices[0]
             if len(choices)>1 and choices[1][0]-cost<.13:
+                other = rows[i][choices[1][1]][0]
+                if len(paths)>4 and np.linalg.norm(center(other)-center(rows[i][k][0]))<.35*typical:
+                    continue
                 break
-            if i in seeds and k!=seeds[i]:
+            if i in seeds and k!=seeds[i] and votes[tracks[i][seeds[i]]]>=2:
                 break
             candidate,_,_,reads = rows[i][k]
-            if any(len(word)>=len(number) and word!=number and p>=.85 for word,p in reads.items()):
+            conflict = any(len(word)>=len(number) and word!=number and p>=.93
+                           for word,p in reads.items())
+            if conflict and reads.get(number,0)<.79:
                 break
             delta = (center(candidate)-pos-pan)/gap
             velocity = .45*velocity+.55*delta
@@ -189,7 +281,30 @@ def support(rows, pans, number, fps):
         accepted.append(start)
         for i,k in path.items():
             paths.setdefault(i,[]).append(k)
-    return {i:v[0] for i,v in sorted(paths.items()) if len(v)>=2 and len(set(v))==1},accepted
+    consensus = {}
+    for i, choices in sorted(paths.items()):
+        k, count = Counter(choices).most_common(1)[0]
+        if count>=2 and count>=.8*len(choices):
+            consensus[i] = k
+    # Recover a single skipped sample only when one actual detection agrees
+    # with both surrounding positions and their scale. Never invent a box.
+    for i in sorted(set(consensus).intersection(j-2 for j in consensus)):
+        mid = i+1
+        if mid in consensus or mid in blocked or mid in paths:
+            continue
+        a = rows[i][consensus[i]][0]
+        b = rows[i+2][consensus[i+2]][0]
+        size = (height(a)+height(b))/2
+        expected = (center(a)+center(b))/2
+        if np.linalg.norm(center(a)-center(b))>1.5*size:
+            continue
+        candidates = [k for k,(box,_,_,reads) in enumerate(rows[mid])
+                      if teammate(mid,k) and .65*size<height(box)<1.45*size
+                      and np.linalg.norm(center(box)-expected)<.45*size
+                      and not any(word!=number and score>=.9 for word,score in reads.items())]
+        if len(candidates)==1:
+            consensus[mid] = candidates[0]
+    return dict(sorted(consensus.items())),sorted(accepted)
 
 
 def dedup(row):
@@ -229,7 +344,8 @@ def scan(video, detector, reader, device='cpu', progress=None):
     cv2.setNumThreads(2)
     detect,read = Detector(detector,device),Numbers(reader)
     cap = cv2.VideoCapture(str(video))
-    rows,pans,cuts = [],[],[]
+    from panel_reads import enhance
+    rows,pans,cuts,panels = [],[],[],[]
     prev = None
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -253,6 +369,7 @@ def scan(video, detector, reader, device='cpu', progress=None):
                 cuts.append(len(rows))
             pans.append(camera(prev,gray) if prev is not None else [0,0])
             rows.append(observe(frame,detect,read))
+            panels.append(enhance(frame,rows[-1],read.reader))
             prev = gray
             if progress and total>0:
                 progress(min(74,15+int(59*count/total)))
@@ -260,7 +377,8 @@ def scan(video, detector, reader, device='cpu', progress=None):
             raise ValueError('Empty or truncated video')
     finally:
         cap.release()
-    return dict(rows=rows,pans=pans,cuts=cuts,width=w,height=h,frames=count,fps=fps,stride=stride)
+    ids = confirm_panels(rows, pans, cuts, panels)
+    return dict(rows=rows,pans=pans,cuts=cuts,tracklets=ids,width=w,height=h,frames=count,fps=fps,stride=stride)
 
 
 def resolve(video, observations, number):
@@ -284,7 +402,7 @@ def resolve(video, observations, number):
             # Suppress truncated detections during player crossings.
             neighbors = [height(rows[start+m][matches[m]][0])
                          for m in range(j-2,j+3) if m!=j and m in matches]
-            if len(neighbors)>=2 and height(box)<.65*np.median(neighbors):
+            if len(neighbors)>=2 and height(box)<.55*np.median(neighbors):
                 continue
             if previous is None or i!=previous+1:
                 segment += 1
@@ -316,7 +434,7 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None):
     folder.mkdir(mode=0o700,parents=True,exist_ok=False)
     source = source_key(video)
     code = hashlib.sha256()
-    for name in ('broadcast.py','combine.py','dense.py','jersey.py','evidence.py'):
+    for name in ('broadcast.py','panel_reads.py','combine.py','dense.py','jersey.py','evidence.py'):
         code.update(Path(__file__).with_name(name).read_bytes())
     observations = scan(video,weights,ocr,device,progress)
     result = resolve(video,observations,number)

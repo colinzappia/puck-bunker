@@ -41,3 +41,41 @@ class Broadcast(unittest.TestCase):
             observations=dict(rows=[[person(10,'19')],[person(12,'19')],[person(14)]],
                               pans=[[0,0]]*3,cuts=[2],fps=5,stride=1,frames=3,width=160,height=100)
             self.assertEqual([p['frame'] for p in resolve(p,observations,'19')['points']],[0,1])
+
+    def test_all_player_links(self):
+        from broadcast import link_players
+        rows = [[person(5),person(130)], [person(134),person(8)], [person(12)]]
+        ids = link_players(rows,[[0,0]]*3)
+        self.assertEqual(ids[0],list(reversed(ids[1])))
+        self.assertEqual(ids[0][0],ids[2][0])
+        ids = link_players([[person(10)], [person(2),person(18)]], [[0,0]]*2)
+        self.assertNotIn(ids[0][0],ids[1])
+
+    def test_panel_consensus(self):
+        from broadcast import confirm_panels
+        for cuts,expected in [([],True),([1],False)]:
+            rows = [[person(10)],[person(11)]]
+            confirm_panels(rows,[[0,0]]*2,cuts,[[{'42':.97}],[{'42':.88}]])
+            self.assertEqual('42' in rows[0][0][3],expected)
+        rows = [[person(10),person(140)] for _ in range(2)]
+        confirm_panels(rows,[[0,0]]*2,[],[[{'42':.99},{}],[{}, {'42':.99}]])
+        self.assertFalse(any(p[3] for row in rows for p in row))
+
+    def test_reentry_needs_new_evidence(self):
+        rows = [[person(10,'19')],[person(12,'19')]] + [[]]*7
+        rows += [[person(145)],[person(144)]]
+        self.assertEqual(list(self.track(rows)),[0,1])
+        rows.extend([[person(143,'19')],[person(142,'19')]])
+        self.assertEqual(list(self.track(rows)),[0,1,9,10,11,12])
+
+    def test_dim_opponent_rejected(self):
+        rows = [[person(10,'19',.05)] for _ in range(6)]
+        self.assertFalse(self.track(rows))
+
+    def test_location_agreement_separates_unscored(self):
+        from point_check import compare
+        ref = dict(samples=[dict(seconds=i/5,review=[.5,.5]) for i in range(3)])
+        result = dict(number='7',fps=5,stride=1,frames=4,
+                      points=[dict(frame=i,box=[0,0,r,r]) for i,r in [(0,1),(1,.2),(3,1)]])
+        self.assertEqual(compare(result,ref),dict(reviewed=3,candidates=3,matches=1,
+                         point_coverage=1/3,outside=[1],unscored=[3],missing=[2]))
