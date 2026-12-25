@@ -513,10 +513,13 @@ function drawMarks(ctx, W, H, cid, t, m) {
       }
       ctx.restore();
     }
-    const arr = S.tracks[cid] || [], est = arr.some((q) => q.est && Math.abs(q.t - t) < 0.5);       // a guess (the AI could not see him): dashed
-    ctx.save(); ctx.lineWidth = Math.max(2, W / 400); ctx.strokeStyle = '#DEAE6A'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4; if (est) { ctx.setLineDash([8, 6]); ctx.globalAlpha = 0.75; }
-    ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.moveTo(x - 7, y - r * 1.25 - 14); ctx.lineTo(x + 7, y - r * 1.25 - 14); ctx.lineTo(x, y - r * 1.25 - 3); ctx.closePath(); ctx.fillStyle = '#DEAE6A'; ctx.fill();
+    const arr = S.tracks[cid] || [], est = arr.some((q) => q.est && Math.abs(q.t - t) < 0.5);       // a guess (the AI could not see him): hollow, faded
+    // a gold pointer above his helmet instead of a circle around him (the tracked point is the middle of his body, so the helmet is about r*1.25 above it)
+    const sz = Math.max(9, r * 0.62), tipY = y - r * 1.25 - 3;
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = 5; ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, W / 450);
+    ctx.beginPath(); ctx.moveTo(x - sz, tipY - sz * 1.45); ctx.lineTo(x + sz, tipY - sz * 1.45); ctx.lineTo(x, tipY); ctx.closePath();
+    if (est) { ctx.globalAlpha = 0.8; ctx.strokeStyle = '#DEAE6A'; ctx.setLineDash([5, 4]); ctx.stroke(); }
+    else { ctx.fillStyle = '#DEAE6A'; ctx.fill(); ctx.strokeStyle = '#101316'; ctx.stroke(); }
     ctx.restore();
   }
   if (m && m.arrow && t >= m.start - 0.05 && t <= m.end + 0.05 && (m.freeze == null || Math.abs(t - m.freeze) < 0.15 || m._holdFreeze)) {
