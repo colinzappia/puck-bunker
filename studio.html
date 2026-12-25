@@ -188,7 +188,7 @@
 
       <div id="enginePanel" hidden>
         <div class="row">
-          <strong>Automated review · White/blue pilot</strong>
+          <strong>Automated review · White jersey pilot</strong>
           <label><input type="checkbox" id="engineReel" checked> Create silent reel</label>
           <button class="btn primary" id="engineStart">Analyse linked MP4</button>
           <button class="btn" id="engineResume">Resume last job</button>
@@ -469,7 +469,8 @@ async function sourceKey(file) {
 function candidateReview(r, c, player, digest) {
   if ('source_key' in r && (!/^[a-f0-9]{64}$/.test(digest) || r.source_key!==digest))
     throw Error('The selected video differs from the analysed file.');
-  const original = r.method === 'white_blue_v1' && r.coordinate === 'box_center' && r.video === c.name;
+  const original = (r.method === 'white_blue_v1' ||
+    (r.method==='broadcast_white_v2' && !!r.source_key && r.stride===1)) && r.coordinate === 'box_center' && r.video === c.name;
   const jersey = r.method === 'blue_white_19' && r.coordinate === 'digit_center' &&
     r.number === '19' && r.stride === 1 && /^[a-f0-9]{64}$/.test(digest) && r.sha256 === digest;
   if (!(original || jersey) || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
@@ -487,7 +488,8 @@ function candidateReview(r, c, player, digest) {
         ![p.x,p.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1))
       throw Error('Invalid candidate points.');
     const t = p.frame / r.fps;
-    if (!prev || p.frame !== prev.frame + r.stride || prev.track_id !== p.track_id)
+    if (!prev || p.frame !== prev.frame + r.stride || prev.track_id !== p.track_id ||
+        (r.method==='broadcast_white_v2' && t-moments[moments.length-1].start>=4))
       moments.push({id:uid(),clip:c.id,start:t,candidate:r.stride===1,tag:'~',cat:'Other',approved:false,
         note:'Candidate only. Verify identity and shift boundaries.',slow:false,freeze:null,arrow:null,ai:null});
     const until = Math.min(c.duration, (p.frame+1)/r.fps);
@@ -510,7 +512,7 @@ async function importCandidates(result,c) {
   try {
     const linked = c.file;
     let digest;
-    if (result.source_key && result.method === 'white_blue_v1') {
+    if (result.source_key && ['broadcast_white_v2','white_blue_v1'].includes(result.method)) {
       toast('Checking local video against the analysis…');
       digest = await sourceKey(linked);
     } else if (result.method === 'blue_white_19') {
@@ -522,10 +524,12 @@ async function importCandidates(result,c) {
       return toast('Use an idle clip with no existing tracking points.');
     const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
-    if (!confirm('Add '+moments.length+' unapproved review moments for white/blue #'+result.number+'? Check the team and identity before approving.')) return;
+    if (!confirm('Add '+moments.length+' unapproved review moments for white #'+result.number+'? Check the team and identity before approving.')) return;
     if (result.source_key) for (const m of moments) {
       m.evidence = {source:result.source_key, start:m.start, end:m.end, fps:result.fps,
-        number:result.number, samples:Math.round((m.end-m.start)*result.fps)};
+        number:result.number, method:result.method,
+        jerseyReadTimes:(result.ocr_frames||[]).map(f=>f/result.fps).filter(t=>t>=m.start&&t<m.end).slice(0,8),
+        samples:Math.round((m.end-m.start)*result.fps)};
     }
     S.tracks[c.id] = points;
     for (const m of moments) S.moments.push(m);
@@ -571,8 +575,8 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
   action('engineStart', async () => {
     const clip = curClip(), number = S.player.number.trim();
     if (!clip?.file || !/^\d{1,2}$/.test(number) || !/\bwhite\b/i.test(S.player.colour))
-      throw Error('Link an MP4 and set a white/blue player and number.');
-    if (!confirm('Upload this clip to the private analysis worker for white/blue #'+number+'?')) return;
+      throw Error('Link an MP4 and set a white jersey player and number.');
+    if (!confirm('Upload this clip to the private analysis worker for white #'+number+'?')) return;
     message('Uploading…');
     const response = await request('?number='+number+'&reel='+$('engineReel').checked,
       {method:'POST',body:clip.file});
@@ -1399,7 +1403,8 @@ function gRender() {
   const mom = (id) => S.moments.find((x) => x.id === id);
   body.querySelectorAll('[data-gnote]').forEach((el) => el.oninput = () => { const m = mom(el.dataset.gnote); if (m) { m.note = el.value; changed(); } });
   const gc = body.querySelector('#gCtx'); if (gc) gc.oninput = () => { S.player.context = gc.value; changed(); };
-  body.querySelectorAll('[data-gok]').forEach((b) => b.onclick = () => { const m = mom(b.dataset.gok); if (m) { m.approved = true; changed(); renderMomList(); gLast = ''; } });
+  body.querySelectorAll('[data-gok]').forEach((b) => b.onclick = () => { const m = mom(b.dataset.gok); if (m && !readyToApprove(m)) {selectMoment(m.id,true);return toast('Confirm identity and enter a supported observation first.');}
+    if (m) { m.approved = true; changed(); renderMomList(); gLast = ''; } });
   body.querySelectorAll('[data-gtag]').forEach((b) => b.onclick = () => { const [id, t] = b.dataset.gtag.split('|'), m = mom(id); if (m) { m.tag = t; changed(); renderMomList(); renderTimeline(); gLast = ''; } });
   body.querySelectorAll('[data-gdel]').forEach((b) => b.onclick = () => { S.moments = S.moments.filter((x) => x.id !== b.dataset.gdel); changed(); renderMomList(); renderTimeline(); gLast = ''; });
   body.querySelectorAll('[data-gplay]').forEach((b) => b.onclick = async () => { const m = mom(b.dataset.gplay); if (!m) return; await loadClipIf(m.clip); await seek(m.start); v.playbackRate = parseFloat($('speed').value); v.play(); const iv = setInterval(() => { if (v.currentTime >= m.end || v.paused) { v.pause(); clearInterval(iv); } }, 40); });
@@ -1489,6 +1494,13 @@ function renderMomList() {
   $('momList').innerHTML = ms.length ? ms.map((m) => '<div class="item ' + (m.id === selMoment ? 'sel' : '') + '" data-id="' + m.id + '"><div class="t"><span><span class="tag ' + (m.tag === '+' ? 'p' : m.tag === '-' ? 'n' : 'o') + '">' + (m.tag === '-' ? '−' : m.tag) + '</span> ' + esc(m.cat) + '</span><span class="mono">' + fmt(m.start) + '–' + fmt(m.end) + '</span></div><div class="s">' + esc(clipName(m.clip)) + (m.approved ? ' · <span class="ok">approved</span>' : ' · draft') + '</div>' + (m.note ? '<div class="s" style="color:var(--ice-dim)">' + esc(m.note.slice(0, 90)) + (m.note.length > 90 ? '…' : '') + '</div>' : '') + '</div>').join('') : '<div class="hint">No moments yet. Set In / Out on the video and press “Add moment”.</div>';
   $('momList').querySelectorAll('.item').forEach((el) => el.onclick = () => selectMoment(el.dataset.id, true));
 }
+function readyToApprove(m) {
+  if (!m.evidence) return true;
+  const e=m.evidence;
+  return m.identityChecked && e.number===S.player.number.trim() && /\bwhite\b/i.test(S.player.colour) &&
+    m.start>=e.start && m.end<=e.end && m.end>m.start && m.note.trim() &&
+    m.note!=='Candidate only. Verify identity and shift boundaries.';
+}
 function renderMomEdit() {
   const m = S.moments.find((x) => x.id === selMoment), el = $('momEdit');
   if (!m) { el.innerHTML = ''; return; }
@@ -1508,12 +1520,25 @@ function renderMomEdit() {
     '<div id="aiOut"></div>';
   $('mTag').value = m.tag; $('mCat').value = m.cat;
   const bind = (id, fn, ev) => $(id).addEventListener(ev || 'input', fn);
-  if (m.evidence) bind('identityChecked',()=>{m.identityChecked=$('identityChecked').checked; changed();},'change');
+  if (m.evidence) bind('identityChecked',()=>{m.identityChecked=$('identityChecked').checked;
+    if (!m.identityChecked) {m.approved=false; $('mOk').checked=false;}
+    upd();},'change');
   bind('mTag', () => { m.tag = $('mTag').value; upd(); }, 'change'); bind('mCat', () => { m.cat = $('mCat').value; upd(); }, 'change');
-  bind('mStart', () => { m.start = +$('mStart').value || 0; upd(); }, 'change'); bind('mEnd', () => { m.end = +$('mEnd').value || m.start + 1; upd(); }, 'change');
+  function resetEvidence() {
+    if (!m.evidence) return;
+    m.identityChecked=false; m.approved=false; m.ai=null;
+    $('identityChecked').checked=$('mOk').checked=false;
+    $('aiOut').innerHTML='';
+  }
+  bind('mStart', () => { resetEvidence(); m.start = +$('mStart').value || 0; upd(); }, 'change'); bind('mEnd', () => { resetEvidence(); m.end = +$('mEnd').value || m.start + 1; upd(); }, 'change');
   bind('mNote', () => { m.note = $('mNote').value; changed(); });
   bind('mSlow', () => { m.slow = $('mSlow').checked; changed(); }, 'change');
-  bind('mOk', () => { m.approved = $('mOk').checked; upd(); }, 'change');
+  bind('mOk', () => { m.approved = $('mOk').checked;
+    if (m.approved && !readyToApprove(m)) {
+      m.approved=false; $('mOk').checked=false;
+      toast('Confirm identity and enter an observation within the tracked interval.');
+    }
+    upd(); }, 'change');
   $('mFreeze').onclick = () => { m.freeze = (m.freeze != null && Math.abs(m.freeze - v.currentTime) < 0.05) ? null : +v.currentTime.toFixed(2); upd(); renderMomEdit(); };
   $('bArrow').onclick = () => { if (!curClip() || curClip().id !== m.clip) return toast('Open the moment first.'); v.pause(); v.currentTime = m.freeze != null ? m.freeze : v.currentTime; setMode(mode === 'arrow' ? null : 'arrow'); toast('Drag on the video from the tail to the head of the arrow.'); };
   if ($('mNoArrow')) $('mNoArrow').onclick = () => { m.arrow = null; changed(); renderMomEdit(); };
@@ -1606,7 +1631,13 @@ function showAi(m) {
     '<br><b>Confidence:</b> ' + esc(a.confidence) + (list ? '<br><b>Cannot assess:</b><ul style="margin-left:18px">' + list + '</ul>' : '') +
     '<div class="row"><button class="btn sm" id="aiUse">Use as my note</button><button class="btn sm" id="aiApp">Append to my note</button></div></div>';
   const txt = [a.what_he_does, a.why_it_matters, a.translation].filter(Boolean).join(' ');
-  $('aiUse').onclick = () => { m.note = txt; changed(); renderMomEdit(); renderMomList(); };
+  $('aiUse').onclick = () => {
+    if (m.evidence) {
+      m.approved=false;
+      if (['+','-','~'].includes(a.suggested_tag)) m.tag=a.suggested_tag;
+      if (CATS.includes(a.suggested_category)) m.cat=a.suggested_category;
+    }
+    m.note = txt; changed(); renderMomEdit(); renderMomList(); };
   $('aiApp').onclick = () => { m.note = (m.note ? m.note + '\n' : '') + txt; changed(); renderMomEdit(); renderMomList(); };
 }
 
@@ -1617,10 +1648,48 @@ function stats() {
   return { clips, secs, shifts: sh.length, shiftSecs: tot, avg: sh.length ? tot / sh.length : 0 };
 }
 function reportData() {
-  const approved = S.moments.filter((m) => m.approved).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
+  const approved = S.moments.filter((m) => m.approved && readyToApprove(m)).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
   const by = {}; approved.forEach((m, i) => { m._n = i + 1; (by[m.cat] = by[m.cat] || []).push(m); });
   return { approved, by, st: stats() };
 }
+function evidenceSnapshot(approved) {
+  return JSON.stringify([S.player,S.scope,approved.map(m=>[m.id,m.clip,clipName(m.clip),
+    m.start,m.end,m.tag,m.cat,m.note,m.evidence?.source])]);
+}
+function citedSummary(d,forHtml) {
+  if (S.summary.snapshot!==evidenceSnapshot(d.approved))
+    return '<p class="nm">Observations changed. Regenerate the summary before export.</p>';
+  let html='';
+  for (const [kind,title] of [['summary','Summary'],['strength','Strengths'],['concern','Concerns']]) {
+    const list=S.summary.claims.filter(c=>c.kind===kind);
+    if (!list.length) continue;
+    html+='<h2>'+title+'</h2>';
+    for (const claim of list) {
+      html+='<p>'+esc(claim.text)+' '+claim.refs.map(id=>{
+        const m=d.approved[id-1];
+        if (!m) return '';
+        const label=esc('[obs '+id+' · '+clipName(m.clip)+' · '+m.start.toFixed(2)+'–'+m.end.toFixed(2)+' s]');
+        return forHtml ? '<a href="#obs-'+m._n+'">'+label+'</a>' :
+          '<button class="btn sm" data-evidence="'+m._n+'">'+label+'</button>';
+      }).join(' ')+'</p>';
+    }
+  }
+  return html;
+}
+$('repOut').addEventListener('click',async event=>{
+  const id=event.target.closest('[data-evidence]')?.dataset.evidence;
+  if (!id) return;
+  const d=reportData();
+  if (S.summary?.snapshot!==evidenceSnapshot(d.approved)) return toast('Refresh the report.');
+  const m=d.approved[Number(id)-1];
+  if (!m) return;
+  const clip=S.clips.find(c=>c.id===m.clip);
+  if (!clip?.file || (m.evidence && await sourceKey(clip.file)!==m.evidence.source))
+    return toast('Link the matching original clip first.');
+  tab('p2');
+  selectMoment(m.id,true);
+});
+
 function buildReport(forHtml) {
   const p = S.player, d = reportData(), st = d.st;
   const title = [p.name || 'Player', p.number ? '#' + p.number : '', p.position ? '(' + p.position + ')' : ''].filter(Boolean).join(' ');
@@ -1629,7 +1698,8 @@ function buildReport(forHtml) {
   h += '<h2>Footage sample</h2><p>' + st.clips + ' clip' + (st.clips === 1 ? '' : 's') + ', ' + fmtS(st.secs) + ' total; ' + st.shifts + ' shift' + (st.shifts === 1 ? '' : 's') + ' logged' + (st.shifts ? ' (' + fmtS(st.shiftSecs) + ' on ice, avg ' + st.avg.toFixed(0) + 's)' : '') + '; ' + d.approved.length + ' approved observation' + (d.approved.length === 1 ? '' : 's') + '.</p>';
   if (S.scope) h += '<p>' + esc(S.scope) + '</p>';
   h += '<p class="nm"><b>' + esc(sample) + '</b></p>';
-  if (S.summary && S.summary.summary) {
+  if (S.summary?.claims) h+=citedSummary(d,forHtml);
+  else if (S.summary && S.summary.summary) {
     h += '<h2>Summary</h2><p>' + esc(S.summary.summary) + '</p>';
     const bl = (arr, t) => arr && arr.length ? '<p><b>' + t + '</b></p><ul>' + arr.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '';
     h += bl(S.summary.strengths, 'Strengths') + bl(S.summary.concerns, 'Concerns') + bl(S.summary.needs_more_footage, 'Needs more footage');
@@ -1637,7 +1707,7 @@ function buildReport(forHtml) {
   h += '<h2>Observations</h2>';
   if (!d.approved.length) h += '<p class="nm">No approved moments yet.</p>';
   Object.keys(d.by).forEach((cat) => {
-    h += '<p><b>' + esc(cat) + '</b></p><ul>' + d.by[cat].map((m) => '<li><b>' + (m.tag === '-' ? '−' : m.tag) + '</b> ' + esc(m.note || '(no note)') + ' <i style="color:#666">[obs ' + m._n + ' · ' + esc(clipName(m.clip)) + ' @ ' + fmt(m.start) + ']</i></li>').join('') + '</ul>';
+    h += '<p><b>' + esc(cat) + '</b></p><ul>' + d.by[cat].map((m) => '<li id="obs-'+m._n+'"><b>' + (m.tag === '-' ? '−' : m.tag) + '</b> ' + esc(m.note || '(no note)') + ' <i style="color:#666">[obs ' + m._n + ' · ' + esc(clipName(m.clip)) + ' @ ' + fmt(m.start) + ']</i></li>').join('') + '</ul>';
   });
   h += '<p style="color:#666;font-size:11px;margin-top:14px">Every observation above was reviewed and approved by the scout. Timestamps point to the clip and moment each note is based on.</p>';
   return h;
@@ -1656,15 +1726,30 @@ $('bAiSum').onclick = async () => {
   $('aiSumBox').innerHTML = '<div class="aibox">Asking the AI…</div>';
   try {
     const st = d.st;
+    const cited = d.approved.some(m=>m.evidence);
+    const snapshot = evidenceSnapshot(d.approved);
     const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
-      body: JSON.stringify({ mode: 'report', player: S.player, scope: (S.scope || '') + ' [' + st.clips + ' clips, ' + fmtS(st.secs) + ' footage]',
-        moments: d.approved.map((m) => ({ tag: m.tag, category: m.cat, clip: clipName(m.clip), at: fmt(m.start), text: m.note })) }) });
+      body: JSON.stringify({ mode: cited?'evidence_report':'report', player: S.player, scope: (S.scope || '') + ' [' + st.clips + ' clips, ' + fmtS(st.secs) + ' footage]',
+        moments: d.approved.map((m) => ({ tag: m.tag, category: m.cat, clip: clipName(m.clip), at: fmt(m.start), start:m.start, end:m.end, text: m.note })) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
-    S.summary = j.result; changed(); showSummaryEditor();
+    if (cited && (snapshot!==evidenceSnapshot(reportData().approved) || !j.result?.claims))
+      throw Error('Source notes changed or citations missing. No draft saved.');
+    S.summary = cited ? {...j.result,snapshot} : j.result; changed(); showSummaryEditor();
   } catch (e) { $('aiSumBox').innerHTML = '<div class="aibox bad">' + esc(e.message) + '</div>'; }
 };
 function showSummaryEditor() {
   const s = S.summary; if (!s) { $('aiSumBox').innerHTML = ''; return; }
+  if (s.claims) {
+    $('aiSumBox').innerHTML='<div class="aibox"><b>Review each claim against its observations</b>'+
+      s.claims.map((c,i)=>'<div class="f"><label>'+esc(c.kind)+' · obs '+esc(c.refs.join(', '))+
+        '</label><textarea data-claim="'+i+'">'+esc(c.text)+'</textarea></div>').join('')+
+      '<button class="btn danger sm" id="sumDel">Remove summary</button></div>';
+    $('aiSumBox').querySelectorAll('[data-claim]').forEach(el=>el.oninput=()=>{
+      s.claims[Number(el.dataset.claim)].text=el.value; changed();
+    });
+    $('sumDel').onclick=()=>{S.summary=null;changed();showSummaryEditor();};
+    return;
+  }
   $('aiSumBox').innerHTML = '<div class="aibox"><b>AI summary draft — edit before using</b><div class="f" style="margin-top:6px"><textarea id="sumTxt" style="min-height:110px">' + esc(s.summary || '') + '</textarea></div>' +
     '<div class="hint">' + esc(s.sample_warning || '') + '</div><div class="row"><button class="btn sm danger" id="sumDel">Remove summary</button></div></div>';
   $('sumTxt').oninput = () => { S.summary.summary = $('sumTxt').value; changed(); };

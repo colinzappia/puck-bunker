@@ -14,7 +14,7 @@ def summarize(pairs):
         if not key or key in sources:
             raise ValueError('Each reviewed video needs a unique source fingerprint')
         if (result['stride']!=1 or result['number']!='19' or
-                result['method'] not in ('white_blue_v1','blue_white_19')):
+                result['method'] not in ('white_blue_v1','blue_white_19','broadcast_white_v2')):
             raise ValueError('Expected exhaustive white 19 results')
         sources.add(key)
         metrics = audit(result,labels)

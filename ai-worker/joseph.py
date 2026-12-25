@@ -36,9 +36,10 @@ def evaluate(keys,runs,labels):
         fingerprints = manifest['fingerprints']
         if (len(fingerprints)!=4 or not fingerprints[1] or fingerprints[0]!=keys[i]
                 or result.get('source_key')!=keys[i] or manifest['number']!='19'
-                or manifest['video']!=result['video'] or result['method']!='white_blue_v1'):
+                or manifest['video']!=result['video'] or result['method'] not in ('white_blue_v1','broadcast_white_v2')
+                or result['method']!=manifest.get('method','white_blue_v1')):
             raise ValueError('Source or run mismatch for '+i)
-        settings = dict(code=manifest['code'],stride=manifest['stride'],models=fingerprints[1:])
+        settings = dict(method=result['method'],device=manifest.get('device'),code=manifest['code'],stride=manifest['stride'],models=fingerprints[1:])
         if config is not None and settings!=config:
             raise ValueError('Mixed configurations at '+i)
         config = settings

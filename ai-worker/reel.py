@@ -9,7 +9,7 @@ import cv2
 
 
 def render(video, result, output):
-    if (result['stride'] != 1 or result['method'] != 'white_blue_v1' or video.name != result['video']
+    if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):
         raise ValueError('Require matching source and nonempty guarded results')
     points = {p['frame']:p for p in result['points']}

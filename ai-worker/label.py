@@ -15,7 +15,7 @@ def prepare(video, result, output):
     if result.get('source_key') and source_key(video)!=result['source_key']:
         raise ValueError('Source content mismatch')
     if (video.name!=result['video'] or video.stat().st_size!=result['size']
-            or result['method']!='white_blue_v1'):
+            or result['method'] not in ('white_blue_v1','broadcast_white_v2')):
         raise ValueError('Mismatched source or unsupported result')
     cap = cv2.VideoCapture(str(video))
     try:

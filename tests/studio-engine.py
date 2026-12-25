@@ -32,11 +32,14 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
                 return route.fulfill(json={'id':'a'*32})
             if url.endswith('studio.json'):
                 return route.fulfill(json=dict(video='source.mp4',size=len(video),width=320,height=240,
-                    fps=10,frames=10,stride=1,source_key=key,method='white_blue_v1',coordinate='box_center',
+                    fps=10,frames=10,stride=1,source_key=key,method='broadcast_white_v2',coordinate='box_center',
                     number='19',points=[dict(frame=i,x=.3,y=.6,track_id=1) for i in [1,2,5]]))
             return route.fulfill(json=dict(state='done',progress=100,seconds=1,reel=1))
         if url.endswith('/api/studio-analyze'):
             body = route.request.post_data_json
+            if body['mode']=='evidence_report':
+                assert body['moments'][0]['start']==.1 and len(body['moments'])==1
+                return route.fulfill(json={'result':{'claims':[dict(kind='summary',text='Cited fixture',refs=[1])]}})
             assert body['context']['evidence']['identity']=='scout confirmed'
             assert len(body['frames'])==len(body['context']['evidence']['time_normalizedXY'])==2
             return route.fulfill(json={'result':{'what_he_does':'Fixture only'}})
@@ -55,6 +58,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.wait_for_function('S.moments.length===2')
     assert page.evaluate('S.moments.every(m=>!m.approved && !!m.evidence)')
     page.evaluate('selectMoment(S.moments[0].id,true)')
+    page.click('#mOk')
+    assert not page.is_checked('#mOk')
     page.check('#identityChecked')
     page.click('#engineDraft')
     page.wait_for_function('!!S.moments[0].ai')
@@ -62,5 +67,14 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.click('#aiUse')
     page.check('#mOk')
     assert page.evaluate("reportData().approved[0].note==='Fixture only'")
+    page.evaluate("tab('p3')")
+    page.click('#bAiSum')
+    page.wait_for_function('!!S.summary?.claims')
+    assert page.evaluate("""buildReport(true).includes('href="#obs-1"')""")
+    page.click('#bRep')
+    page.click('[data-evidence="1"]')
+    page.wait_for_function('selMoment===S.moments[0].id && Math.abs(v.currentTime-.1)<.01')
+    page.fill('#mNote','Changed')
+    assert page.evaluate("!buildReport(true).includes('Cited fixture')")
     assert not errors,errors
     browser.close()
