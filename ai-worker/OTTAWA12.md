@@ -30,3 +30,29 @@ ungraded. Unlabelled times are unknown, never assumed absent.
 These examples informed tuning and include detector-derived labels.
 They cannot measure generalization, full-period precision, or shift coverage.
 An independent visibility pass on unseen windows is still required.
+
+## Adaptive development replay
+
+Run `python ottawa_review.py` or use Python 3.11+ and FFmpeg with
+`python ottawa_review.py --render period.mp4 review.mp4`. Use a fresh
+output path. The source checksum protects against applying stored boxes to
+unrelated footage. The silent MP4 has one second of context on each side
+where possible. The JSON maps zero-based source frames to reel offsets
+at 30 fps with exclusive clip ends. Marker movement between consecutive
+samples up to ten frames apart is linear interpolation, never scored.
+
+The two additional windows were selected after inspecting misses.
+The rescan fixture stores fresh YOLOX and PP-OCRv4 detections at 6 Hz
+around source frames 19610 and 42230. No corrected coordinates are used
+for tracking. The first window has inconsistent associations and is withheld.
+The second adds 11 matches on the original 3 Hz grid. Result: 78/84,
+six misses, zero forbidden boxes and four ungraded marks on that grid.
+Intermediate 6 Hz positions are outside this score.
+
+For new 720p30 work, adaptive.review_pass accepts a sparse map of source
+frame numbers to pixel boxes, coarse (frame, confidence) tuples for one
+white number, and broadcast.Detector and Numbers instances. It schedules
+isolated reads for a second pass. The scheduler has synthetic tests only.
+The selected-window replay does not evaluate proposal recall. Clip groups
+describe visible sequences, not bench changes, actual shifts or ice time.
+No service defaults or Claude billing paths change.

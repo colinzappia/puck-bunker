@@ -198,7 +198,7 @@ def attach_number(row, number, x, y, score):
         reads[number] = max(score, reads.get(number, 0))
 
 
-def support(rows, pans, number, fps):
+def support(rows, pans, number, fps, eligible=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
     def teammate(i,k):
@@ -216,7 +216,7 @@ def support(rows, pans, number, fps):
     blocked = set()
     for i,row in enumerate(rows):
         hits = [k for k,(_,white,dark,reads) in enumerate(row)
-                if teammate(i,k) and reads.get(number,0)>=.79]
+                if teammate(i,k) and (reads.get(number,0)>=.79 if eligible is None else (i,k) in eligible)]
         if len(hits)>1:
             blocked.add(i)
         elif hits:
