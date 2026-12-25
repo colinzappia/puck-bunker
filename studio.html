@@ -931,7 +931,7 @@ function folPick(res, metas, loose, pred) {
   let best = null;
   (res.matches || []).forEach((m) => {
     const q = metas[m.tile]; if (!q) return;
-    const bw = m.box[2] - m.box[0], bh = m.box[3] - m.box[1]; if (bw > 0.5 || bh > 0.8) return;      // too big to be one skater
+    const bw = m.box[2] - m.box[0], bh = m.box[3] - m.box[1]; if (bw * q.w > 0.25 || bh * q.h > 0.45) return;      // too big to be one skater
     const bx = +(q.x0 + (m.box[0] + m.box[2]) / 2 * q.w).toFixed(4), by = +(q.y0 + (m.box[1] + m.box[3]) / 2 * q.h).toFixed(4);
     const near = pred && Math.hypot((bx - pred.x) * 16, (by - pred.y) * 9) < 1.6;      // close to where the camera move says he should be
     if (!(m.confidence === 'high' || (m.confidence === 'medium' && (loose || m.number_visible)) || (loose && m.confidence === 'low' && near))) return;
@@ -977,17 +977,17 @@ async function folDir(c, pt, dir, limit, refs, rep) {
   const dur = v.duration, endLim = dir > 0 ? Math.min(dur - 0.1, pt.t + limit) : Math.max(0.05, pt.t - limit);
   const WW = WORK_W, WH = Math.round(WW * v.videoHeight / v.videoWidth), wc = document.createElement('canvas'); wc.width = WW; wc.height = WH; const wx = wc.getContext('2d', { willReadFrequently: true });
   let t = pt.t, pos = { x: pt.x, y: pt.y }, g = await frameGray(t, wc, wx), gs = smallGray(g, WW, WH), prev = refs[0].img, miss = 0, lastGood = t, weak = false;
+  let prevFull = (await capBox(t, 0, 0, 1, 1, 1024, pt)).cv.toDataURL('image/jpeg', 0.8);
   const beyond = (a) => dir > 0 ? a > endLim : a < endLim;
   while (!folStop) {
     const tn = +(t + dir * (miss >= 2 ? FOL_STEP * 2 : FOL_STEP)).toFixed(2); if (beyond(tn) || tn < 0 || tn > dur - 0.05) break;
     const g2 = await frameGray(tn, wc, wx), gs2 = smallGray(g2, WW, WH), cx = pos.x * WW, cy = pos.y * WH;
     const sh = camMotion(gs, gs2, cx / CAM, cy / CAM, 14);      // where the picture slid to: move the search window with it
     const px = Math.max(0.02, Math.min(0.98, ((sh.mx + (cx / CAM - sh.mx) * sh.s + sh.dx) * CAM) / WW)), py = Math.max(0.02, Math.min(0.98, ((sh.my + (cy / CAM - sh.my) * sh.s + sh.dy) * CAM) / WH));
-    const fw = Math.min(0.95, 0.42 + 0.22 * miss), fh = Math.min(0.95, 0.6 + 0.2 * miss);
     folSay((dir > 0 ? 'Following' : 'Following backward') + ' — ' + fmt(tn) + (miss ? ' (looking harder for him)' : '') + ' · AI checks used: ' + folCalls);
-    const q = await capAround(tn, { x: px, y: py }, fw, fh, 760, false);
+    const q = await capBox(tn, 0, 0, 1, 1, 1152, null);      // the whole new frame: the camera moves too fast to guess a smaller window
     let res = null;
-    try { res = await folLocate({ follow: true, elapsed: +Math.abs(tn - (miss ? lastGood : t)).toFixed(1), refs: [{ label: 'him a moment ago (the skater to find)', img: prev }, refs[0]], circled: false, tiles: [{ id: 0, img: q.cv.toDataURL('image/jpeg', 0.8) }] }); }
+    try { res = await folLocate({ follow: true, elapsed: +Math.abs(tn - (miss ? lastGood : t)).toFixed(1), refs: [{ label: 'close-up of the skater to find, a moment ago', img: prev }, { label: 'the whole frame ' + Math.abs(tn - lastGood).toFixed(1) + ' s earlier, with a gold circle on the skater to find', img: prevFull }, refs[0]], circled: false, tiles: [{ id: 0, img: q.cv.toDataURL('image/jpeg', 0.8) }] }); }
     catch (e) { if (!/expected format|unreadable|Error 5\d\d|overloaded/i.test(e.message)) throw e; }
     rep.checks++;
     const f = res ? folPick(res, [q], true, { x: px, y: py }) : null;
@@ -1007,7 +1007,7 @@ async function folDir(c, pt, dir, limit, refs, rep) {
     putPoint(pts, { t: tn, x: f.x, y: f.y, ai: 1, rf: miss ? 1 : 0 });
     if (f.conf !== 'high' && !f.number) rep.unsure.push([Math.min(lastGood, tn), Math.max(lastGood, tn)]);
     pos = { x: f.x, y: f.y }; miss = 0; lastGood = tn;
-    try { const cr = await capAround(tn, pos, 0.16, 0.27, 300, false); prev = cr.cv.toDataURL('image/jpeg', 0.85); } catch (e) {}
+    try { const cr = await capAround(tn, pos, 0.16, 0.27, 300, false); prev = cr.cv.toDataURL('image/jpeg', 0.85); prevFull = (await capBox(tn, 0, 0, 1, 1, 1024, pos)).cv.toDataURL('image/jpeg', 0.8); } catch (e) {}
     if (rep.checks % 5 === 0) renderTimeline();
   }
 }
