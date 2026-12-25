@@ -63,12 +63,17 @@ def proposals(frame):
 
 class JerseyReader:
     """Local PP-OCRv4 recognition. The model file is supplied by the operator."""
-    def __init__(self, path):
+    def __init__(self, path, device='cpu'):
         import onnxruntime as rt
         rt.disable_telemetry_events()
         options=rt.SessionOptions()
         options.intra_op_num_threads=1
-        self.net=rt.InferenceSession(str(path),options,providers=['CPUExecutionProvider'])
+        provider = {'cuda':'CUDAExecutionProvider','cpu':'CPUExecutionProvider'}.get(device)
+        if provider not in rt.get_available_providers():
+            raise ValueError('Requested OCR provider unavailable')
+        self.net = rt.InferenceSession(str(path),options,providers=[provider])
+        if self.net.get_providers()[0] != provider:
+            raise RuntimeError('Unexpected OCR provider fallback')
         self.chars=['']+self.net.get_modelmeta().custom_metadata_map['character'].splitlines()+[' ']
         self.input=self.net.get_inputs()[0].name
 

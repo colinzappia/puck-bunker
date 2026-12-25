@@ -59,9 +59,9 @@ def uniform(crop):
 
 
 class Numbers:
-    def __init__(self, path):
+    def __init__(self, path, device='cpu'):
         from jersey import JerseyReader
-        self.reader = JerseyReader(path)
+        self.reader = JerseyReader(path, device)
 
     def __call__(self, crop):
         h,w = crop.shape[:2]
@@ -365,7 +365,7 @@ def observe(frame, detect, read):
 
 def scan(video, detector, reader, device='cpu', progress=None):
     cv2.setNumThreads(2)
-    detect,read = Detector(detector,device),Numbers(reader)
+    detect,read = Detector(detector,device),Numbers(reader,device)
     cap = cv2.VideoCapture(str(video))
     from panel_reads import enhance
     rows,pans,cuts,panels = [],[],[],[]

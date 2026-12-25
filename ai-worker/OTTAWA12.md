@@ -76,3 +76,28 @@ for the offline browser test. It uses the real video and intercepts all
 requests, including authentication and model calls. It checks the six
 intervals, approval gate, draft for the first interval, citation replay and
 invalidation after editing. No private footage is included in the repository.
+
+## Montreal A40 development run
+
+Source frames 12900–13017 of the original video, re-encoded at 720p30.
+Benchmark MP4 SHA-256 75fe0812a5a69851fdba762f5522491e6a456dad058f39a338214fce9007ad2e.
+All timings are individual runs, including model initialization for
+broadcast.analyze. The GPU host used onnxruntime-gpu 1.22.0. No saved
+tracks were supplied to the analyzer.
+
+| Host | Detection | OCR | Analysis seconds | Frames marked |
+| --- | --- | --- | ---: | ---: |
+| Local | CPU | CPU | 42.68 | 84 |
+| A40 | CUDA | CPU | 29.03 | 84 |
+| A40 | CUDA | CUDA | 8.13 | 84 |
+
+A separate queue run with both CUDA providers took 12.19 seconds
+including FFmpeg. It used the ASGI test client with a test identity.
+The private pod had no inbound service port. The origin preflight and
+unauthenticated rejection passed. Production routing and authenticated
+end-to-end uploads remain unverified.
+
+Both the local and final queued job met the existing box tolerance at
+9 of 12 reviewed frames. Frames 80 and 110 were withheld and frame 90
+fell outside tolerance. This small development segment does not establish
+identity precision, game coverage, or processing time on longer recordings.

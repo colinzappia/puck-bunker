@@ -104,7 +104,7 @@ if __name__=='__main__':
     if os.getenv('PB_REQUIRE_HEARTBEAT') == '1':
         from broadcast import Detector, Numbers
         Detector(os.environ['PB_YOLOX'], os.getenv('PB_DEVICE','cpu'))
-        Numbers(os.environ['PB_OCR'])
+        Numbers(os.environ['PB_OCR'], os.getenv('PB_DEVICE','cpu'))
     while True:
         heartbeat()
         job = claim()
