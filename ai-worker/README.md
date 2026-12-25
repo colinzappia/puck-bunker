@@ -1,3 +1,5 @@
+[V2 service, audit and validation instructions](V2.md)
+
 # Experimental automatic tracking worker
 
 This is an offline research prototype, not a production feature. No manual seed is required. It detects people, tracks them with BoT-SORT, and uses repeated OCR matches and white-jersey filtering to propose target coordinates. It abstains on conflicting candidates. It does not establish continuous identity, detect shifts, or render video.
