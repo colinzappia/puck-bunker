@@ -9,18 +9,16 @@ from verify import audit
 def summarize(pairs):
     summaries = []
     sources = set()
-    names = set()
     for result, labels in pairs:
         key = result.get('source_key') or result.get('sha256')
-        if not key or key in sources or result['video'] in names:
-            raise ValueError('Each reviewed video needs a unique source fingerprint and name')
+        if not key or key in sources:
+            raise ValueError('Each reviewed video needs a unique source fingerprint')
         if (result['stride']!=1 or result['number']!='19' or
                 result['method'] not in ('white_blue_v1','blue_white_19')):
             raise ValueError('Expected exhaustive white 19 results')
         sources.add(key)
-        names.add(result['video'])
         metrics = audit(result,labels)
-        summaries.append(dict(video=result['video'],**metrics))
+        summaries.append(dict(video=result['video'],source_key=key,**metrics))
     if not summaries:
         raise ValueError('No reviews')
     correct = sum(r['correct'] for r in summaries)

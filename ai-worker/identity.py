@@ -13,9 +13,17 @@ def uniform(image):
     return tuple(float(np.mean(mask)) for mask in (white, blue, val < 80))
 
 
-def home(features):
+def classify(features):
     white, blue, dark = features
-    return white >= .18 and blue >= .045 and dark < .48
+    if white >= .18 and blue >= .045 and dark < .48:
+        return 'white_blue'
+    if dark >= .55 and white < .15 and blue < .045:
+        return 'dark'
+    return 'unknown'
+
+
+def home(features):
+    return classify(features)=='white_blue'
 
 
 def continuous(a, b):
@@ -51,6 +59,7 @@ class Guard:
         self.stride = stride
         self.last = {}
         self.serial = 0
+        self.detections = []
         self.previous = None
 
     def sample(self, frame, index, boxes, reader, tracks, votes):
@@ -68,7 +77,10 @@ class Guard:
                 continue
             image = frame[y:v,x:u]
             features = uniform(image)
-            if not home(features):
+            team = classify(features)
+            self.detections.append(dict(frame=index,tracker=int(tid),team=team,
+                                        box=[x/width,y/height,u/width,v/height]))
+            if team!='white_blue':
                 continue
             state = ((x+u)/2,(y+v)/2,w,h,features)
             current[tid] = (state, image, [x/width,y/height,u/width,v/height])

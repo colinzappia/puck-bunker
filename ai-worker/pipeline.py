@@ -1,0 +1,47 @@
+"""Private processing attempt. Publish only after a successful process exit."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from game import review_game, write_json
+from reel import render
+
+
+def checkpoint(folder, percent):
+    tmp = folder/'stage.tmp'
+    tmp.write_text(str(percent))
+    tmp.replace(folder/'progress')
+
+
+def pipeline(folder, number, reel):
+    video = folder.parent/'source.mp4'
+    def model(key):
+        path = Path(os.environ[key]).resolve(strict=True)
+        if not path.is_file():
+            raise ValueError(key)
+        return path
+    checkpoint(folder,15)
+    result = review_game(video,folder/'analysis',model('PB_YOLO'),number,
+                         int(os.getenv('PB_STRIDE','3')),
+                         model('PB_PARSEQ') if os.getenv('PB_PARSEQ') else None,
+                         model('PB_DIGITS') if number=='19' and os.getenv('PB_DIGITS') else None)
+    checkpoint(folder,75)
+    if reel and result['points']:
+        raw = folder/'raw'
+        render(video,result,raw)
+        checkpoint(folder,90)
+        subprocess.run(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(raw/'review.mp4'),
+                        '-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',
+                        str(folder/'review.mp4')],check=True)
+        count = subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0',
+                 '-show_entries','stream=nb_read_frames','-of','csv=p=0',str(folder/'review.mp4')])
+        if int(count)!=len(result['points']):
+            raise ValueError('Incomplete reel')
+        (raw/'sources.json').replace(folder/'sources.json')
+        (raw/'review.mp4').unlink()
+    write_json(folder/'studio.json',result)
+
+
+if __name__=='__main__':
+    pipeline(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='1')

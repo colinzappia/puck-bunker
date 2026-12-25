@@ -1,0 +1,99 @@
+import os
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+
+from service import app, owner, root
+from worker import claim, process
+from rink import trajectory
+
+
+class Engine(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.dict(os.environ,PB_PRIVATE=tmp.name,PB_USD_HOUR='1'))
+        self.client = TestClient(app)
+        self.addCleanup(app.dependency_overrides.clear)
+
+    def test_private_job(self):
+        self.assertEqual(self.client.get('/jobs/x').status_code,401)
+        app.dependency_overrides[owner] = lambda:'A'
+        self.assertEqual(self.client.post('/jobs?number=19',content=b'bad').status_code,415)
+        src = root()/'fixture.mp4'
+        writer = cv2.VideoWriter(str(src),cv2.VideoWriter_fourcc(*'mp4v'),10,(160,120))
+        for i in range(10):
+            writer.write(np.full((120,160,3),i*20,np.uint8))
+        writer.release()
+        key = self.client.post('/jobs?number=19',content=src.read_bytes()).json()['id']
+        url = '/jobs/'+key
+        self.assertEqual(self.client.post(url+'/cancel').json()['state'],'cancelled')
+        self.assertIsNone(claim())
+        self.client.post(url+'/retry')
+        process(claim(),[sys.executable,'-c','raise SystemExit(1)'])
+        self.assertEqual(self.client.get(url).json()['state'],'failed')
+        self.client.post(url+'/retry')
+        row = claim()
+        self.assertIsNone(claim())
+        folder = root()/key/'2'
+        # Separate subprocess executes the real renderer with fixture detections.
+        code = """
+from pipeline import *
+from unittest.mock import patch
+folder=Path(sys.argv[1])
+os.environ['PB_YOLO']=str(folder.parent/'source.mp4')
+result=dict(video='source.mp4',size=(folder.parent/'source.mp4').stat().st_size,
+ width=160,height=120,frames=10,stride=1,fps=10,method='white_blue_v1',number='19',
+ points=[dict(frame=i,box=[.1,.1,.4,.7]) for i in [1,2,6]])
+with patch('pipeline.review_game',return_value=result):
+    pipeline(folder,'19',True)
+"""
+        process(row,[sys.executable,'-c',code,str(folder)])
+        status = self.client.get(url).json()
+        self.assertEqual(status['state'],'done',(folder/'worker.log').read_text())
+        self.assertGreater(status['cost'],0)
+        self.assertEqual(self.client.get(url+'/review.mp4').content[4:8],b'ftyp')
+        mapping = self.client.get(url+'/sources.json').json()['frames']
+        self.assertEqual([m['source_frame'] for m in mapping],[1,2,6])
+        app.dependency_overrides[owner] = lambda:'B'
+        self.assertEqual(self.client.get(url+'/review.mp4').status_code,404)
+        self.assertEqual(self.client.get(url).status_code,404)
+
+    def test_zones(self):
+        landmarks = [((x,y),(60*x,30*y)) for x in (0,.5,1) for y in (0,1)]
+        points = [dict(frame=i,track_id=1,x=x,box=[0,0,1,.5])
+                  for i,x in enumerate([.3,.4,.5,.8])]
+        rows = list(trajectory(dict(points=points),{str(i):landmarks for i in (0,1,3)},(20,40)))
+        self.assertTrue(rows[1]['zone_transition'])
+        self.assertAlmostEqual(rows[1]['displacement_m'],6)
+        self.assertNotIn('displacement_m',rows[2])
+
+    def test_team_and_context(self):
+        from identity import classify
+        from rink import knee_angles, context
+        self.assertEqual(classify((.4,.1,.2)), 'white_blue')
+        self.assertEqual(classify((.03,.01,.7)), 'dark')
+        self.assertEqual(classify((.3,.01,.3)), 'unknown')
+        landmarks = [((x,y),(60*x,30*y)) for x in (0,.5,1) for y in (0,1)]
+        row = context(landmarks,(.5,.5),[(.6,.5)],[(.5,.55,.9),(.4,.4,.6)])
+        self.assertAlmostEqual(row['nearest_detected_opponent_m'],6)
+        self.assertNotIn('puck_distance_m',row)
+        self.assertEqual(context([], (.5,.5),[],[]),{})
+        pose = [[0,0,0]]*17
+        pose[11],pose[13],pose[15] = (0,1,.9),(0,0,.9),(1,0,.9)
+        self.assertEqual(knee_angles(pose),{'left':90})
+
+    def test_running_cancel(self):
+        app.dependency_overrides[owner] = lambda:'A'
+        key = self.client.post('/jobs?number=19',content=b'0000ftypXXXX').json()['id']
+        row = claim()
+        url = '/jobs/'+key
+        self.client.post(url+'/cancel')
+        process(row,[sys.executable,'-c','import time;time.sleep(10)'])
+        self.assertEqual(self.client.get(url).json()['state'],'cancelled')
+        self.assertEqual(self.client.post(url+'/retry').json()['state'],'queued')

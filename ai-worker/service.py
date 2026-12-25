@@ -1,0 +1,111 @@
+"""Private single-host Studio API. Mount behind TLS at /engine."""
+import os
+import uuid
+import sqlite3
+from pathlib import Path
+from contextlib import closing, contextmanager
+
+import httpx
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Query
+from fastapi.responses import FileResponse
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def root():
+    path = Path(os.environ['PB_PRIVATE']).resolve()
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.stat().st_mode & 0o077:
+        raise RuntimeError('Require private storage mode 0700')
+    return path
+
+
+@contextmanager
+def database():
+    with closing(sqlite3.connect(root()/'jobs.db', timeout=10)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE IF NOT EXISTS jobs(
+            id TEXT PRIMARY KEY, owner TEXT, number TEXT, reel INTEGER,
+            state TEXT, progress INTEGER DEFAULT 0, attempt INTEGER DEFAULT 0,
+            started REAL, seconds REAL DEFAULT 0, cost REAL, error TEXT)""")
+        yield db
+
+
+async def owner(authorization: str = Header(default='')):
+    if not authorization.startswith('Bearer '):
+        raise HTTPException(401)
+    async with httpx.AsyncClient() as client:
+        r = await client.get('https://bwexpvzstgkllkjaitzy.supabase.co/auth/v1/user',
+                             headers={'apikey': os.environ['SUPABASE_KEY'], 'Authorization': authorization})
+    if r.status_code != 200 or not r.json().get('id'):
+        raise HTTPException(401)
+    allowed = {s.strip().lower() for s in os.getenv('STUDIO_ALLOWED_EMAILS','').split(',') if s.strip()}
+    if allowed and (r.json().get('email') or '').lower() not in allowed:
+        raise HTTPException(403)
+    return r.json()['id']
+
+
+@app.post('/jobs', status_code=202)
+async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
+                 reel: bool = True, user=Depends(owner)):
+    key = uuid.uuid4().hex
+    path = root()/key
+    path.mkdir(mode=0o700)
+    video = path/'source.mp4'
+    try:
+        with video.open('xb') as out:
+            async for block in request.stream():
+                if out.tell()+len(block) > int(os.getenv('PB_MAX_BYTES', 2**31)):
+                    raise HTTPException(413)
+                out.write(block)
+        with video.open('rb') as src:
+            if src.read(12)[4:8] != b'ftyp':
+                raise HTTPException(415)
+        with database() as db:
+            db.execute("INSERT INTO jobs(id,owner,number,reel,state) VALUES(?,?,?,?,'queued')",
+                       (key,user,number,reel))
+    except BaseException:
+        video.unlink(missing_ok=True)
+        path.rmdir()
+        raise
+    return {'id':key}
+
+
+def lookup(key, user):
+    with database() as db:
+        row = db.execute('SELECT * FROM jobs WHERE id=? AND owner=?',(key,user)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return dict(row)
+
+
+@app.get('/jobs/{key}')
+def status(key: str, user=Depends(owner)):
+    row = lookup(key,user)
+    del row['owner']
+    return row
+
+
+@app.post('/jobs/{key}/{action}')
+def change(key: str, action: str, user=Depends(owner)):
+    transition = {'cancel':("state='cancelled'", "state IN ('running','queued')"),
+                  'retry':("state='queued',progress=0,error=NULL", "state IN ('failed','cancelled')")}
+    if action not in transition:
+        raise HTTPException(404)
+    update, condition = transition[action]
+    with database() as db:
+        if not db.execute(f'UPDATE jobs SET {update} WHERE id=? AND owner=? AND {condition}',
+                          (key,user)).rowcount:
+            raise HTTPException(409)
+    return status(key,user)
+
+
+@app.get('/jobs/{key}/{name}')
+def artifact(key: str, name: str, user=Depends(owner)):
+    row = lookup(key,user)
+    if row['state']!='done' or name not in ('studio.json','review.mp4','sources.json'):
+        raise HTTPException(404)
+    path = root()/key/str(row['attempt'])/name
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, headers={'Cache-Control':'private, no-store'})

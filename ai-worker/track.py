@@ -2,6 +2,7 @@
 Requires a licensed detector checkpoint and OCR model. Not validated on hockey.
 """
 from evidence import review, report, review_cues
+import os
 import argparse, json, math
 from collections import defaultdict
 from pathlib import Path
@@ -58,7 +59,7 @@ def run(video, number, weights, output, stride=3, colour="white", guarded=False,
                     votes[tid].append(frame_index)
                 continue
             if guarded:
-                boxes = detector.track(frame,persist=True,tracker="botsort.yaml",device="cpu",
+                boxes = detector.track(frame,persist=True,tracker="botsort.yaml",device=os.getenv("PB_DEVICE","cpu"),
                     classes=[0],conf=.2,imgsz=960,verbose=False)[0].boxes
                 pairs = [] if boxes is None or boxes.id is None else zip(
                     boxes.id.int().tolist(),boxes.xyxy.tolist())
@@ -101,7 +102,7 @@ def run(video, number, weights, output, stride=3, colour="white", guarded=False,
             "coverage_of_sampled_frames":len(points)/max(1,frame_index//stride+1),
             "warning":"Experimental OCR evidence, not verified identity or shift boundaries."}
     if guarded:
-        result.update(reader="parseq_hybrid" if jersey_weights else "easyocr",method="white_blue_v1",coordinate="box_center",
+        result.update(players=guard.detections,reader="parseq_hybrid" if jersey_weights else "easyocr",method="white_blue_v1",coordinate="box_center",
                       size=Path(video).stat().st_size, width=width,height=height)
     Path(output).write_text(json.dumps(result,indent=2))
     return result

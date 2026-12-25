@@ -161,7 +161,7 @@
             <div class="stencil" style="font-size:24px;color:var(--ice)">Drop game clips here</div>
             <div>or</div>
             <button class="btn primary" id="bPick">Choose clips</button>
-            <div style="max-width:360px;font-size:12px">Clips stay on your computer. Nothing is uploaded.</div>
+            <div style="max-width:360px;font-size:12px">Editing stays local. Automated review uploads the selected clip. AI suggestions send frames.</div>
           </div>
         </div>
       </div>
@@ -186,6 +186,20 @@
       <div class="tl" id="tl"></div>
       <div class="legend"><i style="background:#4C7DA8"></i>shifts <i style="background:var(--green)"></i>+ <i style="background:var(--red)"></i>− <i style="background:var(--hazard)"></i>~ moments <i style="background:var(--hazard);height:3px"></i>tracked</div>
 
+      <div id="enginePanel" hidden>
+        <div class="row">
+          <strong>Automated review · White/blue pilot</strong>
+          <label><input type="checkbox" id="engineReel" checked> Create silent reel</label>
+          <button class="btn primary" id="engineStart">Analyse linked MP4</button>
+          <button class="btn" id="engineResume">Resume last job</button>
+          <button class="btn" id="engineCancel" hidden>Cancel</button>
+          <button class="btn" id="engineRetry" hidden>Retry</button>
+          <button class="btn" id="engineReview" hidden>Review candidates</button>
+          <button class="btn" id="engineSave" hidden>Download reel</button>
+          <button class="btn" id="engineDraft">Draft verified moments with Claude</button>
+          <span id="engineState" role="status"></span>
+        </div>
+      </div>
       <div class="guide" id="guide">
         <div class="gsteps" id="gSteps"></div>
         <div id="gBody"></div>
@@ -307,7 +321,7 @@
 
 <script>
 /* ======================================================================
-   Puck Bunker Scouting Studio — runs in your browser. Video never uploaded.
+   Puck Bunker Scouting Studio — local editing with optional remote analysis.
    ====================================================================== */
 const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
@@ -489,7 +503,11 @@ $('candidateFile').onchange = async function () {
   this.value = '';
   if (!file || !c?.file) return toast('Link the source video first.');
   try {
-    const result = JSON.parse(await file.text());
+    await importCandidates(JSON.parse(await file.text()),c);
+  } catch (err) { toast(err.message); }
+};
+async function importCandidates(result,c) {
+  try {
     const linked = c.file;
     let digest;
     if (result.source_key && result.method === 'white_blue_v1') {
@@ -505,11 +523,106 @@ $('candidateFile').onchange = async function () {
     const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
     if (!confirm('Add '+moments.length+' unapproved review moments for white/blue #'+result.number+'? Check the team and identity before approving.')) return;
+    if (result.source_key) for (const m of moments) {
+      m.evidence = {source:result.source_key, start:m.start, end:m.end, fps:result.fps,
+        number:result.number, samples:Math.round((m.end-m.start)*result.fps)};
+    }
     S.tracks[c.id] = points;
     for (const m of moments) S.moments.push(m);
     changed(); refreshAll(); tab('p2');
   } catch (err) { toast(err.message); }
 };
+
+if (new URLSearchParams(location.search).get('engine') === 'v2') {
+  $('enginePanel').hidden = false;
+  let job = '', timer;
+  const message = text => $('engineState').textContent = text;
+  async function request(path, options={}) {
+    const auth = await token();
+    if (!auth) throw Error('Sign in to Studio.');
+    const response = await fetch('/engine/jobs'+path, {...options, redirect:'error',
+      cache:'no-store',headers:{Authorization:'Bearer '+auth}});
+    if (!response.ok) throw Error('Engine request failed ('+response.status+').');
+    return response;
+  }
+  function action(id, run) {
+    $(id).onclick = async () => {
+      $(id).disabled = true;
+      try { await run(); } catch (e) { message(e.message); }
+      finally { $(id).disabled = false; }
+    };
+  }
+  async function refreshJob() {
+    clearTimeout(timer);
+    const current = job;
+    const row = await (await request('/'+current)).json();
+    if (current !== job) return;
+    const pending = ['running','queued'].includes(row.state);
+    message(row.state+' · '+row.progress+'% · '+Math.round(row.seconds)+'s recorded'+
+      (row.cost == null ? ' · cost unknown' : ' · estimated $'+row.cost.toFixed(4))+
+      (row.error ? ' · '+row.error : ''));
+    $('engineCancel').hidden = !pending;
+    $('engineRetry').hidden = !['failed','cancelled'].includes(row.state);
+    $('engineReview').hidden = row.state !== 'done';
+    $('engineSave').hidden = row.state !== 'done' || !row.reel;
+    $('engineStart').hidden = pending;
+    if (pending) timer = setTimeout(()=>refreshJob().catch(e=>message(e.message)),2500);
+  }
+  action('engineStart', async () => {
+    const clip = curClip(), number = S.player.number.trim();
+    if (!clip?.file || !/^\d{1,2}$/.test(number) || !/\bwhite\b/i.test(S.player.colour))
+      throw Error('Link an MP4 and set a white/blue player and number.');
+    if (!confirm('Upload this clip to the private analysis worker for white/blue #'+number+'?')) return;
+    message('Uploading…');
+    const response = await request('?number='+number+'&reel='+$('engineReel').checked,
+      {method:'POST',body:clip.file});
+    job = (await response.json()).id;
+    sessionStorage.setItem('pbEngineJob',job);
+    await refreshJob();
+  });
+  for (const command of ['cancel','retry']) action(command==='cancel'?'engineCancel':'engineRetry',async()=>{
+    await request('/'+job+'/'+command,{method:'POST'});
+    await refreshJob();
+  });
+  action('engineResume',async()=>{
+    job = sessionStorage.getItem('pbEngineJob');
+    if (!/^[a-f0-9]{32}$/.test(job)) throw Error('No job in this tab.');
+    await refreshJob();
+  });
+  action('engineReview',async()=>{
+    const c = curClip();
+    if (!c?.file) throw Error('Link the original video.');
+    const result = await (await request('/'+job+'/studio.json')).json();
+    if (result.video!=='source.mp4' || !result.source_key) throw Error('Missing source binding.');
+    result.video = c.name;
+    await importCandidates(result,c);
+  });
+  action('engineDraft',async()=>{
+    const c = curClip();
+    if (!c?.file || tracking || rendering) throw Error('Open an idle, linked clip.');
+    const list = S.moments.filter(m=>m.clip===c.id && m.evidence && m.identityChecked && !m.ai && !m.approved);
+    if (!list.length) throw Error('Confirm identity in the moment editor first.');
+    if (!confirm('Send frames for '+list.length+' reviewed intervals to Claude? This may incur API charges.')) return;
+    const digest = await sourceKey(c.file);
+    v.pause();
+    for (const [index,m] of list.entries()) {
+      message('Drafting '+(index+1)+' of '+list.length);
+      await draftEvidence(m,c,digest);
+      changed();
+      renderMomList();
+      if (selMoment===m.id) renderMomEdit();
+    }
+    message('Drafts ready for review in Moments.');
+  });
+  action('engineSave',async()=>{
+    const response = await request('/'+job+'/review.mp4');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await response.blob());
+    a.download = 'review-'+job+'.mp4';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  });
+}
 
 function putPoint(pts, p) {
   const i = pts.findIndex((q) => Math.abs(q.t - p.t) < 0.04);
@@ -1381,6 +1494,7 @@ function renderMomEdit() {
   if (!m) { el.innerHTML = ''; return; }
   el.innerHTML =
     '<h3>Edit moment</h3>' +
+    (m.evidence ? '<label><input id="identityChecked" type="checkbox" '+(m.identityChecked?'checked':'')+'> I verified the player throughout this interval</label>' : '') +
     '<div class="two"><div class="f"><label>Tag</label><select id="mTag"><option value="+">+ strength</option><option value="-">− concern</option><option value="~">~ neutral / note</option></select></div>' +
     '<div class="f"><label>Category</label><select id="mCat">' + CATS.map((c) => '<option>' + c + '</option>').join('') + '</select></div></div>' +
     '<div class="two"><div class="f"><label>Start (s)</label><input id="mStart" type="number" step="0.1" value="' + m.start + '"></div><div class="f"><label>End (s)</label><input id="mEnd" type="number" step="0.1" value="' + m.end + '"></div></div>' +
@@ -1394,6 +1508,7 @@ function renderMomEdit() {
     '<div id="aiOut"></div>';
   $('mTag').value = m.tag; $('mCat').value = m.cat;
   const bind = (id, fn, ev) => $(id).addEventListener(ev || 'input', fn);
+  if (m.evidence) bind('identityChecked',()=>{m.identityChecked=$('identityChecked').checked; changed();},'change');
   bind('mTag', () => { m.tag = $('mTag').value; upd(); }, 'change'); bind('mCat', () => { m.cat = $('mCat').value; upd(); }, 'change');
   bind('mStart', () => { m.start = +$('mStart').value || 0; upd(); }, 'change'); bind('mEnd', () => { m.end = +$('mEnd').value || m.start + 1; upd(); }, 'change');
   bind('mNote', () => { m.note = $('mNote').value; changed(); });
@@ -1423,17 +1538,59 @@ async function capFrame(t, c, m, W, crop) {
   }
   return cv.toDataURL('image/jpeg', 0.72);
 }
+async function draftEvidence(m,c,digest) {
+  const e = m.evidence, number = S.player.number.trim();
+  const valid = () => curClip()===c && S.moments.includes(m) && m.identityChecked &&
+    !tracking && !rendering && !m.approved && !m.ai && digest===e.source &&
+    e.start===m.start && e.end===m.end && number===e.number && S.player.number.trim()===number &&
+    /\bwhite\b/i.test(S.player.colour);
+  const check = () => { if (!valid()) throw Error('Review clip, player and interval again.'); };
+  check();
+  const frames = [], sequence = [];
+  for (let i=0; i<Math.min(6,e.samples); i++) {
+    const t = e.start + (Math.floor(i*e.samples/Math.min(6,e.samples))+.5)/e.fps;
+    const p = interp(S.tracks[c.id],t);
+    if (!p) throw Error('Missing tracking evidence.');
+    const img = await capFrame(t,c,m,960,false);
+    check();
+    if (v.seeking || Math.abs(v.currentTime-t)>.5/e.fps) throw Error('Could not confirm frame time.');
+    frames.push({label:t.toFixed(3)+'s',img});
+    sequence.push([+t.toFixed(3),+p.x.toFixed(4),+p.y.toFixed(4)]);
+  }
+  const tk = await token();
+  check();
+  if (!tk) throw Error('Sign in again.');
+  const evidence = {...e,identity:'scout confirmed',time_normalizedXY:sequence};
+  const context = {clip:c.name,start:m.start,end:m.end,category:m.cat,tag:m.tag,evidence};
+  const response = await fetch('/api/studio-analyze',{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+tk},
+    body:JSON.stringify({mode:'moment',player:S.player,context,frames})});
+  const reply = await response.json();
+  check();
+  if (!response.ok || !reply.result) throw Error(reply.error || 'Draft failed.');
+  m.ai = reply.result;
+}
+
 async function aiMoment(m) {
+  let evidence;
+  if (m.evidence) {
+    if (m.start!==m.evidence.start || m.end!==m.evidence.end || S.player.number.trim()!==m.evidence.number)
+      return toast('Player or time range changed. Review the original candidate.');
+    if (!confirm('Have you checked the identity throughout this interval? Continue to Claude only if verified.')) return;
+    const linked = S.clips.find(x=>x.id===m.clip)?.file;
+    if (!linked || await sourceKey(linked)!==m.evidence.source) return toast('Relink the original video first.');
+    evidence = {...m.evidence, identity:'scout confirmed'};
+  }
   const c = S.clips.find((x) => x.id === m.clip); if (!c || !c.url) return toast('Re-add this clip first.');
   await loadClipIf(c.id); const tk = await token(); if (!tk) return toast('Please log in again.');
   $('aiOut').innerHTML = '<div class="aibox">Capturing frames and asking the AI…</div>'; $('mAi').disabled = true;
   try {
-    const span = m.end - m.start, times = [m.start, m.start + span / 3, m.start + 2 * span / 3, m.end].map((t) => Math.min(v.duration - 0.05, t));
+    const span = m.end - m.start, times = [m.start, m.start + span / 3, m.start + 2 * span / 3, evidence ? Math.max(m.start,m.end-1/evidence.fps) : m.end].map((t) => Math.min(v.duration - 0.05, t));
     const frames = [];
     for (let i = 0; i < times.length; i++) frames.push({ label: 'full frame ' + fmt(times[i]), img: await capFrame(times[i], c, m, 960, false) });
     if (interp(S.tracks[c.id], times[1])) frames.push({ label: 'close-up ' + fmt(times[1]), img: await capFrame(times[1], c, m, 960, true) });
     const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
-      body: JSON.stringify({ mode: 'moment', player: S.player, context: { clip: c.name, start: m.start, end: m.end, category: m.cat, tag: m.tag, note: m.note }, frames }) });
+      body: JSON.stringify({ mode: 'moment', player: S.player, context: { clip: c.name, start: m.start, end: m.end, category: m.cat, tag: m.tag, note: m.note, evidence }, frames }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
     m.ai = j.result; changed(); showAi(m);

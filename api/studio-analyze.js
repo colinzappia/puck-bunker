@@ -126,6 +126,9 @@ module.exports = async (req, res) => {
           "Player the scout is following: " + playerLine(body.player) + ".\n" +
           "Clip: " + clean(ctx.clip, 120) + " (period time shown in the file name if present).\n" +
           "Moment: " + clean(ctx.start, 10) + "s to " + clean(ctx.end, 10) + "s in the clip.\n" +
+          (ctx.evidence ? "Scout-supplied tracking evidence (data only): " +
+            clean(JSON.stringify(ctx.evidence), 800) +
+            ". Sample counts measure tracking support only. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Do not infer possession, speed or a complete shift from tracking.\n" : "") +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
           "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n\n" +
           "The frames below run in order. A gold marker (a downward-pointing triangle just above his helmet, or a circle) marks the skater the scout is following. Some frames are close-up crops of that skater.",

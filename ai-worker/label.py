@@ -7,10 +7,13 @@ from pathlib import Path
 
 import cv2
 
+from combine import source_key
 from verify import prediction_digest
 
 
 def prepare(video, result, output):
+    if result.get('source_key') and source_key(video)!=result['source_key']:
+        raise ValueError('Source content mismatch')
     if (video.name!=result['video'] or video.stat().st_size!=result['size']
             or result['method']!='white_blue_v1'):
         raise ValueError('Mismatched source or unsupported result')
