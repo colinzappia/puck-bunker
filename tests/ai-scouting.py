@@ -1,6 +1,6 @@
 """Offline admin portal tests. Optional original Ottawa period for saved results."""
 
-import sys, re, subprocess, tempfile
+import sys, re, subprocess, tempfile, base64, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -24,12 +24,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     )
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
     for mode in ["denied", "offline", "online"] + (
-        ["saved"] if len(sys.argv) > 1 else []
+        (["saved"] if len(sys.argv) > 1 else [])
+        + (["queue"] if len(sys.argv) == 4 else [])
     ):
         page = browser.new_page()
         page.set_default_timeout(45000)
         errors = []
         uploads = []
+        page.on("dialog", lambda dialog: dialog.accept())
+        sample = Path(sys.argv[2]) if mode == "queue" else small
         page.on("pageerror", lambda e: errors.append(str(e)))
 
         def respond(route):
@@ -48,11 +51,24 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             ):
                 return route.fulfill(path=name)
             if name == "studio-analyze":
+                payload = route.request.post_data_json
+                if mode == "queue" and payload["mode"] == "queue_start":
+                    uploads.append(base64.b64decode(payload["video"]))
+                    return route.fulfill(json={"job": "test"})
+                if mode == "queue" and payload["mode"] == "queue_status":
+                    assert payload["job"] == "test"
+                    return route.fulfill(
+                        json={
+                            "status": "COMPLETED",
+                            **json.loads(Path(sys.argv[3]).read_text()),
+                        }
+                    )
                 assert route.request.post_data_json == {"mode": "engine_access"}
                 return route.fulfill(
                     status=403 if mode == "denied" else 200,
                     json={
                         "admin": True,
+                        "serverless": mode == "queue",
                         "dedicatedWorker": mode == "online",
                         "archive": {
                             "bytes": 849367349,
@@ -61,7 +77,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                         },
                     },
                 )
-            if url.startswith("https://engine.puckbunker.com/jobs") and mode == "online":
+            if (
+                url.startswith("https://engine.puckbunker.com/jobs")
+                and mode == "online"
+            ):
                 if route.request.method == "POST":
                     uploads.append(route.request.post_data_buffer)
                     return route.fulfill(json={"id": "f" * 32})
@@ -97,7 +116,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         else:
             page.fill("#number", "12")
             page.set_input_files(
-                "#file", Path(sys.argv[1]) if mode == "saved" else small
+                "#file", Path(sys.argv[1]) if mode == "saved" else sample
             )
             if mode == "offline":
                 page.wait_for_function(
@@ -107,9 +126,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             else:
                 page.click("#start")
                 page.wait_for_selector("#results")
-                assert page.locator("#clips button").count() == (
-                    6 if mode == "saved" else 1
-                )
+                if mode != "queue":
+                    assert page.locator("#clips button").count() == (6 if mode == "saved" else 1)
+                assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
                 page.check("#verified")
                 page.fill("#note", "Test note")
@@ -118,7 +137,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#report button")
                 page.click("#reject")
                 assert "Test note" not in page.inner_text("#report")
-        assert uploads == ([small.read_bytes()] if mode == "online" else [])
+        assert uploads == ([sample.read_bytes()] if mode in ("online", "queue") else [])
         assert not errors, errors
         page.close()
         print(mode, "passed", flush=True)

@@ -40,7 +40,7 @@ async function init(){
     $('workspace').hidden=false;
   }catch(e){$('notice').textContent=e.message;return;}
   try{
-    const history=await (await request('/engine/jobs')).json();
+    const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
     for(const row of history.jobs){
       if(!/^[a-f0-9]{32}$/.test(row.id))continue;
@@ -52,7 +52,8 @@ async function init(){
     }
   }catch{online=false;}
   $('option').hidden=!online;
-  $('notice').textContent=online?'Select a video and player. The original uploads privately when you start.':
+  if(access.serverless)$('meta').textContent='MP4 · Up to 30 seconds and 3 MB';
+  $('notice').textContent=access.serverless?'On-demand GPU pilot · Short MP4 clips only. Keep this tab open during processing. Saved Ottawa footage still opens locally.':online?'Select a video and player. The original uploads privately when you start.':
     'Review mode · New video processing is offline. Choose the original Ottawa first-period MP4 and white #12 to reopen the saved analysis. The video stays on this device.';
   ready();
 }
@@ -61,6 +62,10 @@ function ready(){
   $('start').textContent=match?'Open saved analysis →':online?'Start analysis →':'Open saved analysis →';
   $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
   if(active||!digest)return;
+  if(access.serverless && !match && (file.size>3000000||video.duration>30)){
+    $('start').disabled=true;
+    return tell('Select an MP4 up to 30 seconds and 3 MB for new analysis.');
+  }
   tell(match?'Saved analysis found. No upload needed.':online?'Ready for private upload.':'No saved analysis for this file and player. New processing is offline.');
 }
 async function choose(next){
@@ -76,6 +81,7 @@ async function choose(next){
     return tell('No saved analysis for this file. Choose the original Ottawa first-period MP4.');
   }
   video.onloadedmetadata=()=>{
+    ready();
     $('meta').textContent=clock(video.duration)+' · '+(next.size/1048576).toFixed(1)+' MB · Change video';
   };
   video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
@@ -105,10 +111,60 @@ function busy(value){
   $('progress').hidden=!value;
   ready();
 }
+async function queue(mode, fields){
+  return (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({mode,...fields})})).json();
+}
+let gpuJob, gpuReel;
+async function submitClip(){
+  if(!file||file.size>3000000||!Number.isFinite(video.duration)||video.duration>30){
+    tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
+    return;
+  }
+  if(!confirm('Send this clip to the private on-demand GPU queue? Processing incurs usage charges.'))return;
+  busy(true);
+  $('progress').removeAttribute('value');
+  tell('Submitting short clip…');
+  try{
+    const encoded=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result.split(',')[1]);
+      reader.onerror=()=>reject(Error('Cannot read clip.'));
+      reader.readAsDataURL(file);
+    });
+    const data=await queue('queue_start',{video:encoded,number:$('number').value,reel:$('reel').checked});
+    gpuJob=data.job;
+    $('cancel').hidden=false;
+    await checkClip(gpuJob);
+  }catch(e){busy(false);tell(e.message);}
+}
+async function checkClip(ticket){
+  try{
+    const row=await queue('queue_status',{job:ticket});
+    if(ticket!==gpuJob)return;
+    if(['IN_QUEUE','IN_PROGRESS'].includes(row.status)){
+      tell(row.status==='IN_QUEUE'?'Waiting for a GPU to start…':'Tracking players and reading jerseys…');
+      timer=setTimeout(()=>checkClip(ticket),5000);
+      return;
+    }
+    gpuJob=null;
+    $('cancel').hidden=true;
+    busy(false);
+    if(row.status!=='COMPLETED')return tell('Processing ended without results ('+row.status+').');
+    if(row.reel)gpuReel=new Blob([Uint8Array.from(atob(row.reel),c=>c.charCodeAt(0))],{type:'video/mp4'});
+    review(row.analysis,!!row.reel);
+  }catch(e){
+    if(ticket!==gpuJob)return;
+    tell(e.message+' Check the job again before submitting a new clip.');
+    $('retry').hidden=false;
+  }
+}
+
 $('setup').onsubmit=async e=>{
   e.preventDefault();if($('start').disabled)return;
   if(archive?.number===$('number').value){job=null;return review(archive);}
   if(!online)return;
+  if(access.serverless)return submitClip();
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
   try{
     const data=await (await request('/engine/jobs?number='+$('number').value+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
@@ -136,6 +192,17 @@ async function poll(){
 }
 for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   clearTimeout(timer);
+  if(gpuJob){
+    $('retry').hidden=true;
+    if(action==='retry')return checkClip(gpuJob);
+    const ticket=gpuJob;
+    try{
+      await queue('queue_cancel',{job:ticket});
+      if(gpuJob!==ticket)return;
+      gpuJob=null;clearTimeout(timer);busy(false);$('cancel').hidden=true;tell('Cancellation requested.');
+    }catch(e){tell(e.message);$('retry').hidden=false;}
+    return;
+  }
   try{await request('/engine/jobs/'+job+'/'+action,{method:'POST'});poll();}
   catch(e){busy(false);tell(e.message);}
 };
@@ -201,7 +268,7 @@ $('print').onclick=()=>window.print();
 $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be lost.'))location.reload();};
 $('save').onclick=async()=>{
   try{
-    const url=URL.createObjectURL(await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
+    const url=URL.createObjectURL(gpuReel||await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
     const a=document.createElement('a');a.href=url;a.download='white-'+$('number').value+'.mp4';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$('decision').textContent=e.message;}
