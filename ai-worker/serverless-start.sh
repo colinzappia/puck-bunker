@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(mktemp -d)"
 export PB_YOLOX="$PWD/person.onnx" PB_OCR="$PWD/rec.onnx"
-python -m pip install -q --no-cache-dir runpod 'onnxruntime-gpu==1.22.0' opencv-python-headless
+python -m pip install -q --target .deps --no-cache-dir runpod 'onnxruntime-gpu==1.22.0' opencv-python-headless
 python -m pip download --no-deps rapidocr-onnxruntime==1.4.4 -q
 python -m zipfile -e rapidocr*.whl ocr
 cp ocr/rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx rec.onnx
@@ -16,4 +16,5 @@ SUM
 for name in serverless broadcast combine dense evidence game identity jersey panel_reads recover reel track; do
     curl -fsSL --retry 2 "https://raw.githubusercontent.com/colinzappia/puck-bunker/$PB_REV/ai-worker/$name.py" -o "$name.py"
 done
+export PYTHONPATH="$PWD/.deps:${PYTHONPATH:-}"
 exec python -u serverless.py
