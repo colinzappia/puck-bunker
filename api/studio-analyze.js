@@ -28,7 +28,7 @@ You draft observations for the scout to review. The scout approves, edits or rej
 Rules you must follow:
 - Describe only what is visible in the frames or stated in the scout's notes. Never invent plays, events, statistics or measurements.
 - The footage is usually a high, panning arena camera, so players are small and often blurred. Say plainly when something cannot be judged from the frames.
-- A circle on a frame marks the player the scout is following. If you cannot tell that the circled skater is the player (number not visible, blurred, partly hidden), say so and lower your confidence. Do not guess a jersey number.
+- A gold marker on a frame (a downward-pointing triangle just above his helmet, or in some frames a circle) marks the player the scout is following. If you cannot tell that the marked skater is the player (number not visible, blurred, partly hidden), say so and lower your confidence. Do not guess a jersey number.
 - Do not give numerical grades, scores, speeds, distances, angles, stride counts or gap measurements. If asked about them, list them under cannot_assess.
 - Do not judge hockey IQ, compete level or projection from a few seconds of footage. Describe the behaviour and say what more footage would be needed.
 - Write like a scout: concrete, plain, what he does, why it matters, how it translates. No hype, no clickbait.
@@ -128,7 +128,7 @@ module.exports = async (req, res) => {
           "Moment: " + clean(ctx.start, 10) + "s to " + clean(ctx.end, 10) + "s in the clip.\n" +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
           "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n\n" +
-          "The frames below run in order. A gold circle marks the skater the scout is following. Some frames are close-up crops of that skater.",
+          "The frames below run in order. A gold marker (a downward-pointing triangle just above his helmet, or a circle) marks the skater the scout is following. Some frames are close-up crops of that skater.",
       });
       frames.forEach((f, i) => {
         const data = String(f && f.img || "").replace(/^data:image\/jpeg;base64,/, "");
@@ -300,7 +300,7 @@ module.exports = async (req, res) => {
         text:
           "Player the scout is following: " + playerLine(body.player) + ".\n" +
           "Clip: " + clean(body.clip, 120) + ".\n" +
-          "Below are " + frames.length + " full frames from this clip in time order, about " + clean(body.step, 6) + " seconds apart. A gold circle marks the skater the scout is following.\n" +
+          "Below are " + frames.length + " full frames from this clip in time order, about " + clean(body.step, 6) + " seconds apart. A gold marker (a downward-pointing triangle just above his helmet, or a circle) marks the skater the scout is following.\n" +
           "Task: suggest up to 3 short moments (1.5 to 8 seconds long) in this stretch that a scout might want to look at again. Only suggest something if the circled skater is clearly involved in a puck play, a defensive stop or battle, a transition, a turnover, a positioning decision or a similar event you can actually see evidence of in the frames. " +
           "You only have still frames, so do not claim what happened between frames unless the frames clearly imply it, and say 'looks like' or 'appears to' when it is an inference. If nothing noteworthy is visible, return an empty list. Do not pad the list.\n" +
           "Allowed categories: " + (cats.join(", ") || "Other") + ".",
