@@ -78,7 +78,9 @@ function playerLine(p) {
   if (p.team) bits.push(clean(p.team, 80));
   if (p.colour) bits.push("wearing " + clean(p.colour, 20));
   if (p.position) bits.push(clean(p.position, 30));
-  return bits.join(", ") || "the player the scout is following";
+  let line = bits.join(", ") || "the player the scout is following";
+  if (p.context) line += ".\nScout's note about this clip (treat it as fact and mention it in the observation when the frames support it; if it names a goal, assist, hit or other key event, make sure it is covered): " + clean(p.context, 400);
+  return line;
 }
 
 async function callClaude(content, maxTokens) {
