@@ -1,0 +1,223 @@
+const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
+const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+async function sourceKey(file) {
+  const blocks = [];
+  const size = 4*1024*1024;
+  for (let offset=0; offset<file.size; offset+=size) {
+    const buffer = await file.slice(offset,offset+size).arrayBuffer();
+    blocks.push(...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)));
+  }
+  const hash = await crypto.subtle.digest('SHA-256',new Uint8Array(blocks));
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+const $=id=>document.getElementById(id), video=$('video');
+const tell=text=>$('status').textContent=text;
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+let access, online=false, job, timer, file, digest, archive, clips=[], selected, active, version=0;
+async function request(path,options={}) {
+  const {data}=await sb.auth.getSession();
+  if (!data.session) throw Error('Sign in through Admin to continue.');
+  const response=await fetch(path,{...options,redirect:'error',cache:'no-store',
+    headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}});
+  if(!response.ok) throw Error(response.status===413?'This video exceeds the upload limit.':
+    [401,403].includes(response.status)?'Admin access required. Sign in through Admin.':
+    'Request failed ('+response.status+'). Try again.');
+  return response;
+}
+function button(label,run){
+  const b=document.createElement('button');
+  b.textContent=label;b.type='button';b.onclick=run;return b;
+}
+async function init(){
+  try{
+    access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
+    if(access.admin!==true) throw Error('Admin access required.');
+    $('workspace').hidden=false;
+  }catch(e){$('notice').textContent=e.message;return;}
+  try{
+    const history=await (await request('/engine/jobs')).json();
+    online=history.enabled===true;
+    for(const row of history.jobs){
+      if(!/^[a-f0-9]{32}$/.test(row.id))continue;
+      $('history').hidden=false;
+      $('jobs').append(button('White #'+row.number+' · '+row.state+' · '+row.id.slice(0,6),()=>{
+        if(active)return;
+        job=row.id;$('number').value=row.number;poll();
+      }));
+    }
+  }catch{online=false;}
+  $('option').hidden=!online;
+  $('notice').textContent=online?'Select a video and player. The original uploads privately when you start.':
+    'Review mode · New video processing is offline. Choose the original Ottawa first-period MP4 and white #12 to reopen the saved analysis. The video stays on this device.';
+  ready();
+}
+function ready(){
+  const match=archive && archive.number===$('number').value;
+  $('start').textContent=match?'Open saved analysis →':online?'Start analysis →':'Open saved analysis →';
+  $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
+  if(active||!digest)return;
+  tell(match?'Saved analysis found. No upload needed.':online?'Ready for private upload.':'No saved analysis for this file and player. New processing is offline.');
+}
+async function choose(next){
+  if(active||!next)return;
+  const generation=++version;
+  file=digest=archive=null;
+  video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
+  $('drop').classList.remove('ready');video.hidden=true;
+  $('filename').textContent=next.name;$('meta').textContent='Choose another MP4';ready();
+  if(!/\.mp4$/i.test(next.name)||!next.size||next.size>2**31)return tell('Choose a nonempty MP4 up to 2 GB.');
+  file=next;
+  if(!online && next.size!==access.archive?.bytes){
+    return tell('No saved analysis for this file. Choose the original Ottawa first-period MP4.');
+  }
+  video.onloadedmetadata=()=>{
+    $('meta').textContent=clock(video.duration)+' · '+(next.size/1048576).toFixed(1)+' MB · Change video';
+  };
+  video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
+  video.src=URL.createObjectURL(next);video.hidden=false;$('drop').classList.add('ready');
+  tell('Checking for a saved analysis on this device…');
+  try{
+    const key=await sourceKey(next);
+    if(generation!==version)return;
+    if(access.archive?.bytes===next.size){
+      const data=Uint8Array.from(atob(access.archive.sealed),c=>c.charCodeAt(0));
+      const raw=Uint8Array.from(key.match(/../g),h=>parseInt(h,16));
+      const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+      const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},aes,data.slice(12)).catch(()=>null);
+      if(generation!==version)return;
+      if(bytes)archive=JSON.parse(new TextDecoder().decode(bytes));
+    }
+    digest=key;ready();
+  }catch{tell('Could not read this file. Select it again.');}
+}
+$('file').onchange=e=>choose(e.target.files[0]);
+$('drop').ondragover=e=>e.preventDefault();
+$('drop').ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files[0]);};
+$('number').oninput=ready;
+function busy(value){
+  active=value;
+  for(const id of ['number','player','file','reel'])$(id).disabled=value;
+  $('progress').hidden=!value;
+  ready();
+}
+$('setup').onsubmit=async e=>{
+  e.preventDefault();if($('start').disabled)return;
+  if(archive?.number===$('number').value){job=null;return review(archive);}
+  if(!online)return;
+  busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
+  try{
+    const data=await (await request('/engine/jobs?number='+$('number').value+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
+    if(!/^[a-f0-9]{32}$/.test(data.id))throw Error('Invalid job response.');
+    job=data.id;poll();
+  }catch(e){busy(false);tell(e.message);}
+};
+async function poll(){
+  clearTimeout(timer);busy(true);$('retry').hidden=$('cancel').hidden=true;
+  try{
+    const row=await (await request('/engine/jobs/'+job)).json();
+    if(['running','queued'].includes(row.state)){
+      $('cancel').hidden=false;$('progress').value=row.progress;
+      tell(row.state+' · '+row.progress+'% · '+Math.round(row.seconds)+'s recorded');
+      timer=setTimeout(poll,3000);return;
+    }
+    busy(false);
+    if(row.state!=='done'){
+      $('retry').hidden=!online;tell('Analysis '+row.state+'. '+(row.error||''));return;
+    }
+    if(!digest)return tell('Select the original video, then open this job again.');
+    const result=await (await request('/engine/jobs/'+job+'/studio.json')).json();
+    review(result,row.reel_available);
+  }catch(e){busy(false);tell(e.message+' Reload to refresh recent analyses.');}
+}
+for(const action of ['cancel','retry'])$(action).onclick=async()=>{
+  clearTimeout(timer);
+  try{await request('/engine/jobs/'+job+'/'+action,{method:'POST'});poll();}
+  catch(e){busy(false);tell(e.message);}
+};
+function review(r,reel=false){
+  if(!file||!digest||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
+     !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number.');
+  clips=[];
+  let prev;
+  for(const point of r.points){
+    if(!Number.isInteger(point.frame)||point.frame<0||point.frame>=r.frames||
+       (prev&&point.frame<=prev.frame)||![point.x,point.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+      return tell('Invalid tracking data.');
+    const t=point.frame/r.fps;
+    if(!prev||point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-clips.at(-1).start>=8){
+      const draft=r===archive?r.notes[clips.length]:null;
+      clips.push({start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+    }
+    clips.at(-1).points.push({...point,t});
+    clips.at(-1).end=(point.frame+1)/r.fps;
+    prev=point;
+  }
+  if(!clips.length)return tell('No confirmed matches. No report was generated.');
+  $('setup').hidden=$('history').hidden=true;
+  video.pause();$('results').hidden=false;
+  $('notice').textContent=r===archive?'Saved Ottawa review · Check the yellow player marker and edit the draft observations.':'Check the yellow player marker before recording observations.';
+  $('title').textContent=($('player').value.trim()||'Player')+' · White #'+r.number;
+  $('summary').textContent=clips.length+' candidate sequences · '+r.points.length+' tracking samples. Gaps are unmarked. Review edits last until you leave this page.';
+  $('save').hidden=!reel;
+  $('screen').prepend(video);video.controls=true;
+  $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
+  select(0,false);
+}
+function select(i,play){
+  selected=clips[i];video.pause();video.currentTime=selected.start;
+  $('marker').hidden=true;
+  if(play)video.play().catch(()=>{});
+  $('interval').textContent='Sequence '+(i+1)+' / '+clips.length+' · '+clock(selected.start)+' – '+clock(selected.end);
+  $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;
+  update();
+}
+function update(){
+  $('decision').textContent=selected.state;
+  $('approve').disabled=!selected.verified||!selected.text.trim();
+  $('print').disabled=!clips.some(c=>c.state==='Approved');
+  $('report').replaceChildren();
+  clips.forEach((clip,i)=>{
+    const b=$('clips').children[i];
+    b.setAttribute('aria-current',String(clip===selected));
+    b.textContent=clock(clip.start)+(clip.state==='Approved'?' ✓':clip.state==='Rejected'?' ×':'');
+    if(clip.state!=='Approved')return;
+    const p=document.createElement('p');
+    p.append(button(clock(clip.start)+' – '+clock(clip.end),()=>{select(i,true);video.scrollIntoView({block:'center'});}), '  '+clip.text);
+    $('report').append(p);
+  });
+  if($('print').disabled)$('report').textContent='Approved observations and video timestamps will appear here.';
+}
+$('verified').onchange=$('note').oninput=()=>{
+  selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
+};
+$('approve').onclick=()=>{selected.state='Approved';update();};
+$('reject').onclick=()=>{selected.state='Rejected';selected.verified=$('verified').checked=false;update();};
+$('print').onclick=()=>window.print();
+$('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be lost.'))location.reload();};
+$('save').onclick=async()=>{
+  try{
+    const url=URL.createObjectURL(await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
+    const a=document.createElement('a');a.href=url;a.download='white-'+$('number').value+'.mp4';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){$('decision').textContent=e.message;}
+};
+function overlay(){
+  if(!selected)return;
+  const t=video.currentTime,marker=$('marker');
+  if(!video.paused&&t>=selected.end)video.pause();
+  const points=selected.points;
+  const i=points.findIndex(p=>p.t>t);
+  const a=i<0?points.at(-1):points[i-1],b=points[i];
+  marker.hidden=true;
+  if(!a||t>=selected.end)return;
+  if(b&&b.t-a.t>.34&&t-a.t>.035)return;
+  const f=b?(t-a.t)/(b.t-a.t):0;
+  marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
+  marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
+  marker.hidden=false;
+}
+video.onseeked=overlay;
+video.onplay=()=>{if(selected && video.currentTime>=selected.end) video.currentTime=selected.start;function tick(){overlay();if(!video.paused)requestAnimationFrame(tick);}tick();};
+init();

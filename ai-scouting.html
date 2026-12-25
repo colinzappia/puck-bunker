@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Puck Bunker — AI Scouting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="stylesheet" href="ai-scouting.css">
+<script defer src="ai-scouting.js"></script>
+</head>
+<body>
+<header><nav><img src="puck-bunker-logo.png" width="54" height="54" alt=""><strong>PUCK BUNKER</strong><span class="tag">ADMIN</span><a href="studio.html">Video Studio</a><a href="admin.html">Admin home</a></nav></header>
+<main>
+<div class="eyebrow">Hockey operations &nbsp; / &nbsp; Private beta</div>
+<h1>AI Scouting</h1>
+<p id="notice" role="status">Checking admin access…</p>
+<section id="workspace" hidden>
+<form id="setup">
+<article><h2><b>01</b> Game footage</h2>
+<label id="drop"><input type="file" id="file" accept=".mp4,video/mp4">
+<svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="42" height="32" rx="5"/><path d="M20 17v14l12-7zM10 8v32M38 8v32"/></svg>
+<strong id="filename">Choose a video or drop it here</strong><small id="meta">MP4 · Up to 2 GB</small></label>
+<video controls playsinline preload="metadata" id="video" hidden></video>
+</article>
+<article><h2><b>02</b> Who are we scouting?</h2>
+<label>Player name <small>(optional)</small><input id="player" maxlength="80" placeholder="First and last name"></label>
+<div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
+<label>Team colour<select id="colour"><option>White</option></select></label></div>
+<small>Tracking currently supports white jerseys.</small>
+<hr><h2><b>03</b> Analysis</h2>
+<label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label>
+<button id="start" class="primary" disabled>Start analysis →</button>
+<div id="status" role="status" aria-live="polite">Choose footage to begin.</div>
+<progress id="progress" max="100" hidden></progress>
+<button type="button" id="cancel" hidden>Cancel</button>
+<button type="button" id="retry" hidden>Retry</button>
+</article></form>
+<div id="history" hidden><h2>Recent analyses</h2><div id="jobs"></div></div>
+<section id="results" hidden>
+<div class="bar"><h2 id="title"></h2><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>
+<p id="summary"></p>
+<div class="review"><div><div id="screen"><i id="marker" hidden></i></div><div id="clips"></div></div>
+<article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
+<label><input id="verified" type="checkbox"> I verified this player throughout the sequence</label>
+<label>Scouting observation<textarea rows="7" id="note" maxlength="800"></textarea></label>
+<div class="bar"><button class="primary" id="approve">Approve</button><button id="reject">Reject</button></div>
+<small id="decision" role="status"></small></article></div>
+<article><div class="bar"><h2>Scouting report</h2><button id="print">Print / Save PDF</button></div><div id="report"></div></article>
+</section></section>
+</main></body></html>
