@@ -11,6 +11,11 @@ from pathlib import Path
 from service import database, root, enabled
 
 
+def heartbeat():
+    if os.getenv('PB_REQUIRE_HEARTBEAT') == '1' and enabled():
+        (root()/'consumer.ready').touch(mode=0o600)
+
+
 def claim():
     if not enabled():
         return None
@@ -51,6 +56,7 @@ def process(row, command=None):
             child = subprocess.Popen(command or [sys.executable,str(Path(__file__).with_name('pipeline.py').resolve()),
                 str(folder),row['number'],str(row['reel'])], stdout=log,stderr=log,start_new_session=True)
             while child.poll() is None:
+                heartbeat()
                 stage = folder/'progress'
                 progress = int(stage.read_text()) if stage.exists() else 10
                 now = time.monotonic()
@@ -95,7 +101,12 @@ if __name__=='__main__':
     def terminate(*_):
         raise SystemExit(0)
     signal.signal(signal.SIGTERM,terminate)
+    if os.getenv('PB_REQUIRE_HEARTBEAT') == '1':
+        from broadcast import Detector, Numbers
+        Detector(os.environ['PB_YOLOX'], os.getenv('PB_DEVICE','cpu'))
+        Numbers(os.environ['PB_OCR'])
     while True:
+        heartbeat()
         job = claim()
         if job:
             process(job)

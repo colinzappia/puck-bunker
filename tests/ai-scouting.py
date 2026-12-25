@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     status=403 if mode == "denied" else 200,
                     json={
                         "admin": True,
+                        "dedicatedWorker": mode == "online",
                         "archive": {
                             "bytes": 849367349,
                             "number": "12",
@@ -60,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                         },
                     },
                 )
-            if "/engine/jobs" in url and mode == "online":
+            if url.startswith("https://engine.puckbunker.com/jobs") and mode == "online":
                 if route.request.method == "POST":
                     uploads.append(route.request.post_data_buffer)
                     return route.fulfill(json={"id": "f" * 32})

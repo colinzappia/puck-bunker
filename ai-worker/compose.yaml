@@ -1,0 +1,35 @@
+x-common: &common
+  build: .
+  image: puckbunker-worker:cpu
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:size=256m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - private:/var/lib/puck
+  environment: &options
+    PB_ACCEPT_JOBS: ${PB_ACCEPT_JOBS:-0}
+    PB_REQUIRE_HEARTBEAT: '1'
+    PB_TIMEOUT: ${PB_TIMEOUT:-21600}
+
+services:
+  api:
+    <<: *common
+    environment:
+      <<: *options
+      SUPABASE_KEY: ${SUPABASE_KEY:?Use the public Supabase key}
+      STUDIO_ADMIN_EMAILS: ${STUDIO_ADMIN_EMAILS:-}
+    ports:
+      - "127.0.0.1:18080:8080"
+  worker:
+    <<: *common
+    network_mode: none
+    command: ["python","worker.py"]
+    volumes:
+      - private:/var/lib/puck
+      - ${PB_MODELS:?Directory of approved ONNX weights}:/models:ro
+volumes:
+  private:

@@ -141,3 +141,21 @@ with patch('pipeline.review_game',return_value=result):
         with patch.dict(os.environ,PB_DEVICE='cuda',PB_ALLOW_GPU='0'):
             self.assertIsNone(claim())
             self.assertEqual(self.client.post('/jobs?number=12',content=b'0000ftyp').status_code,503)
+
+    def test_private_origin_and_worker_readiness(self):
+        from worker import heartbeat
+        headers = {'Origin':'https://www.puckbunker.com',
+                   'Access-Control-Request-Method':'POST',
+                   'Access-Control-Request-Headers':'authorization,content-type'}
+        preflight = self.client.options('/jobs',headers=headers)
+        self.assertEqual(preflight.headers['access-control-allow-origin'],headers['Origin'])
+        headers['Origin']='https://other.example'
+        self.assertEqual(self.client.options('/jobs',headers=headers).status_code,400)
+        app.dependency_overrides[owner]=lambda:'test'
+        with patch.dict(os.environ,PB_REQUIRE_HEARTBEAT='1'):
+            self.assertFalse(self.client.get('/jobs').json()['enabled'])
+            self.assertEqual(self.client.post('/jobs?number=12',content=b'0000ftyp').status_code,503)
+            heartbeat()
+            self.assertTrue(self.client.get('/jobs').json()['enabled'])
+            os.utime(root()/'consumer.ready',(1,1))
+            self.assertFalse(self.client.get('/jobs').json()['enabled'])

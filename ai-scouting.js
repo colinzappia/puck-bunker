@@ -19,6 +19,9 @@ let access, online=false, job, timer, file, digest, archive, clips=[], selected,
 async function request(path,options={}) {
   const {data}=await sb.auth.getSession();
   if (!data.session) throw Error('Sign in through Admin to continue.');
+  // Never take a bearer-token destination from a query string or job response.
+  if(path.startsWith('/engine/jobs') && access?.dedicatedWorker===true)
+    path='https://engine.puckbunker.com'+path.slice('/engine'.length);
   const response=await fetch(path,{...options,redirect:'error',cache:'no-store',
     headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}});
   if(!response.ok) throw Error(response.status===413?'This video exceeds the upload limit.':

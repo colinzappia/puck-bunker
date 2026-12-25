@@ -1,5 +1,6 @@
 """Private single-host Studio API. Mount behind TLS at /engine."""
 import os
+import time
 import uuid
 import sqlite3
 from pathlib import Path
@@ -8,8 +9,14 @@ from contextlib import closing, contextmanager
 import httpx
 from fastapi import FastAPI, Depends, HTTPException, Request, Header, Query
 from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+app.add_middleware(CORSMiddleware,
+    allow_origins=['https://www.puckbunker.com', 'https://puckbunker.com'],
+    allow_methods=['GET','POST'], allow_headers=['Authorization','Content-Type'])
 
 
 def root():
@@ -60,12 +67,24 @@ def enabled():
         os.getenv('PB_DEVICE','cpu') == 'cpu' or os.getenv('PB_ALLOW_GPU') == '1')
 
 
+def accepting():
+    if not enabled():
+        return False
+    if os.getenv('PB_REQUIRE_HEARTBEAT') != '1':
+        return True
+    try:
+        age = time.time() - (root()/'consumer.ready').stat().st_mtime
+    except FileNotFoundError:
+        return False
+    return 0 <= age < 15
+
+
 @app.get('/jobs')
 def history(user=Depends(owner)):
     with database() as db:
         rows = db.execute("""SELECT id,number,state,progress,seconds,cost,attempt
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
-    return {'enabled':enabled(), 'jobs':[dict(row) for row in rows]}
+    return {'enabled':accepting(), 'jobs':[dict(row) for row in rows]}
 
 
 @app.middleware("http")
@@ -78,7 +97,7 @@ async def private_response(request, call_next):
 @app.post('/jobs', status_code=202)
 async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
                  reel: bool = True, user=Depends(owner)):
-    if not enabled():
+    if not accepting():
         raise HTTPException(503)
     key = uuid.uuid4().hex
     path = root()/key
@@ -93,6 +112,8 @@ async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
         with video.open('rb') as src:
             if src.read(12)[4:8] != b'ftyp':
                 raise HTTPException(415)
+        if not accepting():
+            raise HTTPException(503)
         with database() as db:
             db.execute("INSERT INTO jobs(id,owner,number,reel,state) VALUES(?,?,?,?,'queued')",
                        (key,user,number,reel))
@@ -122,7 +143,7 @@ def status(key: str, user=Depends(owner)):
 
 @app.post('/jobs/{key}/{action}')
 def change(key: str, action: str, user=Depends(owner)):
-    if action == 'retry' and not enabled():
+    if action == 'retry' and not accepting():
         raise HTTPException(503)
     transition = {'cancel':("state='cancelled'", "state IN ('running','queued')"),
                   'retry':("state='queued',progress=0,error=NULL", "state IN ('failed','cancelled')")}

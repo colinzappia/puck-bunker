@@ -1,0 +1,5 @@
+engine.puckbunker.com {
+    @jobs path /jobs /jobs/*
+    reverse_proxy @jobs 127.0.0.1:18080
+    respond 404
+}
