@@ -923,6 +923,7 @@ async function folLocate(body) {
   const tk = await token(); if (!tk) throw new Error('Please log in again.');
   const r = await fetch('/api/studio-analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify(Object.assign({ mode: 'locate', player: S.player }, body)) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+  if (j.raw) console.warn('Follow: AI reply was not readable:', j.raw);
   return j.result;
 }
 // a reply's best usable sighting, converted to whole-frame coordinates (null when nothing is trustworthy enough)
@@ -942,11 +943,17 @@ async function folRefs(t, p) {
   return [{ label: 'close-up of him when the scout clicked', img: a.cv.toDataURL('image/jpeg', 0.85) }, { label: 'wider view when the scout clicked (gold circle on him)', img: b.cv.toDataURL('image/jpeg', 0.8) }];
 }
 async function folCheck(c, t, p, refs) {                 // is the circled skater him? (and, if not, where is he in this view?)
+  try { return await folCheck0(c, t, p, refs); } catch (e) { if (/expected format|unreadable|Error 5\d\d|overloaded/i.test(e.message)) return { circled: 'unsure', found: null }; throw e; }
+}
+async function folCheck0(c, t, p, refs) {
   const q = await capAround(t, p, 0.4, 0.55, 640, true);
   const res = await folLocate({ refs, circled: true, circle_tile: 0, tiles: [{ id: 0, img: q.cv.toDataURL('image/jpeg', 0.8) }] });
   return { circled: res.circled, found: folPick(res, [q]) };
 }
-async function folSearch(c, t, refs) {                    // look for him anywhere in the frame (5 busiest overlapping tiles)
+async function folSearch(c, t, refs) {
+  try { return await folSearch0(c, t, refs); } catch (e) { if (/expected format|unreadable|Error 5\d\d|overloaded/i.test(e.message)) return null; throw e; }
+}
+async function folSearch0(c, t, refs) {                    // look for him anywhere in the frame (5 busiest overlapping tiles)
   const tiles = [];
   for (const y0 of [0, 0.4]) for (const x0 of [0, 0.3, 0.6]) {
     const q = await capBox(t, x0, y0, 0.4, 0.6, 700, null), sm = document.createElement('canvas'); sm.width = 64; sm.height = 36;
@@ -1062,7 +1069,7 @@ async function followRun(c, pt) {
   const msg = (err ? 'Stopped: ' + err + '. ' : '') + (folStop ? 'Stopped by you. ' : '') + 'Followed him for ' + tot.toFixed(0) + ' s in ' + sp.length + ' stretch' + (sp.length === 1 ? '' : 'es') + ' (' + sp.map((x) => fmt(x.a) + '–' + fmt(x.b)).join(', ') + '). ' +
     'The AI checked it was still him ' + rep.checks + ' time' + (rep.checks === 1 ? '' : 's') + (rep.fixes ? ' and caught the circle on the wrong skater ' + rep.fixes + '×, so those bits were dropped or re-found' : '') + '. ' +
     (rep.gaps.length ? 'Not followed (lost, hidden or unsure): ' + fmtRanges(rep.gaps) + '. ' : '') + (rep.ended != null ? 'It stopped following at ' + fmt(rep.ended) + ' because it could not find him again. ' : '') +
-    (made.length ? made.length + ' draft note' + (made.length === 1 ? '' : 's') + ' ready to review' + (made.some((m) => m.unsure) ? ' (a few marked “check it’s him”)' : '') + '.' : 'No notes were drafted.') + (rep.windowsSkipped > 0 ? ' Some later stretches were left out to keep the cost down; run it again later in the clip.' : '');
+    (!sp.length && !err ? 'He was lost within the first couple of seconds. Try clicking him on a frame where he is larger or clearly separate from other players, or press Follow again. ' : '') + (made.length ? made.length + ' draft note' + (made.length === 1 ? '' : 's') + ' ready to review' + (made.some((m) => m.unsure) ? ' (a few marked “check it’s him”)' : '') + '.' : 'No notes were drafted.') + (rep.windowsSkipped > 0 ? ' Some later stretches were left out to keep the cost down; run it again later in the clip.' : '');
   $('folInfo').textContent = msg; $('gStatus').textContent = msg; gLast = '';
 }
 function followStart() {
