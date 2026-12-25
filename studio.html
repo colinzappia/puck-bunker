@@ -23,6 +23,12 @@
   button{cursor:pointer;}
   .hidden{display:none !important;}
 
+  #enginePanel{margin:14px 0;padding:14px;background:var(--panel);border:1px solid var(--steel);border-top:3px solid var(--hazard)}
+  #enginePanel [hidden],#enginePanel[hidden]{display:none!important}
+  #enginePanel .eyebrow{margin:0}
+  #enginePanel progress{accent-color:var(--hazard);width:100%;height:8px}
+  #engineState,#enginePanel small{font-size:12px;color:var(--ice-dim)}
+  #engineHistory{max-width:100%;background:var(--black);padding:6px;border:1px solid var(--steel)}
   /* gate */
   .gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(600px circle at 50% 0%,rgba(222,174,106,.08),transparent 60%);}
   .gate-card{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--steel);padding:34px 30px;text-align:center;}
@@ -188,15 +194,31 @@
 
       <div id="enginePanel" hidden>
         <div class="row">
-          <strong>Automated review · White jersey pilot</strong>
+          <strong class="eyebrow">AI Scouting · Admin beta</strong>
+          <a class="btn sm" href="studio.html">Manual Studio</a>
+        </div>
+        <small>White jerseys only. Verify the player in each sequence before adding it to a report.</small>
+        <div class="row">
+          <button class="btn" id="enginePick">1 · Choose footage</button>
+          <button class="btn" id="enginePlayer">2 · Player details</button>
+          <button class="btn primary" id="engineImport">3 · Import tracking JSON</button>
+          <button class="btn" id="engineReport">4 · Review report</button>
+        </div>
+        <div class="row" id="engineRemote" hidden>
           <label><input type="checkbox" id="engineReel" checked> Create silent reel</label>
-          <button class="btn primary" id="engineStart">Analyse linked MP4</button>
-          <button class="btn" id="engineResume">Resume last job</button>
+          <button class="btn primary" id="engineStart" disabled>Start analysis</button>
+        </div>
+        <div class="row">
+          <select hidden id="engineHistory" aria-label="Analysis history"><option value="">Recent analyses</option></select>
+          <button class="btn sm" id="engineResume">Refresh history</button>
           <button class="btn" id="engineCancel" hidden>Cancel</button>
           <button class="btn" id="engineRetry" hidden>Retry</button>
           <button class="btn" id="engineReview" hidden>Review candidates</button>
           <button class="btn" id="engineSave" hidden>Download reel</button>
           <button class="btn" id="engineDraft">Draft verified moments with Claude</button>
+        </div>
+        <progress id="engineProgress" max="100" value="0" hidden aria-label="Analysis progress"></progress>
+        <div class="row">
           <span id="engineState" role="status"></span>
         </div>
       </div>
@@ -350,7 +372,9 @@ let trackingStop = false, tracking = false, renderCancel = false, rendering = fa
 const v = $('v'), ov = $('ov'), octx = ov.getContext('2d');
 
 /* ---------- auth ---------- */
+let engineAccess = async () => {};
 async function showApp() {
+  engineAccess().catch(()=>toast('Admin beta unavailable. Manual Studio is ready.'));
   $('gate').classList.add('hidden'); $('appRoot').classList.remove('hidden');
   loadUid().then(() => { restoreAutosave(); });
   refreshAll(); sizeOverlay();
@@ -363,7 +387,7 @@ $('gateForm').addEventListener('submit', async (e) => {
   if (error) { $('gErr').textContent = error.message || 'Login failed.'; return; }
   showApp();
 });
-$('bOut').onclick = async () => { try { localStorage.removeItem(akey()); } catch (e) {} await sb.auth.signOut(); studioUid = ''; showGate(); };
+$('bOut').onclick = async () => { try { localStorage.removeItem(akey()); } catch (e) {} await sb.auth.signOut(); if (new URLSearchParams(location.search).get('engine')==='v2') { sessionStorage.removeItem('pbEngineJob'); location.reload(); return; } studioUid = ''; showGate(); };
 sb.auth.getSession().then(({ data }) => { if (data && data.session) showApp(); });
 // Autosave is kept per signed-in account, so another account on the same computer never sees this one's project.
 let studioUid = '';
@@ -525,6 +549,8 @@ async function importCandidates(result,c) {
     }
     if (c !== curClip() || c.file !== linked || tracking || rendering || S.tracks[c.id]?.length)
       return toast('Use an idle clip with no existing tracking points.');
+    if (result.method==='adaptive_white_v1' && $('enginePanel').hidden)
+      throw Error('Open AI Scouting from Admin to review this file.');
     const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
     if (!confirm('Add '+moments.length+' unapproved review moments for white #'+result.number+'? Check the team and identity before approving.')) return;
@@ -541,7 +567,19 @@ async function importCandidates(result,c) {
 };
 
 if (new URLSearchParams(location.search).get('engine') === 'v2') {
-  $('enginePanel').hidden = false;
+  engineAccess = async () => {
+    const auth = await token();
+    if (!auth) return;
+    const response = await fetch('/api/studio-analyze',{method:'POST',redirect:'error',
+      headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+      body:JSON.stringify({mode:'engine_access'})});
+    if (!response.ok) throw Error('Access denied');
+    const access = await response.json();
+    if (access.admin!==true || await token()!==auth) return;
+    $('enginePanel').hidden=false;
+    $('engineDraft').hidden=access.drafts!==true;
+    await historyList();
+  };
   let job = '', timer;
   const message = text => $('engineState').textContent = text;
   async function request(path, options={}) {
@@ -559,12 +597,44 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
       finally { $(id).disabled = false; }
     };
   }
+  async function historyList() {
+    const menu=$('engineHistory');
+    $('engineStart').disabled=true;
+    try {
+      const data=await (await request('')).json();
+      $('engineRemote').hidden=false;
+      menu.hidden=false;
+      menu.replaceChildren(new Option('Recent analyses ('+data.jobs.length+')',''));
+      for (const item of data.jobs) {
+        menu.add(new Option('White #'+item.number+' · '+item.state+' · '+item.id.slice(0,8),item.id));
+      }
+      menu.value=job;
+      $('engineStart').disabled=data.enabled!==true;
+      if (!job) message(data.enabled ? 'Ready for a linked MP4.' : 'New uploads paused. Previous jobs are available.');
+    } catch {
+      $('engineRemote').hidden=menu.hidden=true;
+      message('Local review only. Link the original MP4 and import its tracking file. Server uploads are offline.');
+    }
+  }
+  $('engineHistory').onchange=async function() {
+    if (!this.value) return;
+    job=this.value;
+    sessionStorage.setItem('pbEngineJob',job);
+    for (const id of ['engineSave','engineReview','engineCancel','engineRetry']) $(id).hidden=true;
+    try { await refreshJob(); } catch(e) {message(e.message);}
+  };
+  action('engineImport',()=> $('candidateFile').click());
+  action('engineReport',()=>{tab('p3'); $('bRep').click();});
+  action('enginePick',()=> $('fileIn').click());
+  action('enginePlayer',()=>{tab('p1'); $('pName').focus();});
   async function refreshJob() {
     clearTimeout(timer);
     const current = job;
     const row = await (await request('/'+current)).json();
     if (current !== job) return;
     const pending = ['running','queued'].includes(row.state);
+    $('engineProgress').hidden=!pending;
+    $('engineProgress').value=row.progress;
     message(row.state+' · '+row.progress+'% · '+Math.round(row.seconds)+'s recorded'+
       (row.cost == null ? ' · cost unknown' : ' · estimated $'+row.cost.toFixed(4))+
       (row.error ? ' · '+row.error : ''));
@@ -580,22 +650,19 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     if (!clip?.file || !/^\d{1,2}$/.test(number) || !/\bwhite\b/i.test(S.player.colour))
       throw Error('Link an MP4 and set a white jersey player and number.');
     if (!confirm('Upload this clip to the private analysis worker for white #'+number+'?')) return;
-    message('Uploading…');
+    message('Uploading privately…');
     const response = await request('?number='+number+'&reel='+$('engineReel').checked,
       {method:'POST',body:clip.file});
     job = (await response.json()).id;
     sessionStorage.setItem('pbEngineJob',job);
+    await historyList();
     await refreshJob();
   });
   for (const command of ['cancel','retry']) action(command==='cancel'?'engineCancel':'engineRetry',async()=>{
     await request('/'+job+'/'+command,{method:'POST'});
     await refreshJob();
   });
-  action('engineResume',async()=>{
-    job = sessionStorage.getItem('pbEngineJob');
-    if (!/^[a-f0-9]{32}$/.test(job)) throw Error('No job in this tab.');
-    await refreshJob();
-  });
+  action('engineResume',historyList);
   action('engineReview',async()=>{
     const c = curClip();
     if (!c?.file) throw Error('Link the original video.');

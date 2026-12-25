@@ -37,17 +37,49 @@ async def owner(authorization: str = Header(default='')):
     async with httpx.AsyncClient() as client:
         r = await client.get('https://bwexpvzstgkllkjaitzy.supabase.co/auth/v1/user',
                              headers={'apikey': os.environ['SUPABASE_KEY'], 'Authorization': authorization})
-    if r.status_code != 200 or not r.json().get('id'):
+        if r.status_code != 200 or not r.json().get('id'):
+            raise HTTPException(401)
+        settings = await client.get('https://bwexpvzstgkllkjaitzy.supabase.co/auth/v1/settings',
+                                    headers={'apikey':os.environ['SUPABASE_KEY']})
+    policy = settings.json() if settings.status_code == 200 else {}
+    providers = policy.get('external') or {}
+    if policy.get('disable_signup') is not True or providers.get('email') is not True or any(
+            active for key,active in providers.items() if key!='email'):
+        raise HTTPException(403)
+    account = r.json()
+    if not account.get('email') or not account.get('email_confirmed_at') or account.get('is_anonymous'):
         raise HTTPException(401)
-    allowed = {s.strip().lower() for s in os.getenv('STUDIO_ALLOWED_EMAILS','').split(',') if s.strip()}
-    if allowed and (r.json().get('email') or '').lower() not in allowed:
+    allowed = {s.strip().lower() for s in os.getenv('STUDIO_ADMIN_EMAILS','').split(',') if s.strip()}
+    if allowed and account['email'].lower() not in allowed:
         raise HTTPException(403)
     return r.json()['id']
+
+
+def enabled():
+    return os.getenv('PB_ACCEPT_JOBS') == '1' and (
+        os.getenv('PB_DEVICE','cpu') == 'cpu' or os.getenv('PB_ALLOW_GPU') == '1')
+
+
+@app.get('/jobs')
+def history(user=Depends(owner)):
+    with database() as db:
+        rows = db.execute("""SELECT id,number,state,progress,seconds,cost,attempt
+            FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
+    return {'enabled':enabled(), 'jobs':[dict(row) for row in rows]}
+
+
+@app.middleware("http")
+async def private_response(request, call_next):
+    response = await call_next(request)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @app.post('/jobs', status_code=202)
 async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
                  reel: bool = True, user=Depends(owner)):
+    if not enabled():
+        raise HTTPException(503)
     key = uuid.uuid4().hex
     path = root()/key
     path.mkdir(mode=0o700)
@@ -90,6 +122,8 @@ def status(key: str, user=Depends(owner)):
 
 @app.post('/jobs/{key}/{action}')
 def change(key: str, action: str, user=Depends(owner)):
+    if action == 'retry' and not enabled():
+        raise HTTPException(503)
     transition = {'cancel':("state='cancelled'", "state IN ('running','queued')"),
                   'retry':("state='queued',progress=0,error=NULL", "state IN ('failed','cancelled')")}
     if action not in transition:

@@ -8,10 +8,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from service import database, root
+from service import database, root, enabled
 
 
 def claim():
+    if not enabled():
+        return None
     with database() as db:
         db.execute('BEGIN IMMEDIATE')
         return db.execute("""UPDATE jobs SET state='running', started=?, attempt=attempt+1, progress=5

@@ -34,6 +34,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         if url.startswith('https://test.local/studio'):
             return route.fulfill(path='studio.html',content_type='text/html')
         if url.startswith('https://test.local/engine/jobs'):
+            if url.endswith('/jobs'):
+                return route.fulfill(json={'enabled':True,'jobs':[]})
             assert not ottawa
             assert route.request.headers['authorization']=='Bearer fake'
             if route.request.method=='POST':
@@ -46,6 +48,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             return route.fulfill(json=dict(state='done',progress=100,seconds=1,reel=1))
         if url.endswith('/api/studio-analyze'):
             body = route.request.post_data_json
+            if body['mode']=='engine_access':
+                return route.fulfill(json={'admin':True,'drafts':True})
             if body['mode']=='evidence_report':
                 assert body['moments'][0]['start']==start and len(body['moments'])==1
                 return route.fulfill(json={'result':{'claims':[dict(kind='summary',text='Cited fixture',refs=[1])]}})

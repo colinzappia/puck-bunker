@@ -80,6 +80,9 @@ def run(root, client, browser):
               session:{user:{id:'fixture'},access_token:'fixture'}}})}})}""")
         if url.hostname=='test.local' and url.path=='/studio':
             return route.fulfill(path=str(WORKER.parent/'studio.html'),content_type='text/html')
+        if url.path=='/api/studio-analyze':
+            assert request.post_data_json['mode']=='engine_access'
+            return route.fulfill(json={'admin':True,'drafts':False})
         if url.hostname=='test.local' and url.path.startswith('/engine/'):
             assert request.headers['authorization']=='Bearer fixture'
             response = client.request(request.method,request.url.split('/engine')[1],
@@ -94,9 +97,11 @@ def run(root, client, browser):
     page.fill('#pCol','white')
     page.set_input_files('#fileIn',clip)
     page.wait_for_function('curClip()?.w===640')
+    assert not page.is_visible('#engineDraft')
     page.click('#engineStart')
     page.wait_for_function("document.querySelector('#engineState').textContent.startsWith('done')")
     key = page.evaluate("sessionStorage.getItem('pbEngineJob')")
+    assert page.locator('#engineHistory option').count()==2
     mapping = client.get('/jobs/'+key+'/sources.json').json()['frames']
     assert [p['source_frame'] for p in mapping]==[0,1,2,3,6,7,8,9],mapping
     with page.expect_download() as d:
@@ -110,7 +115,7 @@ def run(root, client, browser):
 
 with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     root = Path(temp)
-    os.environ.update(PB_PRIVATE=str(root/'jobs'),PB_STRIDE='1',PB_YOLO=str(root/'ultralytics.py'))
+    os.environ.update(PB_ACCEPT_JOBS='1',PB_PRIVATE=str(root/'jobs'),PB_STRIDE='1',PB_YOLO=str(root/'ultralytics.py'))
     app.dependency_overrides[owner] = lambda:'fixture'
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium')
     env = dict(os.environ,PYTHONPATH=temp+os.pathsep+os.getenv('PYTHONPATH',''))

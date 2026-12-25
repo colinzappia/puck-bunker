@@ -17,7 +17,7 @@ class Engine(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.enterContext(patch.dict(os.environ,PB_PRIVATE=tmp.name,PB_USD_HOUR='1'))
+        self.enterContext(patch.dict(os.environ,PB_ACCEPT_JOBS='1',PB_PRIVATE=tmp.name,PB_USD_HOUR='1'))
         self.client = TestClient(app)
         self.addCleanup(app.dependency_overrides.clear)
 
@@ -117,3 +117,27 @@ with patch('pipeline.review_game',return_value=result):
         with patch.dict(os.environ,PB_USD_HOUR='nan'):
             with self.assertRaises(ValueError):
                 hourly_rate()
+
+
+    def test_closed_tenant(self):
+        from unittest.mock import AsyncMock
+        import httpx
+        admin=dict(id='admin',email='admin@example.test',email_confirmed_at='verified')
+        headers={'Authorization':'Bearer fixture'}
+        with patch.dict(os.environ,SUPABASE_KEY='test',STUDIO_ADMIN_EMAILS=''), patch(
+                'service.httpx.AsyncClient.get',new_callable=AsyncMock) as get:
+            for closed,account,status in [(False,admin,403),(True,dict(admin,is_anonymous=True),401),
+                    (True,dict(admin,email_confirmed_at=None),401),(True,admin,200)]:
+                get.side_effect=[httpx.Response(200,json=account),
+                    httpx.Response(200,json=dict(disable_signup=closed,external=dict(email=True)))]
+                self.assertEqual(self.client.get('/jobs',headers=headers).status_code,status)
+
+    def test_history_and_pause(self):
+        app.dependency_overrides[owner]=lambda:'A'
+        key=self.client.post('/jobs?number=12',content=b'0000ftyp0000').json()['id']
+        self.assertEqual([r['id'] for r in self.client.get('/jobs').json()['jobs']],[key])
+        app.dependency_overrides[owner]=lambda:'B'
+        self.assertEqual(self.client.get('/jobs').json()['jobs'],[])
+        with patch.dict(os.environ,PB_DEVICE='cuda',PB_ALLOW_GPU='0'):
+            self.assertIsNone(claim())
+            self.assertEqual(self.client.post('/jobs?number=12',content=b'0000ftyp').status_code,503)

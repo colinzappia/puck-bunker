@@ -109,10 +109,27 @@ module.exports = async (req, res) => {
   try {
     const user = await checkUser(req);
     if (!user) return send(res, 401, { error: "Please log in again." });
+    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    if (body.mode === "engine_access" || body.mode === "evidence_report" ||
+        (body.mode === "moment" && body.context?.evidence)) {
+      const admins = (process.env.STUDIO_ADMIN_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+      // The admin site uses a closed Supabase email tenant. Fail closed if
+      // self-registration or another provider becomes available.
+      const settings = await fetch(SUPABASE_URL + "/auth/v1/settings", {headers:{apikey:SUPABASE_KEY}});
+      const policy = settings.ok ? await settings.json() : {};
+      if (policy.disable_signup !== true || policy.external?.email !== true ||
+          Object.entries(policy.external).some(([key,value])=>key!=="email" && value) ||
+          !user.email_confirmed_at || !user.email || user.is_anonymous ||
+          (admins.length && !admins.includes(user.email.toLowerCase())))
+        return send(res,403,{error:"Studio administrator access required."});
+      const drafts = process.env.STUDIO_BETA_DRAFTS === "1" && !!process.env.ANTHROPIC_API_KEY;
+      if (body.mode === "engine_access") return send(res,200,{admin:true,drafts});
+      if (!drafts) return send(res,403,{error:"Paid beta drafts are disabled."});
+    }
     if (!process.env.ANTHROPIC_API_KEY) {
       return send(res, 503, { error: "AI is not switched on yet. Add ANTHROPIC_API_KEY in Vercel (Settings > Environment Variables) and redeploy." });
     }
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+
     if (JSON.stringify(body).length > MAX_BODY_CHARS) return send(res, 413, { error: "Too much image data. Try fewer frames." });
 
     if (body.mode === "moment") {
