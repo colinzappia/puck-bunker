@@ -278,7 +278,7 @@
           <button class="btn" id="bDlRep">Download .html</button>
           <button class="btn" id="bAiSum">AI summary</button>
         </div>
-        <div class="hint">Only <b>approved</b> moments go in the report. Speed, stride and gap are shown as “not measured”.</div>
+        <div class="hint">Only <b>approved</b> moments go in the report.</div>
         <div id="aiSumBox"></div>
         <div id="repOut" style="margin-top:10px"></div>
       </div>
@@ -1164,7 +1164,7 @@ function gRender() {
         ['+', '-', '~'].map((t) => '<button class="btn sm' + (m.tag === t ? ' on' : '') + '" data-gtag="' + m.id + '|' + t + '">' + (t === '-' ? '−' : t) + '</button>').join('') +
         '<button class="btn sm danger" data-gdel="' + m.id + '" style="margin-left:auto">Delete</button></div></div>').join('') + nextBtn('get the notes');
   } else {
-    h = '<h2 class="stencil">3. Get the notes</h2><div class="gtext">The report is built only from the plays you approved (' + g.approved + ' so far). Read it against the video before you use it. Speed, stride and gap are shown as “not measured”.</div>' +
+    h = '<h2 class="stencil">3. Get the notes</h2><div class="gtext">The report is built only from the plays you approved (' + g.approved + ' so far). Read it against the video before you use it.</div>' +
       '<div class="gbtns"><button class="btn primary" data-g="report">Build report</button><button class="btn" data-g="sum">AI summary</button><button class="btn" data-g="copy">Copy text</button><button class="btn" data-g="dl">Download .html</button><button class="btn" data-g="render">Make a video (Render tab)</button></div>';
   }
   body.innerHTML = h;
@@ -1370,7 +1370,6 @@ function buildReport(forHtml) {
   Object.keys(d.by).forEach((cat) => {
     h += '<p><b>' + esc(cat) + '</b></p><ul>' + d.by[cat].map((m) => '<li><b>' + (m.tag === '-' ? '−' : m.tag) + '</b> ' + esc(m.note || '(no note)') + ' <i style="color:#666">[obs ' + m._n + ' · ' + esc(clipName(m.clip)) + ' @ ' + fmt(m.start) + ']</i></li>').join('') + '</ul>';
   });
-  h += '<h2>Not measured</h2><table>' + MEASURE_NOT_DONE.map((r) => '<tr><td><b>' + esc(r[0]) + '</b></td><td class="nm">not measured</td><td>' + esc(r[1]) + '</td></tr>').join('') + '</table>';
   h += '<p style="color:#666;font-size:11px;margin-top:14px">Every observation above was reviewed and approved by the scout. Timestamps point to the clip and moment each note is based on.</p>';
   return h;
 }
