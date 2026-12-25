@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>PuckBunker · Private frame review</title>
+<style>
+body{background:#0e1924;color:#edf4fe;font:16px system-ui;margin:1em auto;width:94vw}
+button,input{font:inherit;padding:.45em;margin:.15em;border-radius:5px;border:none}
+button{background:#f0bf71;color:#142433;cursor:pointer}button:disabled{opacity:.4}
+canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-action:none;cursor:crosshair}
+#status{color:#f0bf71}p{margin:.5em 0}
+</style>
+<strong>PuckBunker / Private frame review</strong>
+<span id="status"></span>
+<p id="instructions"></p>
+<canvas></canvas>
+<button id="back">Previous</button><button id="next">Next</button>
+<span id="choices"></span>
+<button id="finish" disabled>Lock visibility labels</button>
+<p><button id="save">Save progress</button>
+<label>Resume <input type="file" id="load" accept=".json"></label>
+<label>Reviewer <input id="name" autocomplete="off"></label></p>
+<script>
+const {predictions,...meta}=__DATA__;
+const el=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const all=Array.from({length:Math.ceil(meta.frames/meta.stride)},(_,i)=>i*meta.stride);
+const highlights=Object.keys(predictions).map(Number).sort((a,b)=>a-b);
+let targets={},identities={},locked=false,index=0,drag=null,ready=false,image;
+const list=()=>locked?highlights:all, data=()=>locked?identities:targets;
+const current=()=>list()[index];
+function paint(){
+  if(!ready)return;
+  ctx.drawImage(image,0,0);
+  const w=canvas.width,h=canvas.height;
+  ctx.lineWidth=4;
+  const box=targets[current()];
+  if(!locked && box){
+    ctx.strokeStyle='#04e4bf';
+    ctx.strokeRect(box[0]*w,box[1]*h,(box[2]-box[0])*w,(box[3]-box[1])*h);
+  }
+  if(locked){
+    const [x,y]=predictions[current()];
+    ctx.strokeStyle='#ffb500';ctx.beginPath();ctx.arc(x*w,y*h,22,0,Math.PI*2);ctx.stroke();
+  }
+}
+function show(){
+  ready=false;drag=null;canvas.width=1;
+  const f=current(), value=data()[f];
+  el('status').textContent=' · White #'+meta.number+' · '+(f==null?'No highlights':'Frame '+f+' · '+(f/meta.fps).toFixed(3)+' s')+' · '+Object.keys(data()).length+'/'+list().length+' reviewed · '+(value===null?'absent':Array.isArray(value)?'visible':value||'');
+  el('instructions').textContent=locked?'Identify the skater under the yellow circle. Use uncertain when identity cannot be resolved.':'Draw a rectangle around white #'+meta.number+' whenever visible, including partial views. Skip unresolved frames for later review.';
+  el('finish').textContent=locked?'Verify and export':'Lock visibility labels';
+  el('finish').disabled=!list().every(i=>Object.hasOwn(data(),i));
+  el('back').disabled=index===0;el('next').disabled=index+1>=list().length;
+  el('choices').replaceChildren();
+  if(f==null)return;
+  const pic=new Image();image=pic;
+  pic.onload=()=>{
+    if(image!==pic)return;
+    canvas.width=pic.width;canvas.height=pic.height;ready=true;paint();
+    for(const choice of locked?['target','opponent','teammate','other','uncertain']:['Absent']){
+      const button=document.createElement('button');button.textContent=choice;
+      button.onclick=()=>record(locked?choice:null);el('choices').append(button);
+    }
+  };
+  pic.onerror=()=>{if(image===pic)el('status').textContent='Missing frame '+f};
+  pic.src=f+'.jpg';
+}
+function record(value){
+  if(!ready)return;
+  if(value==='target'){
+    const b=targets[current()],[x,y]=predictions[current()];
+    if(!b||x<b[0]||x>b[2]||y<b[1]||y>b[3])return alert('Highlight outside visibility label. Check the source and resolve independently.');
+  }
+  data()[current()]=value;
+  if(index+1<list().length)index++;
+  else {const missing=list().findIndex(i=>!Object.hasOwn(data(),i));if(missing>=0)index=missing;}
+  show();
+}
+function position(e){
+  const r=canvas.getBoundingClientRect();
+  return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(x=>Math.min(1,Math.max(0,x)));
+}
+canvas.onpointerdown=e=>{if(ready&&!locked){canvas.setPointerCapture(e.pointerId);drag=position(e)}};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  paint();const [x,y]=position(e);ctx.strokeStyle='#04e4bf';
+  ctx.strokeRect(drag[0]*canvas.width,drag[1]*canvas.height,(x-drag[0])*canvas.width,(y-drag[1])*canvas.height);
+};
+canvas.onpointercancel=()=>{drag=null;paint()};
+canvas.onpointerup=e=>{
+  if(!drag)return;
+  const [a,b]=drag,[x,y]=position(e);drag=null;
+  if(Math.abs(a-x)<.002||Math.abs(b-y)<.002)return paint();
+  record([Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)]);
+};
+el('back').onclick=()=>{index--;show()};el('next').onclick=()=>{index++;show()};
+function save(manual){
+  const reviewer=el('name').value.trim();
+  if(manual&&!reviewer)return alert('Enter reviewer identifier.');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...meta,targets,identities,locked,index,manual,reviewer})],{type:'application/json'}));
+  a.download=meta.video+(manual?'.labels.json':'.progress.json');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+el('finish').onclick=()=>{
+  if(!locked){
+    if(!confirm('Finish independent labelling? Visibility cannot be edited after predictions are revealed.'))return;
+    locked=true;index=0;show();
+  }else if(confirm('Confirm you manually verified visibility and every highlight against the source.'))save(true);
+};
+el('save').onclick=()=>save(false);
+el('load').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(d.prediction_sha256!==meta.prediction_sha256||typeof d.locked!=='boolean'||(locked&&!d.locked)||
+       !Number.isInteger(d.index)||d.index<0||d.index>=Math.max(1,(d.locked?highlights:all).length)||
+       !d.targets||!d.identities||(d.locked&&!all.every(i=>Object.hasOwn(d.targets,i))))throw Error();
+    targets=d.targets;identities=d.locked?d.identities:{};locked=d.locked;index=d.index;el('name').value=d.reviewer;show();
+  }catch{alert('Invalid progress file or different review run.')}
+};
+show();
+</script></html>

@@ -6,11 +6,15 @@ class Evidence(TestCase):
         self.assertEqual(review({1:[dict(frame=0)]},{1:[0,0,99]},30,3),([],[],0))
 
     def test_overlap_and_gaps(self):
-        tracks={1:[dict(frame=i) for i in (0,3,6,9,15)],2:[dict(frame=i) for i in (3,6)]}
-        points,windows,n=review(tracks,{1:[0,15],2:[3,6]},30,3)
+        tracks={1:[dict(frame=i) for i in (0,3,6,9,15,18)],2:[dict(frame=i) for i in (3,6)]}
+        points,windows,n=review(tracks,{1:[0,9,15,18],2:[3,6]},30,3)
         self.assertEqual(n,2)
-        self.assertEqual([p['frame'] for p in points],[0,9,15])
+        self.assertEqual([p['frame'] for p in points],[0,9,15,18])
         self.assertEqual(len(windows),3)
+
+    def test_missing_frame_invalidates_ocr_pair(self):
+        tracks={1:[dict(frame=0),dict(frame=6)]}
+        self.assertEqual(review(tracks,{1:[0,6]},30,3),([],[],0))
 
     def test_report(self):
         result=dict(number='9',warning='Unverified',coverage_of_sampled_frames=0,
@@ -20,3 +24,67 @@ class Evidence(TestCase):
         for d in ['2008-09-15','2009-09-16','2009-02-29','']:
             with self.assertRaises(ValueError):
                 report(result,d)
+
+
+class Evaluation(TestCase):
+    def test_precision_and_recall(self):
+        from evaluate import score
+        common=dict(video="fixture",number="9",fps=30,frames=12)
+        boxes=dict(common,targets={"0":[0,0,.5,.5],"3":[0,0,.5,.5],"6":None,"9":[0,0,1,1]})
+        result=dict(common,stride=3,points=[dict(frame=0,x=.25,y=.25),
+                    dict(frame=3,x=.9,y=.5),dict(frame=6,x=.5,y=.5)])
+        metrics=score(result,boxes)
+        self.assertEqual(metrics["precision"],1/3)
+        self.assertEqual(metrics["visible_recall"],1/3)
+        self.assertEqual(metrics["outside_target"],1)
+        self.assertEqual(metrics["absent_target_predictions"],1)
+        self.assertEqual(metrics["missed"],1)
+        result["points"]=[]
+        self.assertIsNone(score(result,boxes)["precision"])
+        del boxes["targets"]["3"]
+        with self.assertRaises(ValueError):
+            score(result,boxes)
+
+class ManualAudit(TestCase):
+    def test_overlap_and_binding(self):
+        from verify import audit
+        import hashlib
+        import json
+        common = dict(video='test',frames=3,number='19',fps=25)
+        result = dict(common,stride=1,points=[dict(frame=i,x=.5,y=.5) for i in range(3)])
+        labels = dict(common,manual=True,reviewer='test',
+                      targets={'0':[0,0,1,1],'1':[0,0,1,1],'2':None},
+                      identities={'0':'target','1':'opponent','2':'uncertain'},
+                      prediction_sha256=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest())
+        metrics = audit(result,labels)
+        self.assertEqual(metrics['precision'],1/3)
+        self.assertEqual(metrics['coverage'],.5)
+        self.assertEqual(metrics['switches_from_target'],[1])
+        result['points'][0]['x'] = .4
+        with self.assertRaises(ValueError):
+            audit(result,labels)
+
+class Corpus(TestCase):
+    def pair(self, name, n, hits):
+        from verify import prediction_digest
+        common=dict(video=name,frames=n,fps=50,number='19')
+        result=dict(common,source_key=name,method='white_blue_v1',stride=1,
+                    points=[dict(frame=i,x=.5,y=.5) for i in range(hits)])
+        labels=dict(common,reviewer='synthetic',manual=True,
+                    prediction_sha256=prediction_digest(result),
+                    targets={str(i):[0,0,1,1] for i in range(n)},
+                    identities={str(i):'target' for i in range(hits)})
+        return result,labels
+
+    def test_pooled_and_missing(self):
+        from benchmark import summarize
+        a,b=self.pair('a',90,90),self.pair('b',10,0)
+        self.assertIsNone(summarize([b])['threshold_comparison'])
+        pooled=summarize([a,b])
+        self.assertEqual(pooled['coverage'],.9)
+        self.assertEqual(pooled['precision'],1)
+        with self.assertRaises(ValueError):
+            summarize([a,a])
+        b[0]['stride']=2
+        with self.assertRaises(ValueError):
+            summarize([a,b])

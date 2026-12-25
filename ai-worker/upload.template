@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PuckBunker · Game review</title>
+<link rel="stylesheet" href="/upload.css">
+<main>
+<header>PUCKBUNKER <span>SCOUTING STUDIO</span></header>
+<h1>Review a game</h1>
+<p id="player"></p>
+<section>
+<label for="game">Game video</label>
+<input type="file" id="game" accept=".mp4,.mov,.m4v,.webm,.mkv">
+<button id="start" disabled>Analyse on this computer</button>
+<p class="hint">The worker keeps a local copy in your private folder. Use constant frame rate footage. Keep the worker running until processing finishes.</p>
+</section>
+<section aria-live="polite">
+<h2 id="status">Connecting…</h2>
+<p id="summary"></p>
+<p id="stages"></p>
+<div id="files"></div>
+</section>
+<footer>Research preview · Check identity and shift boundaries against the original video.</footer>
+</main><script src="/upload.js"></script></html>
