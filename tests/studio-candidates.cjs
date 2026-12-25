@@ -36,3 +36,15 @@ const file = new Blob([new Uint8Array(4194305)]);
 const hash = data=>createHash('sha256').update(data).digest();
 const expected=hash(Buffer.concat([hash(Buffer.alloc(4194304)),hash(Buffer.alloc(1))])).toString('hex');
 sourceKey(file).then(actual=>assert.equal(actual,expected)).catch(err=>{console.error(err);process.exitCode=1;});
+
+// Adaptive samples describe observed frames only, even within one review interval.
+const adaptive={...bound,method:'adaptive_white_v1',fps:30,frames:30,stride:5,
+  video:'source.mp4',points:[0,5,15,25].map(frame=>({frame,x:.4,y:.6,track_id:2}))};
+const review=candidateReview(adaptive,clip,player,digest);
+assert.deepEqual(review.moments.map(m=>m.sampleFrames),[[0,5,15,25]]);
+assert.equal(interp(review.points,.25),null);
+assert.equal(interp(review.points,15.5/30).x,.4);
+assert.equal(review.moments[0].approved,false);
+assert.throws(()=>candidateReview({...adaptive,source_key:undefined},clip,player,digest));
+assert.throws(()=>candidateReview({...adaptive,stride:1},clip,player,digest));
+assert.throws(()=>candidateReview(adaptive,clip,player,'c'.repeat(64)));

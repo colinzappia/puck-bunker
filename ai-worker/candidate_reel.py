@@ -124,3 +124,27 @@ def render(video, points, output, number, cuts=()):
         )
     finally:
         cap.release()
+
+
+def studio_candidates(video, points, number, cuts=()):
+    """Bind sparse detections to the original file, never the edited reel."""
+    from combine import source_key
+
+    cap = cv2.VideoCapture(str(video))
+    try:
+        if cap.get(5) != 30 or (cap.get(3), cap.get(4)) != (1280, 720):
+            raise ValueError("Expected 720p30")
+        count = int(cap.get(7))
+    finally:
+        cap.release()
+    samples = []
+    for track, clip in enumerate(windows(points, count, cuts), 1):
+        for frame in clip["samples"]:
+            l, t, r, b = points[frame]
+            if frame % 5 or not (0 <= l < r <= 1280 and 0 <= t < b <= 720):
+                raise ValueError("Invalid sampled detection")
+            samples.append(dict(frame=frame, track_id=track, x=(l+r)/2560, y=(t+b)/1440))
+    return dict(method="adaptive_white_v1", source_key=source_key(video),
+                coordinate="box_center", video=video.name, size=video.stat().st_size,
+                width=1280, height=720, number=number, fps=30, frames=count,
+                stride=5, points=samples)

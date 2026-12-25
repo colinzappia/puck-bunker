@@ -56,3 +56,23 @@ isolated reads for a second pass. The scheduler has synthetic tests only.
 The selected-window replay does not evaluate proposal recall. Clip groups
 describe visible sequences, not bench changes, actual shifts or ice time.
 No service defaults or Claude billing paths change.
+
+## Review in Studio on the development branch
+
+From the repository root, generate the source-bound review file with
+`python ai-worker/ottawa_review.py --studio period.mp4 Ottawa12-studio.json`.
+Open Studio with `?engine=v2`, select white 12, link the original period
+and choose **Import candidate JSON**. The file may be renamed. Studio
+checks its contents. The edited reel and the reel's frame map cannot
+substitute for the original period and this JSON.
+
+Six review intervals contain 94 detector samples at mixed cadence.
+Markers appear only on sampled frames. The scout must verify identity
+throughout each interval before requesting drafts. Drafting and report
+generation in a live environment can incur Claude charges.
+
+Run `python tests/studio-engine.py --ottawa period.mp4 Ottawa12-studio.json`
+for the offline browser test. It uses the real video and intercepts all
+requests, including authentication and model calls. It checks the six
+intervals, approval gate, draft for the first interval, citation replay and
+invalidation after editing. No private footage is included in the repository.
