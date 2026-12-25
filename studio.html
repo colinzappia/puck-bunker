@@ -564,7 +564,7 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     $('engineCancel').hidden = !pending;
     $('engineRetry').hidden = !['failed','cancelled'].includes(row.state);
     $('engineReview').hidden = row.state !== 'done';
-    $('engineSave').hidden = row.state !== 'done' || !row.reel;
+    $('engineSave').hidden = row.state !== 'done' || !row.reel_available;
     $('engineStart').hidden = pending;
     if (pending) timer = setTimeout(()=>refreshJob().catch(e=>message(e.message)),2500);
   }

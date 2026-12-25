@@ -97,3 +97,23 @@ with patch('pipeline.review_game',return_value=result):
         process(row,[sys.executable,'-c','import time;time.sleep(10)'])
         self.assertEqual(self.client.get(url).json()['state'],'cancelled')
         self.assertEqual(self.client.post(url+'/retry').json()['state'],'queued')
+
+    def test_recovery(self):
+        from worker import recover_interrupted, hourly_rate
+        app.dependency_overrides[owner] = lambda:'A'
+        key = self.client.post('/jobs?number=19',content=b'0000ftypXXXX').json()['id']
+        url = '/jobs/'+key
+        self.assertEqual(claim()['attempt'],1)
+        recover_interrupted()
+        row = self.client.get(url).json()
+        self.assertEqual(row['state'],'failed')
+        self.assertIsNone(row['cost'])
+        self.assertFalse(row['reel_available'])
+        self.client.post(url+'/retry')
+        job = claim()
+        self.assertEqual(job['attempt'],2)
+        process(job,[sys.executable,'-c','pass'])
+        self.assertIsNone(self.client.get(url).json()['cost'])
+        with patch.dict(os.environ,PB_USD_HOUR='nan'):
+            with self.assertRaises(ValueError):
+                hourly_rate()

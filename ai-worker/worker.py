@@ -1,5 +1,7 @@
 """Run one supervised consumer per private volume on Linux."""
 import fcntl
+import logging
+import math
 import os
 import signal
 import subprocess
@@ -17,10 +19,28 @@ def claim():
           RETURNING *""",(time.time(),)).fetchone()
 
 
+def hourly_rate():
+    value = os.getenv('PB_USD_HOUR')
+    if value is None:
+        return None
+    rate = float(value)
+    if not math.isfinite(rate) or rate < 0:
+        raise ValueError('Invalid PB_USD_HOUR')
+    return rate
+
+
+def recover_interrupted():
+    with database() as db:
+        db.execute("""UPDATE jobs SET state='failed',error='interrupted; retry required',
+                   started=NULL,cost=NULL
+                   WHERE state='running'""")
+
+
 def process(row, command=None):
     key, attempt = row['id'],row['attempt']
     folder = root()/key/str(attempt)
     started = time.monotonic()
+    recorded = started
     error = 'worker failed'
     child = None
     try:
@@ -31,16 +51,20 @@ def process(row, command=None):
             while child.poll() is None:
                 stage = folder/'progress'
                 progress = int(stage.read_text()) if stage.exists() else 10
+                now = time.monotonic()
                 with database() as db:
-                    if not db.execute("""UPDATE jobs SET progress=? WHERE id=? AND attempt=?
-                            AND state='running'""",(progress,key,attempt)).rowcount:
+                    if not db.execute("""UPDATE jobs SET progress=?,seconds=seconds+? WHERE id=? AND attempt=?
+                            AND state='running'""",(progress,now-recorded,key,attempt)).rowcount:
                         return
-                if time.monotonic()-started > int(os.getenv('PB_TIMEOUT',21600)):
+                recorded = now
+                if now-started > int(os.getenv('PB_TIMEOUT',21600)):
                     error = 'timeout'
                     return
                 time.sleep(.25)
             if child.returncode==0 and (folder/'studio.json').is_file():
                 error = None
+    except (OSError, ValueError):
+        logging.exception('Attempt failed for job %s',key)
     finally:
         if child and child.poll() is None:
             try:
@@ -48,13 +72,14 @@ def process(row, command=None):
             except ProcessLookupError:
                 pass
             child.wait()
-        seconds = time.monotonic()-started
-        rate = os.getenv('PB_USD_HOUR')
+        end = time.monotonic()
+        seconds = end-started
+        rate = hourly_rate()
         with database() as db:
             db.execute("""UPDATE jobs SET seconds=seconds+?,cost=CASE WHEN ? IS NULL OR
-                (seconds>0 AND cost IS NULL) THEN NULL ELSE coalesce(cost,0)+? END,
+                (attempt>1 AND cost IS NULL) THEN NULL ELSE coalesce(cost,0)+? END,
                 started=NULL WHERE id=? AND attempt=?""",
-                (seconds,rate,seconds*float(rate or 0)/3600,key,attempt))
+                (end-recorded,rate,seconds*float(rate or 0)/3600,key,attempt))
             db.execute("""UPDATE jobs SET state=?,error=?,progress=? WHERE id=? AND attempt=?
                 AND state='running'""",('failed' if error else 'done',error,0 if error else 100,key,attempt))
 
@@ -63,9 +88,11 @@ if __name__=='__main__':
     os.umask(0o077)
     lock = (root()/'worker.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    with database() as db:
-        db.execute("""UPDATE jobs SET state='failed',error='interrupted; retry required',
-                   started=NULL,cost=NULL WHERE state='running'""")
+    hourly_rate()
+    recover_interrupted()
+    def terminate(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM,terminate)
     while True:
         job = claim()
         if job:

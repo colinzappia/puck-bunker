@@ -88,3 +88,36 @@ class Corpus(TestCase):
         b[0]['stride']=2
         with self.assertRaises(ValueError):
             summarize([a,b])
+
+    def test_joseph_inventory(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from joseph import IDS, freeze, evaluate
+        from verify import prediction_digest
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaises(ValueError):
+                freeze(root)
+            for i in IDS:
+                (root/(i+'.mp4')).write_bytes(i.encode())
+            keys = freeze(root)
+            for i in IDS:
+                result, labels = self.pair(i,2,1)
+                result.update(source_key=keys[i],method='white_blue_v1')
+                labels.update(prediction_sha256=prediction_digest(result))
+                manifest = dict(fingerprints=[keys[i],'yolo',None,None],number='19',
+                                video=result['video'],stride=3,code='fixture')
+                folder = root/i
+                folder.mkdir()
+                (folder/'studio.json').write_text(json.dumps(result))
+                (folder/'manifest.json').write_text(json.dumps(manifest))
+                (root/(i+'.json')).write_text(json.dumps(labels))
+            self.assertFalse(evaluate(keys,root,root)['threshold_comparison'])
+            manifest['stride'] = 2
+            (folder/'manifest.json').write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                evaluate(keys,root,root)
+            keys.pop('011')
+            with self.assertRaises(ValueError):
+                evaluate(keys,root,root)

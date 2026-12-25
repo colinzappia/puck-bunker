@@ -59,6 +59,13 @@ class Identity(TestCase):
         self.sample(3,None)
         self.assertEqual(self.accepted(),[0,1])
 
+    def test_unreadable_second_view(self):
+        self.guard = Guard("19",10,1)
+        for i,value in enumerate(["19","19",None,"19"]):
+            self.sample(i,value)
+        self.assertEqual(self.votes[1],[0,3])
+        self.assertEqual(review(self.tracks,self.votes,10,1)[0][-1]['frame'],3)
+
 class Ice(TestCase):
     def test_motion_and_missing_evidence(self):
         from ice import measurements

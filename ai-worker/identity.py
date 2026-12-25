@@ -108,7 +108,12 @@ class Guard:
             reads = {}
             if index-last_read >= .15*self.fps:
                 reads = reader.jersey(image) if hasattr(reader,"jersey") else recognize(reader,image)
-                last_read = index
+                # If the second view is unreadable, try once on the next
+                # sample. Keep the minimum spacing between successful votes.
+                anchors = votes.get(segment, [])
+                retry = (not reads and anchors and last_read == anchors[-1]
+                         and index-anchors[-1] <= 1.5*self.fps)
+                last_read = index-.15*self.fps+self.stride/2 if retry else index
             if any(k!=self.number and len(k)>=len(self.number) and c>=.8 for k,c in reads.items()):
                 continue
             updated[tid] = (state,segment,last_read)

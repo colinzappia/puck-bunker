@@ -83,6 +83,8 @@ def lookup(key, user):
 def status(key: str, user=Depends(owner)):
     row = lookup(key,user)
     del row['owner']
+    row['reel_available'] = (row['state']=='done' and
+                             (root()/key/str(row['attempt'])/'review.mp4').is_file())
     return row
 
 
