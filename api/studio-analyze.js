@@ -225,6 +225,62 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true, result: { matches, note: clean(result.note, 200) }, usage: out.usage });
     }
 
+    if (body.mode === "locate") {
+      // Follow-the-whole-clip helper. Gets close-up reference crops of the skater the scout marked, plus
+      // one or more tiles of the current frame, and says whether he is in them and where. If the tracker
+      // has a guess, the tile shows it as a gold circle and we also report whether the circled skater is him.
+      const tiles = Array.isArray(body.tiles) ? body.tiles.slice(0, 8) : [];
+      const refs = Array.isArray(body.refs) ? body.refs.slice(0, 3) : [];
+      if (!tiles.length) return send(res, 400, { error: "No image tiles supplied." });
+      if (!refs.length) return send(res, 400, { error: "No reference images supplied." });
+      const p = body.player || {};
+      const num = clean(p.number, 4);
+      const hasCircle = body.circled === true;
+      const content = [{
+        type: "text",
+        text:
+          "Task: decide whether one specific skater is visible in a hockey frame, and where.\n" +
+          "Target: " + playerLine(p) + (num ? " (jersey number " + num + ")" : "") + ".\n" +
+          "The first images are reference crops of the target skater taken from earlier in the same clip, so you can see his kit, helmet, stick, build and what he looks like from behind. " +
+          "Teammates wear the same jersey, so colour alone is NOT enough. Identify him by the jersey number when it is readable, otherwise by matching the unusual details in the reference crops, " +
+          "and only when you are fairly sure. If several skaters could be him, answer unsure or not visible. Do not guess a number. Opponents wear a different colour.\n" +
+          (hasCircle ? "A gold circle on tile " + clean(body.circle_tile, 4) + " marks the tracking software's guess. Say whether the circled skater is the target.\n" : "") +
+          "Boxes are [x1, y1, x2, y2] around the whole skater as fractions (0 to 1) of that tile's width and height.",
+      }];
+      refs.forEach((f, i) => {
+        const data = String((f && f.img) || "").replace(/^data:image\/jpeg;base64,/, "");
+        if (!data || data.length < 100) return;
+        content.push({ type: "text", text: "Reference " + (i + 1) + (f.label ? " (" + clean(f.label, 80) + ")" : "") + ":" });
+        content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+      });
+      tiles.forEach((t, i) => {
+        const data = String((t && t.img) || "").replace(/^data:image\/jpeg;base64,/, "");
+        if (!data || data.length < 100) return;
+        content.push({ type: "text", text: "Tile " + (Number.isInteger(t.id) ? t.id : i) + ":" });
+        content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+      });
+      content.push({
+        type: "text",
+        text:
+          'Reply with one JSON object only: {"circled":"yes|no|unsure|none","visible":true|false,' +
+          '"matches":[{"tile":<tile number>,"box":[x1,y1,x2,y2],"number_read":"<digits you read or null>","number_visible":true|false,"confidence":"high|medium|low","evidence":"one short sentence"}],' +
+          '"note":"one short sentence"}. Use "circled":"none" when no circle was drawn. "visible" is true only if you are fairly sure the target is in a tile. Give at most one match unless two skaters are equally likely.',
+      });
+      const out = await callClaude(content, 600);
+      const result = extractJSON(out.text);
+      if (!result || !Array.isArray(result.matches)) return send(res, 502, { error: "The AI reply was not in the expected format. Try again.", raw: clean(out.text, 400) });
+      const matches = result.matches.slice(0, 3).map((m) => ({
+        tile: Number(m.tile),
+        box: Array.isArray(m.box) ? m.box.slice(0, 4).map((x) => Math.max(0, Math.min(1, Number(x) || 0))) : null,
+        number_read: m.number_read == null ? null : clean(m.number_read, 4),
+        number_visible: m.number_visible === true,
+        confidence: ["high", "medium", "low"].includes(m.confidence) ? m.confidence : "low",
+        evidence: clean(m.evidence, 200),
+      })).filter((m) => m.box && m.box.length === 4 && m.box[2] > m.box[0] && m.box[3] > m.box[1] && isFinite(m.tile));
+      const circled = ["yes", "no", "unsure", "none"].includes(result.circled) ? result.circled : (hasCircle ? "unsure" : "none");
+      return send(res, 200, { ok: true, result: { circled, visible: result.visible === true && matches.length > 0, matches, note: clean(result.note, 200) }, usage: out.usage });
+    }
+
     if (body.mode === "suggest") {
       const frames = Array.isArray(body.frames) ? body.frames.slice(0, MAX_FRAMES) : [];
       if (frames.length < 2) return send(res, 400, { error: "Need at least two frames." });
