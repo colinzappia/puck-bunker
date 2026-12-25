@@ -513,8 +513,9 @@ function drawMarks(ctx, W, H, cid, t, m) {
       }
       ctx.restore();
     }
-    ctx.save(); ctx.lineWidth = Math.max(2, W / 400); ctx.strokeStyle = '#DEAE6A'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4;
-    ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); ctx.stroke();
+    const arr = S.tracks[cid] || [], est = arr.some((q) => q.est && Math.abs(q.t - t) < 0.5);       // a guess (the AI could not see him): dashed
+    ctx.save(); ctx.lineWidth = Math.max(2, W / 400); ctx.strokeStyle = '#DEAE6A'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4; if (est) { ctx.setLineDash([8, 6]); ctx.globalAlpha = 0.75; }
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.25, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     ctx.beginPath(); ctx.moveTo(x - 7, y - r * 1.25 - 14); ctx.lineTo(x + 7, y - r * 1.25 - 14); ctx.lineTo(x, y - r * 1.25 - 3); ctx.closePath(); ctx.fillStyle = '#DEAE6A'; ctx.fill();
     ctx.restore();
   }
@@ -903,7 +904,7 @@ $('bSug').onclick = async () => {
 // If it cannot find him within a few seconds it stops and reports the gap. Nothing is guessed: stretches it could not check
 // are flagged, and every note it drafts still needs your approval.
 const FOL_CHUNK = 6, FOL_PROBE = 1.5, FOL_PROBE_MAX = 9, FOL_MAX_CALLS = 120, FOL_MAX_WINDOWS = 8, FOL_MAX_NOTES = 12;
-let following = false, folStop = false, folCalls = 0, folReport = '';
+let following = false, folStop = false, folCalls = 0, folReport = '', folLog = [];
 const folSay = (t) => { $('folInfo').textContent = t; if (gBusyPlay) $('gStatus').textContent = t; };
 async function capBox(t, x0, y0, fw, fh, W, circle) {      // a rectangular piece of the frame (fractions), optional gold circle at {x,y}
   await seek(t);
@@ -999,6 +1000,8 @@ async function folDir(c, pt, dir, limit, refs, rep) {
     rep.checks++;
     const f = res ? folPick(res, [q], true, { x: px, y: py }) : null;
     if (res && res.note && rep.notes.length < 3 && rep.checks % 10 === 1) rep.notes.push(fmt(tn) + ' ' + String(res.note).slice(0, 120));
+    const m0 = res && (res.matches || [])[0];
+    folLog.push(fmt(tn) + ' | ' + (f ? 'FOUND ' + f.conf + (f.number ? ' number-read' : '') : 'NOT FOUND') + ' | ai: ' + (res ? (res.visible ? 'visible' : 'not visible') + (m0 ? ', ' + m0.confidence + ', #' + (m0.number_read || '?') + ', ' + (m0.evidence || '') : '') + (res.note ? ' | ' + res.note : '') : 'no reply') + (f ? ' | at ' + f.x.toFixed(2) + ',' + f.y.toFixed(2) : ' | est at ' + px.toFixed(2) + ',' + py.toFixed(2)));
     console.log('Follow @' + tn.toFixed(1) + ' pred=' + px.toFixed(3) + ',' + py.toFixed(3) + ' -> ' + JSON.stringify(f) + (res ? ' note=' + (res.note || '') : ' (no reply)'));
     const tPrev = t, old = pos; t = tn; g = g2; gs = gs2;
     // he never leaves the picture, so the circle never disappears: when the AI cannot see him, the circle carries on at the place the
@@ -1054,6 +1057,15 @@ async function folNotes(c, rep) {
     }
     changed(); renderMomList(); renderTimeline();
   }
+  // if the scout says the clip ends in a goal (or other key event), make sure the last seconds get a moment of their own
+  const ctxT = String((S.player && S.player.context) || ''), spE = folSpans(c).slice(-1)[0];
+  if (/scor|goal|assist/i.test(ctxT) && spE && !folStop) {
+    const st = Math.max(spE.a, spE.b - 5), en = spE.b;
+    if (en - st >= 2 && !S.moments.some((x) => x.clip === c.id && overlapFrac(x.start, x.end, st, en) > 0.6)) {
+      const m = { id: uid(), clip: c.id, start: +st.toFixed(1), end: +en.toFixed(1), tag: '+', cat: 'Shot', note: '', slow: false, freeze: null, arrow: null, approved: false, ai: null, quick: 1, follow: 1, status: 'writing', unsure: true };
+      S.moments.push(m); made.push(m); changed(); renderMomList(); renderTimeline();
+    }
+  }
   // full house-style note for each draft (frames are captured one after another; the AI calls run in the background)
   const jobs = [];
   for (const m of made) {
@@ -1069,7 +1081,7 @@ async function folNotes(c, rep) {
 const mergeR = (r) => { const o = []; r.slice().sort((a, b) => a[0] - b[0]).forEach((x) => { const l = o[o.length - 1]; if (l && x[0] <= l[1] + 0.05) l[1] = Math.max(l[1], x[1]); else o.push([x[0], x[1]]); }); return o; };
 const fmtRanges = (r) => r.sort((a, b) => a[0] - b[0]).map((x) => fmt(x[0]) + '–' + fmt(x[1])).join(', ');
 async function followRun(c, pt) {
-  following = true; folStop = false; folCalls = 0; gBusyPlay = true; gLast = '';
+  following = true; folStop = false; folCalls = 0; gBusyPlay = true; gLast = ''; folLog = [];
   const keep = { max: $('tmax').value, re: $('tRefind').checked }, rep = { checks: 0, fixes: 0, unsure: [], gaps: [], ended: null, notes: [], est: [], errs: 0, okChecks: 0, lastErr: '' }; let err = null, made = [];
   try {
     const maxS = Math.max(5, Math.min(180, +$('folMax').value || 30));
@@ -1176,7 +1188,7 @@ function gRender() {
   } else if (gStep === 2) {
     const ds = S.moments.filter((m) => !m.approved);
     h = '<h2 class="stencil">2. Add plays</h2><div class="gtext">Pause on a frame where you can clearly see him, press <b>Follow him through this clip</b> and click him once. The Studio follows him for as long as he stays in view, the AI double-checks it is still him, then it drafts notes for the moments worth a look. Read each draft, fix it if it\'s wrong, then press <b>Approve</b>. For a single moment, use <b>Add a single play</b> instead.</div>' +
-      (folReport && !following ? '<div class="gtext" style="margin:8px 0;color:var(--dim)"><b>Last follow:</b> ' + esc(folReport) + '</div>' : '') + '<div class="f" style="margin:8px 0"><label style="font-size:12px;color:var(--dim)">What happens in this clip? (optional, helps the AI; e.g. “He scores at the end”)</label><textarea data-gnote="ctx" id="gCtx" style="min-height:44px" placeholder="e.g. He starts behind the net, carries the puck up ice and scores at the end.">' + esc(S.player.context || '') + '</textarea></div><div class="gcheck">' + chk(g.approved >= 1, 'Plays: ' + g.plays + ' · waiting for your approval: ' + ds.length + ' · approved: ' + g.approved) + '</div>' +
+      (folReport && !following ? '<div class="gtext" style="margin:8px 0;color:var(--dim)"><b>Last follow:</b> ' + esc(folReport) + (folLog.length ? ' <button class="btn sm" data-g="copylog">Copy follow log</button>' : '') + '</div>' : '') + '<div class="f" style="margin:8px 0"><label style="font-size:12px;color:var(--dim)">What happens in this clip? (optional, helps the AI; e.g. “He scores at the end”)</label><textarea data-gnote="ctx" id="gCtx" style="min-height:44px" placeholder="e.g. He starts behind the net, carries the puck up ice and scores at the end.">' + esc(S.player.context || '') + '</textarea></div><div class="gcheck">' + chk(g.approved >= 1, 'Plays: ' + g.plays + ' · waiting for your approval: ' + ds.length + ' · approved: ' + g.approved) + '</div>' +
       '<div class="gbtns"><button class="btn primary" data-g="follow"' + (g.busy && !following ? ' disabled' : '') + '>' + (following ? 'Stop following' : mode === 'mark' ? 'Now click him on the video…' : 'Follow him through this clip') + '</button><button class="btn" data-g="addplay"' + bz + '>Add a single play</button><button class="btn" data-g="moments">All my plays</button></div>' +
       ds.map((m) => '<div class="item" style="cursor:default" data-mid="' + m.id + '"><div class="t"><span><span class="tag ' + (m.tag === '+' ? 'p' : m.tag === '-' ? 'n' : 'o') + '">' + (m.tag === '-' ? '−' : m.tag) + '</span> ' + esc(m.cat) + '</span><span class="mono">' + fmt(m.start) + '–' + fmt(m.end) + '</span></div>' +
         (m.unsure ? '<div class="s" style="color:var(--hazard)">Check it is really him in this one.</div>' : '') + (m.status === 'writing' ? '<div class="s">The AI is writing the note…</div>' : m.status === 'error' ? '<div class="s bad">The AI could not write this one: ' + esc(m.err) + '</div>' : '') +
@@ -1190,7 +1202,7 @@ function gRender() {
   }
   body.innerHTML = h;
   body.querySelectorAll('[data-gnext]').forEach((b) => b.onclick = () => { gStep = +b.dataset.gnext; gUserPicked = true; gLast = ''; gSideTab(); gRender(); });
-  const act = { pick: () => $('bPick2').click(), form: () => { tab('p1'); const e = [$('pNum'), $('pCol')].find((x) => !x.value.trim()) || $('pName'); e.focus(); }, addplay: quickPlay, follow: () => { if (following) { folStop = true; trackingStop = true; } else followStart(); }, moments: () => tab('p2'),
+  const act = { pick: () => $('bPick2').click(), form: () => { tab('p1'); const e = [$('pNum'), $('pCol')].find((x) => !x.value.trim()) || $('pName'); e.focus(); }, copylog: async () => { try { await navigator.clipboard.writeText(folReport + '\n' + folLog.join('\n')); toast('Follow log copied.'); } catch (e) { toast('Could not copy.'); } }, addplay: quickPlay, follow: () => { if (following) { folStop = true; trackingStop = true; } else followStart(); }, moments: () => tab('p2'),
     report: () => { tab('p3'); $('bRep').click(); reportBuilt = true; gLast = ''; }, sum: () => { tab('p3'); $('bAiSum').click(); }, copy: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bCopy').click(); }, dl: () => { tab('p3'); $('bRep').click(); reportBuilt = true; $('bDlRep').click(); }, render: () => tab('p4') };
   body.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => act[b.dataset.g] && act[b.dataset.g]());
   const mom = (id) => S.moments.find((x) => x.id === id);
