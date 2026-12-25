@@ -205,7 +205,7 @@
       <div class="row adv">
         <span class="lab">Follow</span>
         <button class="btn primary" id="bFollow">Follow him through this clip (AI)</button>
-        <label style="font-size:12px;color:var(--dim)">up to <input id="folMax" type="number" value="60" min="5" max="180" style="width:56px;background:var(--black);border:1px solid var(--steel);padding:3px"> s from where you click him</label>
+        <label style="font-size:12px;color:var(--dim)">up to <input id="folMax" type="number" value="30" min="5" max="180" style="width:56px;background:var(--black);border:1px solid var(--steel);padding:3px"> s from where you click him</label>
         <span class="hint" id="folInfo" style="margin:0"></span>
       </div>
       <div class="row adv">
@@ -902,7 +902,7 @@ $('bSug').onclick = async () => {
 // close-ups taken when you clicked). If the circle is on someone else, or the tracker loses him, the AI looks for him again.
 // If it cannot find him within a few seconds it stops and reports the gap. Nothing is guessed: stretches it could not check
 // are flagged, and every note it drafts still needs your approval.
-const FOL_CHUNK = 6, FOL_PROBE = 1.5, FOL_PROBE_MAX = 9, FOL_MAX_CALLS = 40, FOL_MAX_WINDOWS = 8, FOL_MAX_NOTES = 12;
+const FOL_CHUNK = 6, FOL_PROBE = 1.5, FOL_PROBE_MAX = 9, FOL_MAX_CALLS = 120, FOL_MAX_WINDOWS = 8, FOL_MAX_NOTES = 12;
 let following = false, folStop = false, folCalls = 0;
 const folSay = (t) => { $('folInfo').textContent = t; if (gBusyPlay) $('gStatus').textContent = t; };
 async function capBox(t, x0, y0, fw, fh, W, circle) {      // a rectangular piece of the frame (fractions), optional gold circle at {x,y}
@@ -927,14 +927,14 @@ async function folLocate(body) {
   return j.result;
 }
 // a reply's best usable sighting, converted to whole-frame coordinates (null when nothing is trustworthy enough)
-function folPick(res, metas) {
+function folPick(res, metas, loose) {
   let best = null;
   (res.matches || []).forEach((m) => {
     const q = metas[m.tile]; if (!q) return;
     const bw = m.box[2] - m.box[0], bh = m.box[3] - m.box[1]; if (bw > 0.5 || bh > 0.8) return;      // too big to be one skater
-    if (!(m.confidence === 'high' || (m.confidence === 'medium' && m.number_visible))) return;
+    if (!(m.confidence === 'high' || (m.confidence === 'medium' && (loose || m.number_visible)))) return;
     const sc = (m.confidence === 'high' ? 2 : 1) + (m.number_visible ? 1 : 0);
-    if (!best || sc > best.sc) best = { sc, number: m.number_visible, x: +(q.x0 + (m.box[0] + m.box[2]) / 2 * q.w).toFixed(4), y: +(q.y0 + (m.box[1] + m.box[3]) / 2 * q.h).toFixed(4) };
+    if (!best || sc > best.sc) best = { sc, conf: m.confidence, number: m.number_visible, x: +(q.x0 + (m.box[0] + m.box[2]) / 2 * q.w).toFixed(4), y: +(q.y0 + (m.box[1] + m.box[3]) / 2 * q.h).toFixed(4) };
   });
   return res.visible ? best : null;
 }
@@ -967,47 +967,44 @@ async function folSearch0(c, t, refs) {                    // look for him anywh
   const res = await folLocate({ refs, circled: false, tiles: top.map((q, i) => ({ id: i, img: q.cv.toDataURL('image/jpeg', 0.8) })) });
   return folPick(res, top);
 }
-// follow in one direction from the click, in chunks, checking with the AI after each one
+// Follow in one direction from the click. On broadcast footage the camera pans and zooms so hard that the local tracker loses a
+// skater within a second, so the AI does the following: every FOL_STEP seconds it is shown a close-up of him from a moment ago,
+// his original close-up, and a window of the new frame where he should be (the window moves with the camera), and says where he is now.
+const FOL_STEP = 0.6, FOL_MAX_MISS = 6;
 async function folDir(c, pt, dir, limit, refs, rep) {
-  const dur = v.duration, endLim = dir > 0 ? Math.min(dur - 0.1, pt.t + limit) : Math.max(0, pt.t - limit);
-  let t = pt.t, verified = pt.t, stuck = 0;
-  const past = (a, b) => dir > 0 ? a >= b - 0.3 : a <= b + 0.3;      // a is at or beyond b in the direction of travel
-  while (!folStop && !past(t, endLim)) {
-    await seek(t); $('tmax').value = Math.max(1, Math.min(FOL_CHUNK, Math.abs(endLim - t))); $('tRefind').checked = false;
-    folSay((dir > 0 ? 'Following forward' : 'Following backward') + ' from ' + fmt(t) + '… (AI checks used: ' + folCalls + ')');
-    await runTrack(dir); $('bStop').disabled = false;
-    const rg = trackedRangeAround(c.id, t), reach = dir > 0 ? rg.b : rg.a;
-    const moved = Math.abs(reach - t) > 0.15, lost = Math.abs(reach - t) < Math.min(FOL_CHUNK, Math.abs(endLim - t)) - 0.7 && !past(reach, endLim);
-    if (folStop) break;
-    let here = moved ? interp(trackOf(c.id), reach) : null, ok = !!here;
-    if (here && Math.abs(reach - verified) >= 0.6) {
-      rep.checks++;
-      const r = await folCheck(c, reach, here, refs);
-      if (r.circled === 'no' && !(r.found && Math.hypot((r.found.x - here.x) * 960, (r.found.y - here.y) * 540) > 45)) r.circled = r.found ? 'yes' : 'unsure';   // a bare 'no' is not enough: the AI must also say where he really is
-      if (r.note && rep.notes.length < 3) rep.notes.push(fmt(reach) + ' ' + r.note);
-      if (r.circled === 'yes') verified = reach;
-      else if (r.circled === 'unsure') { rep.unsure.push([Math.min(verified, reach), Math.max(verified, reach)]); verified = reach; }
-      else {                                   // the circle drifted onto someone else: throw this stretch away
-        rep.fixes++; let keepTo = verified; const midT = +((verified + reach) / 2).toFixed(2), mp = interp(trackOf(c.id), midT);
-        if (Math.abs(reach - verified) >= 3 && mp) { rep.checks++; const rm = await folCheck(c, midT, mp, refs); if (rm.circled === 'yes') keepTo = midT; }     // keep the good first half
-        verified = keepTo; const a = Math.min(keepTo, reach), b = Math.max(keepTo, reach);
-        S.tracks[c.id] = trackOf(c.id).filter((q) => !(q.t > a + 0.01 && q.t <= b + 0.01 && !q.m)); rep.gaps.push([a, b]); renderTimeline();
-        ok = false; if (r.found) { putPoint(trackOf(c.id), { t: reach, x: r.found.x, y: r.found.y, rf: 1 }); verified = reach; ok = true; here = r.found; }
-      }
+  const dur = v.duration, endLim = dir > 0 ? Math.min(dur - 0.1, pt.t + limit) : Math.max(0.05, pt.t - limit);
+  const WW = WORK_W, WH = Math.round(WW * v.videoHeight / v.videoWidth), wc = document.createElement('canvas'); wc.width = WW; wc.height = WH; const wx = wc.getContext('2d', { willReadFrequently: true });
+  let t = pt.t, pos = { x: pt.x, y: pt.y }, g = await frameGray(t, wc, wx), gs = smallGray(g, WW, WH), prev = refs[0].img, miss = 0, lastGood = t, weak = false;
+  const beyond = (a) => dir > 0 ? a > endLim : a < endLim;
+  while (!folStop) {
+    const tn = +(t + dir * FOL_STEP).toFixed(2); if (beyond(tn) || tn < 0 || tn > dur - 0.05) break;
+    const g2 = await frameGray(tn, wc, wx), gs2 = smallGray(g2, WW, WH), cx = pos.x * WW, cy = pos.y * WH;
+    const sh = camMotion(gs, gs2, cx / CAM, cy / CAM, 14);      // where the picture slid to: move the search window with it
+    const px = Math.max(0.02, Math.min(0.98, ((sh.mx + (cx / CAM - sh.mx) * sh.s + sh.dx) * CAM) / WW)), py = Math.max(0.02, Math.min(0.98, ((sh.my + (cy / CAM - sh.my) * sh.s + sh.dy) * CAM) / WH));
+    const fw = Math.min(0.95, 0.42 + 0.22 * miss), fh = Math.min(0.95, 0.6 + 0.2 * miss);
+    folSay((dir > 0 ? 'Following' : 'Following backward') + ' — ' + fmt(tn) + (miss ? ' (looking harder for him)' : '') + ' · AI checks used: ' + folCalls);
+    const q = await capAround(tn, { x: px, y: py }, fw, fh, 760, false);
+    let res = null;
+    try { res = await folLocate({ follow: true, elapsed: +Math.abs(tn - (miss ? lastGood : t)).toFixed(1), refs: [{ label: 'him a moment ago (the skater to find)', img: prev }, refs[0]], circled: false, tiles: [{ id: 0, img: q.cv.toDataURL('image/jpeg', 0.8) }] }); }
+    catch (e) { if (!/expected format|unreadable|Error 5\d\d|overloaded/i.test(e.message)) throw e; }
+    rep.checks++;
+    const f = res ? folPick(res, [q], true) : null;
+    if (res && res.note && rep.notes.length < 3 && rep.checks % 10 === 1) rep.notes.push(fmt(tn) + ' ' + String(res.note).slice(0, 120));
+    console.log('Follow @' + tn.toFixed(1) + ' pred=' + px.toFixed(3) + ',' + py.toFixed(3) + ' -> ' + JSON.stringify(f) + (res ? ' note=' + (res.note || '') : ' (no reply)'));
+    t = tn; g = g2; gs = gs2;
+    if (!f) {
+      miss++; pos = { x: px, y: py };
+      if (miss > FOL_MAX_MISS) { rep.gaps.push([Math.min(lastGood, t), Math.max(lastGood, t)]); rep.ended = lastGood; return; }
+      continue;
     }
-    if (ok && !lost) { t = reach; continue; }
-    // lost him (or the circle was wrong and he was not in the close-up): look for him again, a little further on each time
-    if (moved) stuck = 0; else stuck++;
-    if (stuck > 3) { rep.gaps.push(dir > 0 ? [t, Math.min(dur, t + FOL_PROBE_MAX)] : [Math.max(0, t - FOL_PROBE_MAX), t]); rep.ended = t; return; }
-    let from = moved ? reach : +(t + dir * stuck * FOL_PROBE).toFixed(2), found = null, tp = from;
-    for (let k = 0; k <= Math.floor(FOL_PROBE_MAX / FOL_PROBE) && !folStop; k++) {
-      tp = +(from + dir * k * FOL_PROBE).toFixed(2); if (tp < 0 || tp > dur - 0.1 || past(tp, endLim)) break;
-      folSay('Looking for him at ' + fmt(tp) + '… (AI checks used: ' + folCalls + ')');
-      found = await folSearch(c, tp, refs); if (found) break;
-    }
-    if (!found) { rep.gaps.push(dir > 0 ? [from, Math.min(dur, from + FOL_PROBE_MAX)] : [Math.max(0, from - FOL_PROBE_MAX), from]); rep.ended = from; return; }
-    const gapFrom = moved ? reach : t; if (Math.abs(tp - gapFrom) > 0.3) rep.gaps.push([Math.min(gapFrom, tp), Math.max(gapFrom, tp)]);
-    putPoint(trackOf(c.id), { t: tp, x: found.x, y: found.y, rf: 1 }); renderTimeline(); t = tp; verified = tp;
+    const pts = trackOf(c.id), from = miss ? null : { t: t - dir * FOL_STEP, x: pos.x, y: pos.y };
+    if (miss) rep.gaps.push([Math.min(lastGood, t), Math.max(lastGood, t)]);
+    else for (let k = 1; k < Math.round(FOL_STEP / 0.2); k++) { const u = k / Math.round(FOL_STEP / 0.2); putPoint(pts, { t: +(from.t + dir * FOL_STEP * u).toFixed(2), x: +(from.x + (f.x - from.x) * u).toFixed(4), y: +(from.y + (f.y - from.y) * u).toFixed(4), ip: 1 }); }
+    putPoint(pts, { t: tn, x: f.x, y: f.y, ai: 1, rf: miss ? 1 : 0 });
+    if (f.conf !== 'high' && !f.number) rep.unsure.push([Math.min(lastGood, tn), Math.max(lastGood, tn)]);
+    pos = { x: f.x, y: f.y }; miss = 0; lastGood = tn;
+    try { const cr = await capAround(tn, pos, 0.16, 0.27, 300, false); prev = cr.cv.toDataURL('image/jpeg', 0.85); } catch (e) {}
+    if (rep.checks % 5 === 0) renderTimeline();
   }
 }
 // spans where he was followed -> windows -> AI suggestions -> drafts
@@ -1062,7 +1059,7 @@ async function followRun(c, pt) {
   following = true; folStop = false; folCalls = 0; gBusyPlay = true; gLast = '';
   const keep = { max: $('tmax').value, re: $('tRefind').checked }, rep = { checks: 0, fixes: 0, unsure: [], gaps: [], ended: null, notes: [] }; let err = null, made = [];
   try {
-    const maxS = Math.max(5, Math.min(180, +$('folMax').value || 60));
+    const maxS = Math.max(5, Math.min(180, +$('folMax').value || 30));
     folSay('Taking close-ups of him to compare against…'); const refs = await folRefs(pt.t, pt);
     await folDir(c, pt, +1, maxS, refs, rep); $('bStop').disabled = false;
     if (!folStop && pt.t > 1) { await seek(pt.t); await folDir(c, pt, -1, Math.min(10, maxS), refs, rep); }
@@ -1071,7 +1068,7 @@ async function followRun(c, pt) {
   $('tmax').value = keep.max; $('tRefind').checked = keep.re; following = false; gBusyPlay = false; $('bStop').disabled = true; changed(); renderTimeline(); refreshClips(); renderMomList(); gLast = '';
   const sp = folSpans(c), tot = sp.reduce((a, x) => a + (x.b - x.a), 0);
   const msg = (err ? 'Stopped: ' + err + '. ' : '') + (folStop ? 'Stopped by you. ' : '') + 'Followed him for ' + tot.toFixed(0) + ' s in ' + sp.length + ' stretch' + (sp.length === 1 ? '' : 'es') + ' (' + sp.map((x) => fmt(x.a) + '–' + fmt(x.b)).join(', ') + '). ' +
-    'The AI checked it was still him ' + rep.checks + ' time' + (rep.checks === 1 ? '' : 's') + (rep.fixes ? ' and caught the circle on the wrong skater ' + rep.fixes + '×, so those bits were dropped or re-found' : '') + '. ' +
+    'The AI looked for him in ' + rep.checks + ' frame' + (rep.checks === 1 ? '' : 's') + ', one about every ' + FOL_STEP + ' s. ' +
     (rep.gaps.length ? 'Not followed (lost, hidden or unsure): ' + fmtRanges(rep.gaps) + '. ' : '') + (rep.ended != null ? 'It stopped following at ' + fmt(rep.ended) + ' because it could not find him again. ' : '') +
     (rep.notes.length ? 'AI said: ' + rep.notes.join(' | ') + '. ' : '') + (!sp.length && !err ? 'He was lost within the first couple of seconds. Try clicking him on a frame where he is larger or clearly separate from other players, or press Follow again. ' : '') + (made.length ? made.length + ' draft note' + (made.length === 1 ? '' : 's') + ' ready to review' + (made.some((m) => m.unsure) ? ' (a few marked “check it’s him”)' : '') + '.' : 'No notes were drafted.') + (rep.windowsSkipped > 0 ? ' Some later stretches were left out to keep the cost down; run it again later in the clip.' : '');
   $('folInfo').textContent = msg; $('gStatus').textContent = msg; gLast = '';
