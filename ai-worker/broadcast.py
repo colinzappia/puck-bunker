@@ -182,6 +182,22 @@ def confirm_panels(rows, pans, cuts, panels):
     return ids
 
 
+def attach_number(row, number, x, y, score):
+    """Associate a localized digit pair with a single white upper torso."""
+    candidates = []
+    for box, white, dark, reads in row:
+        left, top, right, bottom = box
+        if white <= .11 or dark > .72:
+            continue
+        # A patch near the edge can clip the first digit or belong to
+        # a second skater. Let later views supply the missing evidence.
+        if .30 <= (x-left)/(right-left) <= .70 and .10 <= (y-top)/(bottom-top) <= .55:
+            candidates.append(reads)
+    if len(candidates) == 1:
+        reads = candidates[0]
+        reads[number] = max(score, reads.get(number, 0))
+
+
 def support(rows, pans, number, fps):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
@@ -263,6 +279,13 @@ def support(rows, pans, number, fps):
                            for word,p in reads.items())
             if conflict and reads.get(number,0)<.79:
                 break
+            # A missed detection breaks continuity. Do not transfer the
+            # marker onto a much darker uniform merely because it is close.
+            if gap > 1 and not (seeds.get(i) == k and votes[tracks[i][k]] >= 2):
+                previous = rows[last][paths[last]]
+                current = rows[i][k]
+                if previous[1]-current[1] > .22 and current[2]-previous[2] > .18:
+                    break
             delta = (center(candidate)-pos-pan)/gap
             velocity = .45*velocity+.55*delta
             screen_velocity = (center(candidate)-pos)/gap
