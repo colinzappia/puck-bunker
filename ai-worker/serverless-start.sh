@@ -1,9 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+echo "Starting PuckBunker worker"
 cd "$(mktemp -d)"
 export PB_YOLOX="$PWD/person.onnx" PB_OCR="$PWD/rec.onnx"
 python -m pip install -q --target .deps --no-cache-dir runpod 'onnxruntime-gpu==1.22.0' opencv-python-headless
+echo "Installed runtime"
 python -m pip download --no-deps rapidocr-onnxruntime==1.4.4 -q
 python -m zipfile -e rapidocr*.whl ocr
 cp ocr/rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx rec.onnx
@@ -17,4 +19,5 @@ for name in serverless broadcast combine dense evidence game identity jersey pan
     curl -fsSL --retry 2 "https://raw.githubusercontent.com/colinzappia/puck-bunker/$PB_REV/ai-worker/$name.py" -o "$name.py"
 done
 export PYTHONPATH="$PWD/.deps:${PYTHONPATH:-}"
+echo "Launching queue handler"
 exec python -u serverless.py
