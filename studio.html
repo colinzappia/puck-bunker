@@ -948,7 +948,9 @@ async function folCheck(c, t, p, refs) {                 // is the circled skate
 async function folCheck0(c, t, p, refs) {
   const q = await capAround(t, p, 0.4, 0.55, 640, true);
   const res = await folLocate({ refs, circled: true, circle_tile: 0, tiles: [{ id: 0, img: q.cv.toDataURL('image/jpeg', 0.8) }] });
-  return { circled: res.circled, found: folPick(res, [q]) };
+  const found = folPick(res, [q]); const ev = (res.matches || []).map((m) => m.evidence).filter(Boolean)[0] || '';
+  console.log('Follow check @' + t.toFixed(1) + ': circled=' + res.circled + ' visible=' + res.visible + ' found=' + JSON.stringify(found) + ' note=' + (res.note || '') + ' ev=' + ev);
+  return { circled: res.circled, found, note: (res.note || ev || '').slice(0, 140) };
 }
 async function folSearch(c, t, refs) {
   try { return await folSearch0(c, t, refs); } catch (e) { if (/expected format|unreadable|Error 5\d\d|overloaded/i.test(e.message)) return null; throw e; }
@@ -981,6 +983,8 @@ async function folDir(c, pt, dir, limit, refs, rep) {
     if (here && Math.abs(reach - verified) >= 0.6) {
       rep.checks++;
       const r = await folCheck(c, reach, here, refs);
+      if (r.circled === 'no' && !(r.found && Math.hypot((r.found.x - here.x) * 960, (r.found.y - here.y) * 540) > 45)) r.circled = r.found ? 'yes' : 'unsure';   // a bare 'no' is not enough: the AI must also say where he really is
+      if (r.note && rep.notes.length < 3) rep.notes.push(fmt(reach) + ' ' + r.note);
       if (r.circled === 'yes') verified = reach;
       else if (r.circled === 'unsure') { rep.unsure.push([Math.min(verified, reach), Math.max(verified, reach)]); verified = reach; }
       else {                                   // the circle drifted onto someone else: throw this stretch away
@@ -1056,7 +1060,7 @@ async function folNotes(c, rep) {
 const fmtRanges = (r) => r.sort((a, b) => a[0] - b[0]).map((x) => fmt(x[0]) + '–' + fmt(x[1])).join(', ');
 async function followRun(c, pt) {
   following = true; folStop = false; folCalls = 0; gBusyPlay = true; gLast = '';
-  const keep = { max: $('tmax').value, re: $('tRefind').checked }, rep = { checks: 0, fixes: 0, unsure: [], gaps: [], ended: null }; let err = null, made = [];
+  const keep = { max: $('tmax').value, re: $('tRefind').checked }, rep = { checks: 0, fixes: 0, unsure: [], gaps: [], ended: null, notes: [] }; let err = null, made = [];
   try {
     const maxS = Math.max(5, Math.min(180, +$('folMax').value || 60));
     folSay('Taking close-ups of him to compare against…'); const refs = await folRefs(pt.t, pt);
@@ -1069,7 +1073,7 @@ async function followRun(c, pt) {
   const msg = (err ? 'Stopped: ' + err + '. ' : '') + (folStop ? 'Stopped by you. ' : '') + 'Followed him for ' + tot.toFixed(0) + ' s in ' + sp.length + ' stretch' + (sp.length === 1 ? '' : 'es') + ' (' + sp.map((x) => fmt(x.a) + '–' + fmt(x.b)).join(', ') + '). ' +
     'The AI checked it was still him ' + rep.checks + ' time' + (rep.checks === 1 ? '' : 's') + (rep.fixes ? ' and caught the circle on the wrong skater ' + rep.fixes + '×, so those bits were dropped or re-found' : '') + '. ' +
     (rep.gaps.length ? 'Not followed (lost, hidden or unsure): ' + fmtRanges(rep.gaps) + '. ' : '') + (rep.ended != null ? 'It stopped following at ' + fmt(rep.ended) + ' because it could not find him again. ' : '') +
-    (!sp.length && !err ? 'He was lost within the first couple of seconds. Try clicking him on a frame where he is larger or clearly separate from other players, or press Follow again. ' : '') + (made.length ? made.length + ' draft note' + (made.length === 1 ? '' : 's') + ' ready to review' + (made.some((m) => m.unsure) ? ' (a few marked “check it’s him”)' : '') + '.' : 'No notes were drafted.') + (rep.windowsSkipped > 0 ? ' Some later stretches were left out to keep the cost down; run it again later in the clip.' : '');
+    (rep.notes.length ? 'AI said: ' + rep.notes.join(' | ') + '. ' : '') + (!sp.length && !err ? 'He was lost within the first couple of seconds. Try clicking him on a frame where he is larger or clearly separate from other players, or press Follow again. ' : '') + (made.length ? made.length + ' draft note' + (made.length === 1 ? '' : 's') + ' ready to review' + (made.some((m) => m.unsure) ? ' (a few marked “check it’s him”)' : '') + '.' : 'No notes were drafted.') + (rep.windowsSkipped > 0 ? ' Some later stretches were left out to keep the cost down; run it again later in the clip.' : '');
   $('folInfo').textContent = msg; $('gStatus').textContent = msg; gLast = '';
 }
 function followStart() {
