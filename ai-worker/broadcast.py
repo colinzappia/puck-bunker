@@ -69,23 +69,25 @@ class Numbers:
             return {}
         gray = cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
         output = {}
+        patches = []
         for angle in (0, -22, 22):
             mat = cv2.getRotationMatrix2D((w/2,h*.27),angle,1)
             img = cv2.warpAffine(gray,mat,(w,h),borderMode=cv2.BORDER_REPLICATE)
             for left,top,right,bot in ((.15,.1,.9,.46),(.28,.15,.77,.42)):
                 patch = img[int(h*top):int(h*bot),int(w*left):int(w*right)]
                 patch = cv2.resize(patch,(56,48),interpolation=cv2.INTER_CUBIC)
-                tensor = np.repeat(patch[None,None],3,axis=1).astype('float32')/127.5-1
-                rows = self.reader.net.run(None,{self.reader.input:tensor})[0][0]
-                word,prev,conf = '',0,1.
-                for row in rows:
-                    k = int(row.argmax())
-                    if k and k!=prev:
-                        word += self.reader.chars[k]
-                        conf = min(conf,float(row[k]))
-                    prev = k
-                if word.isascii() and word.isdigit() and len(word)<=2 and conf>=.7:
-                    output[word] = max(output.get(word,0),round(conf,4))
+                patches.append(patch)
+        tensor = np.repeat(np.stack(patches)[:,None],3,axis=1).astype('float32')/127.5-1
+        for rows in self.reader.net.run(None,{self.reader.input:tensor})[0]:
+            word,prev,conf = '',0,1.
+            for row in rows:
+                k = int(row.argmax())
+                if k and k!=prev:
+                    word += self.reader.chars[k]
+                    conf = min(conf,float(row[k]))
+                prev = k
+            if word.isascii() and word.isdigit() and len(word)<=2 and conf>=.7:
+                output[word] = max(output.get(word,0),round(conf,4))
         return output
 
 

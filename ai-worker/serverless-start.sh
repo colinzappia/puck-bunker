@@ -15,9 +15,10 @@ c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  person.onnx
 48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b  rec.onnx
 SUM
 [[ "$PB_REV" =~ ^[0-9a-f]{40}$ ]]
-for name in serverless broadcast combine dense evidence game identity jersey panel_reads recover reel track; do
+for name in serverless period_job broadcast combine dense evidence game identity jersey panel_reads recover reel track; do
     curl -fsSL --retry 2 "https://raw.githubusercontent.com/colinzappia/puck-bunker/$PB_REV/ai-worker/$name.py" -o "$name.py"
 done
 export PYTHONPATH="$PWD/.deps:${PYTHONPATH:-}"
 echo "Launching queue handler"
+if [[ "${PB_PERIOD_JOB:-0}" == 1 ]]; then exec python -u period_job.py; fi
 exec python -u serverless.py
