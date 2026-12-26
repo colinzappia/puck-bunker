@@ -1,6 +1,7 @@
 {
   "name": "puck-bunker",
   "private": true,
+  "scripts": { "vercel-build": "node scripts/check-studio-worker.cjs" },
   "dependencies": {
     "pg": "8.16.3"
   }
