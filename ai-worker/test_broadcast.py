@@ -11,6 +11,28 @@ def person(x, number=None, team=.5):
 
 
 class Broadcast(unittest.TestCase):
+    def test_resume_across_cut(self):
+        from unittest.mock import patch
+        import cv2
+        from broadcast import scan
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)/'cache'
+            src = Path(tmp)/'test.mp4'
+            out = cv2.VideoWriter(str(src),cv2.VideoWriter_fourcc(*'mp4v'),5,(80,80))
+            for i in range(304):
+                out.write(np.full((80,80,3),0 if i<300 else 255,np.uint8))
+            out.release()
+            with patch('broadcast.Detector'), patch('broadcast.Numbers'), \
+                 patch('broadcast.observe',return_value=[]) as detect, \
+                 patch('broadcast.camera',return_value=[0,0]):
+                original = scan(src,None,None,cache=cache)
+                self.assertEqual(original['cuts'],[300])
+                (cache/'00000300.json').write_text('{')
+                detect.reset_mock()
+                resumed = scan(src,None,None,cache=cache)
+                self.assertEqual(detect.call_count,4)
+                self.assertEqual(original,resumed)
+
     def track(self,rows):
         return support(rows,[[0,0]]*len(rows),'19',5)[0]
 

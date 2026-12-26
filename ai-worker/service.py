@@ -84,7 +84,7 @@ def history(user=Depends(owner)):
     with database() as db:
         rows = db.execute("""SELECT id,number,state,progress,seconds,cost,attempt
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
-    return {'enabled':accepting(), 'jobs':[dict(row) for row in rows]}
+    return {'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
 
 
 @app.middleware("http")
@@ -92,6 +92,74 @@ async def private_response(request, call_next):
     response = await call_next(request)
     response.headers['Cache-Control'] = 'private, no-store'
     return response
+
+
+BLOCK = 16 * 1024**2
+
+
+def append_block(user, digest, number, reel, size, offset, data):
+    """Single-host protocol. Empty requests probe or finalize after a lost response."""
+    import fcntl
+    import hashlib
+    from combine import source_key
+    key = hashlib.sha256(repr((user,digest,number,reel,size)).encode()).hexdigest()[:32]
+    folder = root()/key
+    folder.mkdir(mode=0o700, exist_ok=True)
+    with (folder/'upload.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with database() as db:
+            existing = db.execute('SELECT owner FROM jobs WHERE id=?',(key,)).fetchone()
+        if existing:
+            if existing['owner'] != user:
+                raise HTTPException(404)
+            return dict(id=key, offset=size)
+        video = folder/'source.mp4'
+        current = video.stat().st_size if video.exists() else 0
+        if current != size and current % BLOCK:
+            # A killed writer can leave an incomplete block.
+            current -= current % BLOCK
+            with video.open('r+b') as out:
+                out.truncate(current)
+        if data and offset == current:
+            if len(data) != min(BLOCK,size-current) or (not offset and data[4:8]!=b'ftyp'):
+                raise HTTPException(400)
+            with video.open('ab') as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            current += len(data)
+        if current != size:
+            return dict(offset=current)
+        if source_key(video) != digest:
+            video.unlink()
+            raise HTTPException(422)
+        if not accepting():
+            raise HTTPException(503)
+        with database() as db:
+            db.execute("INSERT INTO jobs(id,owner,number,reel,state) VALUES(?,?,?,?,'queued')",
+                       (key,user,number,reel))
+        return dict(id=key, offset=size)
+
+
+@app.post('/jobs/upload')
+async def upload(request: Request, digest: str = Query(pattern='^[a-f0-9]{64}$'),
+                 number: str = Query(pattern='^[0-9]{1,2}$'), reel: bool = True,
+                 size: int = Query(ge=12), offset: int = Query(ge=0), user=Depends(owner)):
+    from starlette.concurrency import run_in_threadpool
+    if not accepting():
+        raise HTTPException(503)
+    if size > int(os.getenv('PB_MAX_BYTES', 2**31)):
+        raise HTTPException(413)
+    from starlette.requests import ClientDisconnect
+    data = bytearray()
+    try:
+        async for part in request.stream():
+            if len(data)+len(part)>BLOCK:
+                raise HTTPException(413)
+            data.extend(part)
+    except ClientDisconnect:
+        raise HTTPException(499) from None
+    return await run_in_threadpool(append_block,user,digest,number,reel,size,offset,data)
 
 
 @app.post('/jobs', status_code=202)

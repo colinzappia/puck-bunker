@@ -363,7 +363,10 @@ def observe(frame, detect, read):
     return dedup(row)
 
 
-def scan(video, detector, reader, device='cpu', progress=None):
+def scan(video, detector, reader, device='cpu', progress=None, cache=None):
+    """Checkpoint raw evidence before any number association or track linking."""
+    import json
+    from game import write_json
     cv2.setNumThreads(2)
     detect,read = Detector(detector,device),Numbers(reader,device)
     cap = cv2.VideoCapture(str(video))
@@ -376,26 +379,64 @@ def scan(video, detector, reader, device='cpu', progress=None):
         if not 4<=fps<=120 or not cap.isOpened():
             raise ValueError('Expected constant rate video at 4–120 fps')
         stride = max(1,int(fps/5))
+        if total <= 0 and cache is not None:
+            raise ValueError('Checkpointing requires an indexed MP4')
+        block = max(1, round(fps * 60 / stride))
+        samples = (total + stride - 1) // stride
+        if cache is not None:
+            cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         count = 0
+        last_progress = None
+        saved = None
         while cap.grab():
             index = count
             count += 1
             if index%stride:
                 continue
-            ok,frame = cap.retrieve()
-            if not ok:
-                raise ValueError('Undecodable frame')
-            h,w = frame.shape[:2]
-            gray = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-            # Match grayscale decoding across image and video inputs.
-            if prev is not None and cv2.absdiff(cv2.resize(prev,(64,36)),cv2.resize(gray,(64,36))).mean()>42:
-                cuts.append(len(rows))
-            pans.append(camera(prev,gray) if prev is not None else [0,0])
-            rows.append(observe(frame,detect,read))
-            panels.append(enhance(frame,rows[-1],read.reader))
-            prev = gray
+            i = len(rows)
+            if cache is not None and i % block == 0:
+                path = cache / f'{i:08d}.json'
+                pending = []
+                saved = None
+                if path.exists():
+                    try:
+                        part = json.loads(path.read_text())
+                        if part['start'] == i and len(part['items']) == min(block, samples-i):
+                            saved = part['items']
+                    except (ValueError, KeyError, TypeError):
+                        pass  # Recompute an unreadable checkpoint.
+            # Decode sequentially even on retry. The last gray frame of each
+            # cached block is needed for cut detection and camera compensation.
+            if saved is None or i % block == len(saved)-1:
+                ok,frame = cap.retrieve()
+                if not ok:
+                    raise ValueError('Undecodable frame')
+                h,w = frame.shape[:2]
+                gray = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+            if saved is not None:
+                row, panel, pan, cut = saved[i % block]
+            else:
+                cut = prev is not None and bool(cv2.absdiff(
+                    cv2.resize(prev,(64,36)),cv2.resize(gray,(64,36))).mean()>42)
+                pan = camera(prev,gray) if prev is not None else [0,0]
+                row = observe(frame,detect,read)
+                panel = enhance(frame,row,read.reader)
+                if cache is not None:
+                    pending.append([row,panel,pan,cut])
+                    if len(pending) == block or i+1 == samples:
+                        write_json(path,dict(start=i+1-len(pending),items=pending))
+            if cut:
+                cuts.append(i)
+            pans.append(pan)
+            rows.append(row)
+            panels.append(panel)
+            if saved is None or i % block == len(saved)-1:
+                prev = gray
             if progress and total>0:
-                progress(min(74,15+int(59*count/total)))
+                percent = min(74,15+int(59*count/total))
+                if percent != last_progress:
+                    progress(percent)
+                    last_progress = percent
         if not count or (total>0 and total!=count):
             raise ValueError('Empty or truncated video')
     finally:
@@ -446,7 +487,7 @@ def resolve(video, observations, number):
     return result
 
 
-def analyze(video,folder,number,weights,ocr,device='cpu',progress=None):
+def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None):
     """Run locally or inside an isolated job attempt, without manual seeds."""
     import hashlib
     from pathlib import Path
@@ -459,13 +500,18 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None):
     code = hashlib.sha256()
     for name in ('broadcast.py','panel_reads.py','combine.py','dense.py','jersey.py','evidence.py'):
         code.update(Path(__file__).with_name(name).read_bytes())
-    observations = scan(video,weights,ocr,device,progress)
+    fingerprints = [source,source_key(weights),source_key(ocr),None]
+    cache = None
+    if cache_root is not None:
+        key = repr((fingerprints,code.hexdigest(),device,cv2.__version__))
+        cache = cache_root / hashlib.sha256(key.encode()).hexdigest()
+    observations = scan(video,weights,ocr,device,progress,cache)
     result = resolve(video,observations,number)
     if result['source_key']!=source:
         raise ValueError('Source changed during processing')
     manifest = dict(method=result['method'],video=video.name,number=number,code=code.hexdigest(),
                     stride=observations['stride'],device=device,
-                    fingerprints=[source,source_key(weights),source_key(ocr),None])
+                    fingerprints=fingerprints)
     write_json(folder/'manifest.json',manifest)
     write_json(folder/'detections.json',observations)
     write_json(folder/'studio.json',result)
@@ -483,6 +529,7 @@ if __name__=='__main__':
     parser.add_argument('--number',required=True)
     parser.add_argument('--weights',type=Path,required=True)
     parser.add_argument('--ocr',type=Path,required=True)
+    parser.add_argument('--cache-root',type=Path,help='Private directory for resumable detection blocks')
     parser.add_argument('--device',choices=['cpu','cuda'],default='cpu')
     args=parser.parse_args()
     result=analyze(**vars(args))

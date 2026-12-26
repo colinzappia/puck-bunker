@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check=True,
     )
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
-    for mode in ["denied", "offline", "online"] + (
+    for mode in ["denied", "offline", "online", "resume"] + (
         (["saved"] if len(sys.argv) > 1 else [])
         + (["queue"] if len(sys.argv) == 4 else [])
     ):
@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     json={
                         "admin": True,
                         "serverless": mode == "queue",
-                        "dedicatedWorker": mode == "online",
+                        "dedicatedWorker": mode in ("online","resume"),
                         "archive": {
                             "bytes": 849367349,
                             "number": "12",
@@ -79,12 +79,22 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 )
             if (
                 url.startswith("https://engine.puckbunker.com/jobs")
-                and mode == "online"
+                and mode in ("online","resume")
             ):
                 if route.request.method == "POST":
+                    if mode == "resume":
+                        assert "/jobs/upload?" in url
+                        if not route.request.post_data_buffer:
+                            return route.fulfill(json={"offset": 12})
+                        assert "offset=12" in url
+                        uploads.append(small.read_bytes()[:12]+route.request.post_data_buffer)
+                        return route.fulfill(json={"id":"f"*32,"offset":small.stat().st_size})
                     uploads.append(route.request.post_data_buffer)
                     return route.fulfill(json={"id": "f" * 32})
                 if name == "jobs":
+                    if mode == "resume":
+                        return route.fulfill(json={"jobs": [], "enabled": True,
+                                                   "blockBytes": 16777216,"maxBytes": 2**33})
                     return route.fulfill(json={"jobs": [], "enabled": True})
                 if name == "studio.json":
                     import hashlib
@@ -137,7 +147,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#report button")
                 page.click("#reject")
                 assert "Test note" not in page.inner_text("#report")
-        assert uploads == ([sample.read_bytes()] if mode in ("online", "queue") else [])
+        assert uploads == ([sample.read_bytes()] if mode in ("online", "resume", "queue") else [])
         assert not errors, errors
         page.close()
         print(mode, "passed", flush=True)

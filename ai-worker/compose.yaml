@@ -14,6 +14,7 @@ x-common: &common
     PB_ACCEPT_JOBS: ${PB_ACCEPT_JOBS:-0}
     PB_REQUIRE_HEARTBEAT: '1'
     PB_TIMEOUT: ${PB_TIMEOUT:-21600}
+    PB_MAX_BYTES: ${PB_MAX_BYTES:-2147483648}
 
 services:
   api:

@@ -14,6 +14,31 @@ from rink import trajectory
 
 
 class Engine(unittest.TestCase):
+    @patch('service.BLOCK', 16)
+    def test_resume(self):
+        from combine import source_key
+        src = root()/'fixture.mp4'
+        data = b'1234ftyp'+bytes(20)
+        src.write_bytes(data)
+        url = '/jobs/upload?number=12&size=28&digest='+source_key(src)+'&offset='
+        send = lambda offset, body=b'': self.client.post(url+str(offset),content=body)
+        self.assertEqual(send(0).status_code,401)
+        app.dependency_overrides[owner] = lambda:'A'
+        self.assertEqual(send(0,data).status_code,413)
+        self.assertEqual(send(0,data[:16]).json(),{'offset':16})
+        self.assertEqual(send(0,data[:16]).json(),{'offset':16})
+        app.dependency_overrides[owner] = lambda:'B'
+        self.assertEqual(send(0).json(),{'offset':0})
+        app.dependency_overrides[owner] = lambda:'A'
+        self.assertEqual(send(16,b'x'*12).status_code,422)
+        self.assertIsNone(claim())
+        self.assertEqual(send(0).json(),{'offset':0})
+        send(0,data[:16])
+        row = send(16,data[16:]).json()
+        self.assertEqual(send(0).json(),row)
+        self.assertEqual(claim()['id'],row['id'])
+        self.assertIsNone(claim())
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

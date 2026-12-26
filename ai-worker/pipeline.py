@@ -25,7 +25,8 @@ def pipeline(folder, number, reel):
     if os.getenv('PB_YOLOX'):
         from broadcast import analyze
         result = analyze(video,folder/'analysis',number,model('PB_YOLOX'),model('PB_OCR'),
-                         os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent))
+                         os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent),
+                         cache_root=folder.parent/'scan-cache')
     else:
         result = review_game(video,folder/'analysis',model('PB_YOLO'),number,
                              int(os.getenv('PB_STRIDE','3')),

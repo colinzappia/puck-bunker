@@ -42,6 +42,11 @@ async function init(){
   try{
     const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
+    if(online && history.blockBytes===16777216 && Number.isSafeInteger(history.maxBytes)){
+      access.blockBytes=history.blockBytes;
+      access.maxBytes=history.maxBytes;
+      $('meta').textContent='MP4 · Resumable up to '+(history.maxBytes/2**30).toFixed(1)+' GiB';
+    }
     for(const row of history.jobs){
       if(!/^[a-f0-9]{32}$/.test(row.id))continue;
       $('history').hidden=false;
@@ -75,7 +80,7 @@ async function choose(next){
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
   $('drop').classList.remove('ready');video.hidden=true;
   $('filename').textContent=next.name;$('meta').textContent='Choose another MP4';ready();
-  if(!/\.mp4$/i.test(next.name)||!next.size||next.size>2**31)return tell('Choose a nonempty MP4 up to 2 GB.');
+  if(!/\.mp4$/i.test(next.name)||!next.size||next.size>(access.maxBytes||2**31))return tell('Choose a nonempty MP4 within the upload limit.');
   file=next;
   if(!online && next.size!==access.archive?.bytes){
     return tell('No saved analysis for this file. Choose the original Ottawa first-period MP4.');
@@ -160,17 +165,55 @@ async function checkClip(ticket){
   }
 }
 
+let transfer;
+async function uploadGame(){
+  transfer=new AbortController();
+  $('cancel').textContent='Pause upload';
+  $('cancel').hidden=false;
+  try{return await transferBlocks(transfer.signal);}
+  finally{
+    transfer=null;
+    $('cancel').hidden=true;
+    $('cancel').textContent='Cancel';
+  }
+}
+async function transferBlocks(signal){
+  const params=new URLSearchParams({digest,size:file.size,number:$('number').value,reel:$('reel').checked});
+  let offset=0, probe=true;
+  for(;;){
+    const body=probe?null:file.slice(offset,offset+access.blockBytes);
+    // The final block can commit the job even if the client disconnects.
+    if(body && offset+body.size===file.size){
+      $('cancel').hidden=true;
+      tell('Finishing upload and verifying the file…');
+    }
+    const row=await (await request('/engine/jobs/upload?'+params+'&offset='+offset,{method:'POST',body,signal})).json();
+    if(row.id && row.offset===file.size)return row;
+    if(!Number.isSafeInteger(row.offset)||row.offset<0||row.offset>=file.size||
+       (!probe && row.offset<=offset))throw Error('Invalid upload offset.');
+    offset=row.offset;
+    probe=false;
+    $('progress').value=Math.floor(100*offset/file.size);
+    tell('Private upload · '+$('progress').value+'% · Select the same file and options to resume.');
+  }
+}
+
 $('setup').onsubmit=async e=>{
   e.preventDefault();if($('start').disabled)return;
   if(archive?.number===$('number').value){job=null;return review(archive);}
   if(!online)return;
   if(access.serverless)return submitClip();
+  $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
   try{
-    const data=await (await request('/engine/jobs?number='+$('number').value+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
+    const data=access.blockBytes?await uploadGame():await (await request('/engine/jobs?number='+$('number').value+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
     if(!/^[a-f0-9]{32}$/.test(data.id))throw Error('Invalid job response.');
     job=data.id;poll();
-  }catch(e){busy(false);tell(e.message);}
+  }catch(e){
+    busy(false);
+    tell(access.blockBytes?(e.name==='AbortError'?'Upload paused.':e.message)+
+      ' Start again with the same file and options to resume.':e.message);
+  }
 };
 async function poll(){
   clearTimeout(timer);busy(true);$('retry').hidden=$('cancel').hidden=true;
@@ -192,6 +235,7 @@ async function poll(){
 }
 for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   clearTimeout(timer);
+  if(transfer){transfer.abort();return;}
   if(gpuJob){
     $('retry').hidden=true;
     if(action==='retry')return checkClip(gpuJob);
