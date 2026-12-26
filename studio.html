@@ -197,16 +197,17 @@
           <strong class="eyebrow">AI Scouting · Admin beta</strong>
           <a class="btn sm" href="studio.html">Manual Studio</a>
         </div>
-        <small>White jerseys only. Verify the player in each sequence before adding it to a report.</small>
+        <small><span id="engineColours">White jerseys.</span> Verify the player in each sequence before adding it to a report.</small>
         <div class="row">
           <button class="btn" id="enginePick">1 · Choose footage</button>
           <button class="btn" id="enginePlayer">2 · Player details</button>
-          <button class="btn primary" id="engineImport">3 · Import tracking JSON</button>
+          <button class="btn sm" id="engineImport">Import existing tracking JSON</button>
           <button class="btn" id="engineReport">4 · Review report</button>
         </div>
         <div class="row" id="engineRemote" hidden>
           <label><input type="checkbox" id="engineReel" checked> Create silent reel</label>
-          <button class="btn primary" id="engineStart" disabled>Start analysis</button>
+          <button class="btn primary" id="engineStart" disabled>3 · Start analysis</button>
+          <button class="btn sm" id="enginePause" hidden>Pause upload</button>
         </div>
         <div class="row">
           <select hidden id="engineHistory" aria-label="Analysis history"><option value="">Recent analyses</option></select>
@@ -490,13 +491,22 @@ async function sourceKey(file) {
   const hash = await crypto.subtle.digest('SHA-256',new Uint8Array(blocks));
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
+function engineColour(value) {
+  const white = /\bwhite\b/i.test(value), maroon = /\bmaroon\b/i.test(value);
+  return white===maroon ? null : white ? 'white' : 'maroon';
+}
+function matchesEvidence(e,player) {
+  return e.number===player.number.trim() && engineColour(player.colour)===
+    (e.method==='broadcast_maroon_v1' ? 'maroon' : 'white');
+}
 function candidateReview(r, c, player, digest) {
   if ('source_key' in r && (!/^[a-f0-9]{64}$/.test(digest) || r.source_key!==digest))
     throw Error('The selected video differs from the analysed file.');
   const sparse = r.method==='adaptive_white_v1' && !!r.source_key &&
     r.coordinate==='box_center' && r.stride===5 && r.fps===30;
+  const maroon = r.method==='broadcast_maroon_v1' && r.colour==='maroon' && /^[0689]$/.test(r.number);
   const original = (r.method === 'white_blue_v1' ||
-    (r.method==='broadcast_white_v2' && !!r.source_key && r.stride===1)) && r.coordinate === 'box_center' && r.video === c.name;
+    ((maroon || r.method==='broadcast_white_v2') && !!r.source_key && r.stride===1)) && r.coordinate === 'box_center' && r.video === c.name;
   const jersey = r.method === 'blue_white_19' && r.coordinate === 'digit_center' &&
     r.number === '19' && r.stride === 1 && /^[a-f0-9]{64}$/.test(digest) && r.sha256 === digest;
   if (!(original || jersey || sparse) || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
@@ -504,7 +514,8 @@ function candidateReview(r, c, player, digest) {
       !Number.isSafeInteger(r.frames) || !Number.isSafeInteger(r.stride) || r.stride < 1 ||
       Math.abs(r.frames / r.fps - c.duration) > .1 ||
       !/^\d{1,2}$/.test(r.number) || r.number !== player.number.trim() ||
-      !/\bwhite\b/i.test(player.colour)) throw Error('Check the linked video, number and white jersey colour.');
+      !matchesEvidence(r,player) || (r.colour!==undefined && r.colour!==engineColour(player.colour)))
+    throw Error('Check the linked video, number and jersey colour.');
   const moments = [], points = [];
   let prev;
   for (const p of r.points) {
@@ -515,14 +526,14 @@ function candidateReview(r, c, player, digest) {
       throw Error('Invalid candidate points.');
     const t = p.frame / r.fps;
     if (!prev || (sparse ? p.frame-prev.frame>22 : p.frame !== prev.frame + r.stride) || prev.track_id !== p.track_id ||
-        ((sparse || r.method==='broadcast_white_v2') && t-moments[moments.length-1].start>=(sparse ? 8 : 4)))
+        ((sparse || maroon || r.method==='broadcast_white_v2') && t-moments[moments.length-1].start>=(sparse ? 8 : 4)))
       moments.push({id:uid(),clip:c.id,start:t,candidate:sparse || r.stride===1,tag:'~',cat:'Other',approved:false,
         note:'Candidate only. Verify identity and shift boundaries.',slow:false,freeze:null,arrow:null,ai:null});
     if (sparse) (moments[moments.length-1].sampleFrames ??= []).push(p.frame);
     const until = Math.min(c.duration, (p.frame+1)/r.fps);
     if (until <= t) throw Error('Candidate outside clip.');
     moments[moments.length-1].end = until;
-    points.push({t,x:p.x,y:p.y,until});
+    points.push({t,x:p.x,y:p.y,until,number:r.number,method:r.method,track:p.track_id});
     prev = p;
   }
   return {points,moments};
@@ -539,7 +550,7 @@ async function importCandidates(result,c) {
   try {
     const linked = c.file;
     let digest;
-    if (result.source_key && ['adaptive_white_v1','broadcast_white_v2','white_blue_v1'].includes(result.method)) {
+    if (result.source_key && ['adaptive_white_v1','broadcast_maroon_v1','broadcast_white_v2','white_blue_v1'].includes(result.method)) {
       toast('Checking local video against the analysis…');
       digest = await sourceKey(linked);
     } else if (result.method === 'blue_white_19') {
@@ -549,11 +560,11 @@ async function importCandidates(result,c) {
     }
     if (c !== curClip() || c.file !== linked || tracking || rendering || S.tracks[c.id]?.length)
       return toast('Use an idle clip with no existing tracking points.');
-    if (result.method==='adaptive_white_v1' && $('enginePanel').hidden)
+    if (['adaptive_white_v1','broadcast_maroon_v1'].includes(result.method) && $('enginePanel').hidden)
       throw Error('Open AI Scouting from Admin to review this file.');
     const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
-    if (!confirm('Add '+moments.length+' unapproved review moments for white #'+result.number+'? Check the team and identity before approving.')) return;
+    if (!confirm('Add '+moments.length+' unapproved review moments for '+engineColour(S.player.colour)+' #'+result.number+'? Check the team and identity before approving.')) return;
     if (result.source_key) for (const m of moments) {
       m.evidence = {source:result.source_key, start:m.start, end:m.end, fps:result.fps,
         number:result.number, method:result.method,
@@ -576,16 +587,18 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     if (!response.ok) throw Error('Access denied');
     const access = await response.json();
     if (access.admin!==true || await token()!==auth) return;
+    dedicatedWorker=access.dedicatedWorker===true;
     $('enginePanel').hidden=false;
     $('engineDraft').hidden=access.drafts!==true;
     await historyList();
   };
-  let job = '', timer;
+  let job = '', timer, dedicatedWorker=false, maroonEnabled=false, blockBytes=0, maxBytes=0, uploading=false, pause=false;
+  $('enginePause').onclick=()=>{ pause=true; message('Pausing after this block…'); };
   const message = text => $('engineState').textContent = text;
   async function request(path, options={}) {
     const auth = await token();
     if (!auth) throw Error('Sign in to Studio.');
-    const response = await fetch('/engine/jobs'+path, {...options, redirect:'error',
+    const response = await fetch((dedicatedWorker?'https://engine.puckbunker.com/jobs':'/engine/jobs')+path, {...options, redirect:'error',
       cache:'no-store',headers:{Authorization:'Bearer '+auth}});
     if (!response.ok) throw Error('Engine request failed ('+response.status+').');
     return response;
@@ -602,11 +615,15 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     $('engineStart').disabled=true;
     try {
       const data=await (await request('')).json();
+      maroonEnabled=data.maroon===true;
+      blockBytes=Number.isSafeInteger(data.blockBytes) && data.blockBytes>0 ? data.blockBytes : 0;
+      maxBytes=Number.isSafeInteger(data.maxBytes) ? data.maxBytes : 0;
+      $('engineColours').textContent=maroonEnabled ? 'White jerseys or experimental maroon #0, #6, #8 and #9 at 30 fps.' : 'White jerseys.';
       $('engineRemote').hidden=false;
       menu.hidden=false;
       menu.replaceChildren(new Option('Recent analyses ('+data.jobs.length+')',''));
       for (const item of data.jobs) {
-        menu.add(new Option('White #'+item.number+' · '+item.state+' · '+item.id.slice(0,8),item.id));
+        menu.add(new Option((item.colour==='maroon'?'Maroon':'White')+' #'+item.number+' · '+item.state+' · '+item.id.slice(0,8),item.id));
       }
       menu.value=job;
       $('engineStart').disabled=data.enabled!==true;
@@ -647,13 +664,53 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
   }
   action('engineStart', async () => {
     const clip = curClip(), number = S.player.number.trim();
-    if (!clip?.file || !/^\d{1,2}$/.test(number) || !/\bwhite\b/i.test(S.player.colour))
-      throw Error('Link an MP4 and set a white jersey player and number.');
-    if (!confirm('Upload this clip to the private analysis worker for white #'+number+'?')) return;
-    message('Uploading privately…');
-    const response = await request('?number='+number+'&reel='+$('engineReel').checked,
-      {method:'POST',body:clip.file});
-    job = (await response.json()).id;
+    const colour=engineColour(S.player.colour);
+    if (!clip?.file || !/^\d{1,2}$/.test(number) || !colour)
+      throw Error('Link an MP4 and enter a jersey number and one jersey colour.');
+    if (colour==='maroon' && (!maroonEnabled || !/^[0689]$/.test(number)))
+      throw Error('Maroon analysis is unavailable for this player.');
+    if (uploading) return;
+    const file=clip.file, block=blockBytes;
+    if (maxBytes && file.size>maxBytes) throw Error('This worker accepts up to '+Math.floor(maxBytes/1048576)+' MiB per video.');
+    if (!confirm('Upload this clip to the private analysis worker for '+colour+' #'+number+'?')) return;
+    const query='?number='+number+'&colour='+colour+'&reel='+$('engineReel').checked;
+    uploading=true; pause=false;
+    const controls=['engineHistory','engineResume','engineReel','engineRetry','engineReview','engineSave'];
+    for (const id of controls) $(id).disabled=true;
+    try {
+      message('Uploading privately…');
+      if (block && file.size>block) {
+        message('Checking the video for a previous upload…');
+        const digest=await sourceKey(file);
+        const path='/upload'+query+'&size='+file.size+'&digest='+digest+'&offset=';
+        const send=async (offset,body)=> (await request(path+offset,{method:'POST',body})).json();
+        let state=await send(0,null);
+        while (!state.id) {
+          const offset=state.offset;
+          if (!Number.isSafeInteger(offset) || offset<0 || offset>=file.size || offset%block)
+            throw Error('Invalid upload position.');
+          if (pause) { message('Upload paused. Start analysis again with the same file and options to resume.'); return; }
+          const percent=Math.floor(100*offset/file.size);
+          message('Uploading privately · '+percent+'%');
+          $('engineProgress').hidden=false;
+          $('engineProgress').value=percent;
+          const end=Math.min(offset+block,file.size);
+          $('enginePause').hidden=end===file.size;
+          state=await send(offset,file.slice(offset,end));
+          if (state.offset<end) throw Error('Upload stopped before this block was saved.');
+        }
+        if (state.offset!==file.size) throw Error('Incomplete upload.');
+        job=state.id;
+      } else {
+        job=(await (await request(query,{method:'POST',body:file})).json()).id;
+      }
+    } catch (err) {
+      throw Error(err.message+(block && file.size>block ? ' Start again with the same file and options to resume.' : ''));
+    } finally {
+      uploading=false;
+      $('enginePause').hidden=$('engineProgress').hidden=true;
+      for (const id of controls) $(id).disabled=false;
+    }
     sessionStorage.setItem('pbEngineJob',job);
     await historyList();
     await refreshJob();
@@ -674,7 +731,7 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
   action('engineDraft',async()=>{
     const c = curClip();
     if (!c?.file || tracking || rendering) throw Error('Open an idle, linked clip.');
-    const list = S.moments.filter(m=>m.clip===c.id && m.evidence && m.identityChecked && !m.ai && !m.approved);
+    const list = S.moments.filter(m=>m.clip===c.id && m.evidence && matchesEvidence(m.evidence,S.player) && m.identityChecked && !m.ai && !m.approved);
     if (!list.length) throw Error('Confirm identity in the moment editor first.');
     if (!confirm('Send frames for '+list.length+' reviewed intervals to Claude? This may incur API charges.')) return;
     const digest = await sourceKey(c.file);
@@ -718,7 +775,11 @@ function trailPoints(pts, t, seconds) {
   // interp may already be showing the next segment near a gap.
   if (pts[lo] && pts[lo].t - pts[last].t > GAP && pts[lo].t - t <= t - pts[last].t) return [];
   let first = last;
-  while (first > 0 && pts[first-1].t >= t - seconds && pts[first].t - pts[first-1].t <= GAP) first--;
+  while (first > 0 && pts[first-1].t >= t - seconds && pts[first].t - pts[first-1].t <= GAP) {
+    const prior=pts[first-1], current=pts[first];
+    if (prior.track!==current.track || (prior.until!=null && current.t>prior.until+1e-6)) break;
+    first--;
+  }
   return pts.slice(first, lo);
 }
 
@@ -746,7 +807,7 @@ $('still').onclick = () => {
 
 function drawMarks(ctx, W, H, cid, t, m) {
   const p = interp(S.tracks[cid], t);
-  if (p) {
+  if (p && (!p.method || matchesEvidence(p,S.player))) {
     const r = Math.max(10, S.circle * W);
     const x = p.x * W, y = p.y * H;
     if (S.trail) {
@@ -1567,7 +1628,7 @@ function renderMomList() {
 function readyToApprove(m) {
   if (!m.evidence) return true;
   const e=m.evidence;
-  return m.identityChecked && e.number===S.player.number.trim() && /\bwhite\b/i.test(S.player.colour) &&
+  return m.identityChecked && matchesEvidence(e,S.player) &&
     m.start>=e.start && m.end<=e.end && m.end>m.start && m.note.trim() &&
     m.note!=='Candidate only. Verify identity and shift boundaries.';
 }
@@ -1587,6 +1648,7 @@ function renderMomEdit() {
     '<div class="row"><button class="btn sm" id="mPlay">▶ Play moment</button><button class="btn sm" id="mAi">AI suggest</button>' +
     '<label style="font-size:12px"><input type="checkbox" id="mOk"' + (m.approved ? ' checked' : '') + '> <b>approved</b></label>' +
     '<button class="btn sm danger" id="mDel" style="margin-left:auto">Delete</button></div>' +
+    (m.evidence ? '<button class="btn sm danger" id="rejectIdentity">Wrong player · remove marker and moment</button>' : '') +
     '<div id="aiOut"></div>';
   $('mTag').value = m.tag; $('mCat').value = m.cat;
   const bind = (id, fn, ev) => $(id).addEventListener(ev || 'input', fn);
@@ -1614,6 +1676,16 @@ function renderMomEdit() {
   if ($('mNoArrow')) $('mNoArrow').onclick = () => { m.arrow = null; changed(); renderMomEdit(); };
   $('mPlay').onclick = async () => { await loadClipIf(m.clip); await seek(m.start); v.playbackRate = m.slow ? 0.5 : parseFloat($('speed').value); v.play(); const stop = () => { if (v.currentTime >= m.end || v.paused) { v.pause(); v.playbackRate = parseFloat($('speed').value); clearInterval(iv); } }; const iv = setInterval(stop, 40); };
   $('mDel').onclick = () => { if (confirm('Delete this moment?')) { S.moments = S.moments.filter((x) => x !== m); selMoment = null; changed(); refreshAll(); } };
+  if (m.evidence) $('rejectIdentity').onclick = () => {
+    if (tracking || rendering || scanning || sugRunning) return toast('Wait for processing to finish.');
+    const e=m.evidence;
+    if (!confirm('Remove this candidate and its original markers from '+fmt(e.start)+' to '+fmt(e.end)+'?')) return;
+    S.tracks[m.clip]=(S.tracks[m.clip]||[]).filter(p=>p.until==null || p.t<e.start || p.t>=e.end);
+    S.moments=S.moments.filter(x=>x!==m);
+    selMoment=null;
+    $('repOut').replaceChildren();
+    changed(); refreshAll();
+  };
   $('mAi').onclick = () => aiMoment(m);
   if (m.ai) showAi(m);
   function upd() { changed(); renderMomList(); renderTimeline(); }
@@ -1638,12 +1710,12 @@ async function draftEvidence(m,c,digest) {
   const valid = () => curClip()===c && S.moments.includes(m) && m.identityChecked &&
     !tracking && !rendering && !m.approved && !m.ai && digest===e.source &&
     e.start===m.start && e.end===m.end && number===e.number && S.player.number.trim()===number &&
-    /\bwhite\b/i.test(S.player.colour);
+    matchesEvidence(e,S.player);
   const check = () => { if (!valid()) throw Error('Review clip, player and interval again.'); };
   check();
   const frames = [], sequence = [];
   for (let i=0; i<Math.min(6,e.samples); i++) {
-    const index = e.method==='adaptive_white_v1' && e.samples>1 ? Math.round(i*(e.samples-1)/Math.min(5,e.samples-1)) : Math.floor(i*e.samples/Math.min(6,e.samples));
+    const index = e.samples>1 ? Math.round(i*(e.samples-1)/Math.min(5,e.samples-1)) : 0;
     const t = e.method==='adaptive_white_v1' ? (m.sampleFrames[index]+.5)/e.fps :
       e.start + (index+.5)/e.fps;
     const p = interp(S.tracks[c.id],t);
@@ -1671,7 +1743,7 @@ async function draftEvidence(m,c,digest) {
 async function aiMoment(m) {
   let evidence;
   if (m.evidence) {
-    if (m.start!==m.evidence.start || m.end!==m.evidence.end || S.player.number.trim()!==m.evidence.number)
+    if (m.start!==m.evidence.start || m.end!==m.evidence.end || !matchesEvidence(m.evidence,S.player))
       return toast('Player or time range changed. Review the original candidate.');
     if (!confirm('Have you checked the identity throughout this interval? Continue to Claude only if verified.')) return;
     const linked = S.clips.find(x=>x.id===m.clip)?.file;
@@ -1758,6 +1830,8 @@ $('repOut').addEventListener('click',async event=>{
   const clip=S.clips.find(c=>c.id===m.clip);
   if (!clip?.file || (m.evidence && await sourceKey(clip.file)!==m.evidence.source))
     return toast('Link the matching original clip first.');
+  // Explicit evidence navigation takes precedence over the guided timer.
+  gStep=2; gUserPicked=true; gLast='';
   tab('p2');
   selectMoment(m.id,true);
 });
@@ -1862,7 +1936,8 @@ function drawFrame(x, W, H, c, m, t, opts) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function renderVideo() {
-  const list = S.moments.filter((m) => $('rWhich').value === 'all' || m.approved).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
+  const list = S.moments.filter(m => (!m.evidence || matchesEvidence(m.evidence,S.player)) &&
+    ($('rWhich').value === 'all' || (m.approved && readyToApprove(m)))).sort((a, b) => (S.clips.findIndex((c) => c.id === a.clip) - S.clips.findIndex((c) => c.id === b.clip)) || a.start - b.start);
   if (!list.length) return toast('No moments to render. Add and approve some first.');
   if (list.some((m) => !(S.clips.find((c) => c.id === m.clip) || {}).url)) return toast('Some moments use clips that are not loaded. Re-add those clips first.');
   if (typeof MediaRecorder === 'undefined') return toast('This browser cannot record video. Use Chrome.');

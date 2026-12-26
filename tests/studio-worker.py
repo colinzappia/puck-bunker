@@ -116,6 +116,9 @@ def run(root, client, browser):
 with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     root = Path(temp)
     os.environ.update(PB_ACCEPT_JOBS='1',PB_PRIVATE=str(root/'jobs'),PB_STRIDE='1',PB_YOLO=str(root/'ultralytics.py'))
+    # Exercise real resumable uploads with a small synthetic video.
+    import service
+    service.BLOCK = 4096
     app.dependency_overrides[owner] = lambda:'fixture'
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium')
     env = dict(os.environ,PYTHONPATH=temp+os.pathsep+os.getenv('PYTHONPATH',''))

@@ -9,7 +9,12 @@ from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--ottawa', type=Path, nargs=2, metavar=('VIDEO','CANDIDATES'))
-ottawa = parser.parse_args().ottawa
+parser.add_argument('--maroon', action='store_true')
+args = parser.parse_args()
+ottawa = args.ottawa
+maroon = args.maroon
+colour = 'maroon' if maroon else 'white'
+number = '9' if maroon else '19'
 start = 2440/30 if ottawa else .1
 with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     if ottawa:
@@ -35,16 +40,17 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             return route.fulfill(path='studio.html',content_type='text/html')
         if url.startswith('https://test.local/engine/jobs'):
             if url.endswith('/jobs'):
-                return route.fulfill(json={'enabled':True,'jobs':[]})
+                return route.fulfill(json={'enabled':True,'maroon':maroon,'jobs':[]})
             assert not ottawa
             assert route.request.headers['authorization']=='Bearer fake'
             if route.request.method=='POST':
+                assert 'colour='+colour in url and 'number='+number in url
                 assert route.request.post_data_buffer==video
                 return route.fulfill(json={'id':'a'*32})
             if url.endswith('studio.json'):
                 return route.fulfill(json=dict(video='source.mp4',size=len(video),width=320,height=240,
-                    fps=10,frames=10,stride=1,source_key=key,method='broadcast_white_v2',coordinate='box_center',
-                    number='19',points=[dict(frame=i,x=.3,y=.6,track_id=1) for i in [1,2,5]]))
+                    fps=10,frames=10,stride=1,source_key=key,colour=colour,method='broadcast_maroon_v1' if maroon else 'broadcast_white_v2',coordinate='box_center',
+                    number=number,points=[dict(frame=i,x=.3,y=.6,track_id=1) for i in [1,2,5]]))
             return route.fulfill(json=dict(state='done',progress=100,seconds=1,reel=1))
         if url.endswith('/api/studio-analyze'):
             body = route.request.post_data_json
@@ -62,8 +68,8 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.goto('https://test.local/studio')
     assert not page.is_visible('#enginePanel')
     page.goto('https://test.local/studio?engine=v2')
-    page.fill('#pNum','12' if ottawa else '19')
-    page.fill('#pCol','white')
+    page.fill('#pNum','12' if ottawa else number)
+    page.fill('#pCol',colour)
     page.set_input_files('#fileIn',path)
     if ottawa:
         page.wait_for_function('curClip()?.w===1280')
@@ -91,9 +97,18 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.wait_for_function('!!S.summary?.claims')
     assert page.evaluate("""buildReport(true).includes('href="#obs-1"')""")
     page.click('#bRep')
+    page.evaluate('v.currentTime=0')
     page.click('[data-evidence="1"]')
+    page.wait_for_selector('#mNote',state='visible')
     page.wait_for_function('t=>selMoment===S.moments[0].id && Math.abs(v.currentTime-t)<.01',arg=start)
     page.fill('#mNote','Changed')
     assert page.evaluate("!buildReport(true).includes('Cited fixture')")
+    page.evaluate("S.player.colour = 'blue'")
+    assert page.evaluate('!reportData().approved.length')
+    page.evaluate('colour=>S.player.colour=colour',colour)
+    before = page.evaluate('S.tracks[curClip().id].length')
+    page.click('#rejectIdentity')
+    assert page.evaluate('S.moments.length===0 || S.moments.every(m=>!m.approved)')
+    assert 0 < page.evaluate('S.tracks[curClip().id].length') < before
     assert not errors,errors
     browser.close()

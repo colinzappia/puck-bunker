@@ -33,6 +33,8 @@ function button(label,run){
   const b=document.createElement('button');
   b.textContent=label;b.type='button';b.onclick=run;return b;
 }
+const colour=()=>$('colour').value.toLowerCase();
+const savedMatch=()=>colour()==='white' && archive?.number===$('number').value;
 async function init(){
   try{
     access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
@@ -42,6 +44,12 @@ async function init(){
   try{
     const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
+    const maroon=access.serverless ? access.maroon===true : history.maroon===true;
+    if (maroon || history.jobs.some(row=>row.colour==='maroon')) {
+      $('colour').add(new Option('Maroon','Maroon'));
+      $('colourHint').textContent=maroon?'Maroon pilot · 30 fps only · #0, #6, #8 or #9.':'Maroon is available for past jobs only.';
+    }
+    access.maroon=maroon;
     if(online && history.blockBytes===16777216 && Number.isSafeInteger(history.maxBytes)){
       access.blockBytes=history.blockBytes;
       access.maxBytes=history.maxBytes;
@@ -50,9 +58,9 @@ async function init(){
     for(const row of history.jobs){
       if(!/^[a-f0-9]{32}$/.test(row.id))continue;
       $('history').hidden=false;
-      $('jobs').append(button('White #'+row.number+' · '+row.state+' · '+row.id.slice(0,6),()=>{
+      $('jobs').append(button((row.colour==='maroon'?'Maroon':'White')+' #'+row.number+' · '+row.state+' · '+row.id.slice(0,6),()=>{
         if(active)return;
-        job=row.id;$('number').value=row.number;poll();
+        job=row.id;$('colour').value=row.colour==='maroon'?'Maroon':'White';$('number').value=row.number;poll();
       }));
     }
   }catch{online=false;}
@@ -63,10 +71,14 @@ async function init(){
   ready();
 }
 function ready(){
-  const match=archive && archive.number===$('number').value;
+  const match=savedMatch();
   $('start').textContent=match?'Open saved analysis →':online?'Start analysis →':'Open saved analysis →';
   $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
   if(active||!digest)return;
+  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value))){
+    $('start').disabled=true;
+    return tell('Select a supported maroon number or choose White.');
+  }
   if(access.serverless && !match && (file.size>3000000||video.duration>30)){
     $('start').disabled=true;
     return tell('Select an MP4 up to 30 seconds and 3 MB for new analysis.');
@@ -109,10 +121,10 @@ async function choose(next){
 $('file').onchange=e=>choose(e.target.files[0]);
 $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files[0]);};
-$('number').oninput=ready;
+$('colour').onchange=$('number').oninput=ready;
 function busy(value){
   active=value;
-  for(const id of ['number','player','file','reel'])$(id).disabled=value;
+  for(const id of ['number','colour','player','file','reel'])$(id).disabled=value;
   $('progress').hidden=!value;
   ready();
 }
@@ -137,7 +149,7 @@ async function submitClip(){
       reader.onerror=()=>reject(Error('Cannot read clip.'));
       reader.readAsDataURL(file);
     });
-    const data=await queue('queue_start',{video:encoded,number:$('number').value,reel:$('reel').checked});
+    const data=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
     gpuJob=data.job;
     $('cancel').hidden=false;
     await checkClip(gpuJob);
@@ -178,7 +190,7 @@ async function uploadGame(){
   }
 }
 async function transferBlocks(signal){
-  const params=new URLSearchParams({digest,size:file.size,number:$('number').value,reel:$('reel').checked});
+  const params=new URLSearchParams({digest,size:file.size,colour:colour(),number:$('number').value,reel:$('reel').checked});
   let offset=0, probe=true;
   for(;;){
     const body=probe?null:file.slice(offset,offset+access.blockBytes);
@@ -200,13 +212,13 @@ async function transferBlocks(signal){
 
 $('setup').onsubmit=async e=>{
   e.preventDefault();if($('start').disabled)return;
-  if(archive?.number===$('number').value){job=null;return review(archive);}
+  if(savedMatch()){job=null;return review(archive);}
   if(!online)return;
   if(access.serverless)return submitClip();
   $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
   try{
-    const data=access.blockBytes?await uploadGame():await (await request('/engine/jobs?number='+$('number').value+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
+    const data=access.blockBytes?await uploadGame():await (await request('/engine/jobs?number='+$('number').value+'&colour='+colour()+'&reel='+$('reel').checked,{method:'POST',body:file})).json();
     if(!/^[a-f0-9]{32}$/.test(data.id))throw Error('Invalid job response.');
     job=data.id;poll();
   }catch(e){
@@ -251,8 +263,9 @@ for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   catch(e){busy(false);tell(e.message);}
 };
 function review(r,reel=false){
-  if(!file||!digest||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
-     !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number.');
+  if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
+     !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number and colour.');
+  const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
   clips=[];
   let prev;
   for(const point of r.points){
@@ -264,7 +277,7 @@ function review(r,reel=false){
       const draft=r===archive?r.notes[clips.length]:null;
       clips.push({fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
-    clips.at(-1).points.push({...point,t});
+    clips.at(-1).points.push({...point,t,read:reads.has(point.frame)});
     clips.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
@@ -272,17 +285,27 @@ function review(r,reel=false){
   $('setup').hidden=$('history').hidden=true;
   video.pause();$('results').hidden=false;
   $('notice').textContent=r===archive?'Saved Ottawa review · Check the yellow player marker and edit the draft observations.':'Check the yellow player marker before recording observations.';
-  $('title').textContent=($('player').value.trim()||'Player')+' · White #'+r.number;
+  $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
   $('summary').textContent=clips.length+' candidate sequences · '+r.points.length+' tracking samples. Gaps are unmarked. Review edits last until you leave this page.';
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
   select(0,false);
 }
+function support(clip){
+  const points=clip.points;
+  const span=points.at(-1).frame-points[0].frame+1;
+  return {markedFrames:points.length,unmarkedFrames:span-points.length,
+    numberReadFrames:points.filter(p=>p.read).map(p=>p.frame).slice(0,8)};
+}
 function select(i,play){
   selected=clips[i];video.pause();video.currentTime=selected.start;
   $('marker').hidden=true;
   if(play)video.play().catch(()=>{});
+  const measured=support(selected);
+  $('trackingSupport').textContent='Tracking evidence · '+measured.markedFrames+' marked frames and '+
+    measured.unmarkedFrames+' unmarked in this interval. '+
+    (measured.numberReadFrames.length?'Number reads at '+measured.numberReadFrames.map(f=>(f/selected.fps).toFixed(2)+'s').join(', ')+'.':'No number read supplied in this interval.');
   $('interval').textContent='Sequence '+(i+1)+' / '+clips.length+' · '+clock(selected.start)+' – '+clock(selected.end);
   $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;
   update();
@@ -303,7 +326,7 @@ function draftControls(){
   $('compose').disabled=drafting||!count||count>80;
 }
 async function claude(mode,fields){
-  const body=JSON.stringify({mode,player:{number:$('number').value,colour:'white'},...fields});
+  const body=JSON.stringify({mode,player:{number:$('number').value,colour:colour()},...fields});
   const row=await (await request('/api/studio-analyze',{method:'POST',
     headers:{'Content-Type':'application/json'},body})).json();
   if(!row.ok||!row.result)throw Error('No usable draft returned.');
@@ -335,10 +358,12 @@ async function capture(clip){
       const seek=waitFor('seeked');
       src.currentTime=(pt.frame+.5)/clip.fps;
       await seek;
+      if(src.seeking || Math.abs(src.currentTime-(pt.frame+.5)/clip.fps)>.5/clip.fps)
+        throw Error('Could not confirm evidence time.');
       ctx.drawImage(src,0,0,canvas.width,canvas.height);
       ctx.strokeStyle='#ffd25e';ctx.lineWidth=2;
       ctx.beginPath();ctx.arc(pt.x*canvas.width,pt.y*canvas.height,canvas.width*.035,0,Math.PI*2);ctx.stroke();
-      frames.push({label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
+      frames.push({xy:[+pt.t.toFixed(3),+pt.x.toFixed(4),+pt.y.toFixed(4)],label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
     }
     return frames;
   }finally{
@@ -356,7 +381,7 @@ $('suggest').onclick=async()=>{
     const result=await claude('moment',{frames,context:{
       clip:'Source video',start:clip.start.toFixed(3),end:clip.end.toFixed(3),
       evidence:{identity:'Scout verified',samples:clip.points.length,fps:clip.fps,
-        frameNumbers:frames.map(f=>f.label),team:'White',jersey:$('number').value},
+        ...support(clip),time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(version!==revision||selected!==clip)return;
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
@@ -421,13 +446,13 @@ $('verified').onchange=$('note').oninput=()=>{
   changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
 };
 $('approve').onclick=()=>{changed();selected.state='Approved';update();};
-$('reject').onclick=()=>{changed();selected.state='Rejected';selected.verified=$('verified').checked=false;update();};
+$('reject').onclick=()=>{changed();selected.state='Rejected';selected.verified=$('verified').checked=false;$('marker').hidden=true;update();};
 $('print').onclick=()=>window.print();
 $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be lost.'))location.reload();};
 $('save').onclick=async()=>{
   try{
     const url=URL.createObjectURL(gpuReel||await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
-    const a=document.createElement('a');a.href=url;a.download='white-'+$('number').value+'.mp4';a.click();
+    const a=document.createElement('a');a.href=url;a.download=colour()+'-'+$('number').value+'.mp4';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$('decision').textContent=e.message;}
 };
@@ -439,7 +464,7 @@ function overlay(){
   const i=points.findIndex(p=>p.t>t);
   const a=i<0?points.at(-1):points[i-1],b=points[i];
   marker.hidden=true;
-  if(!a||t>=selected.end)return;
+  if(selected.state==='Rejected'||!a||t>=selected.end)return;
   if(t>=a.t+1/selected.fps)return;
   const f=b && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';

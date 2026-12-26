@@ -27,6 +27,11 @@ async function send(body,status=200){
   process.env.STUDIO_SERVERLESS='0';
   await send(payload,503);
   process.env.STUDIO_SERVERLESS='1';
+  process.env.STUDIO_SERVERLESS_MAROON='0';
+  await send({...payload,number:'9',colour:'maroon'},400);
+  await send({...payload,colour:'unknown'},400);
+  process.env.STUDIO_SERVERLESS_MAROON='1';
+  await send({...payload,colour:'maroon'},400);
   await send({...payload,number:'123'},400);
   await send({...payload,video:'unrelated'},400);
   const {job}=await send(payload,202);
@@ -34,6 +39,8 @@ async function send(body,status=200){
   await send({mode:'queue_status',job},403);
   await send({mode:'queue_cancel',job},403);
   assert.equal(calls,1);
+  await send({...payload,colour:'maroon',number:'9'},202);
+  assert.equal(calls,2);
   owner='a';
   assert.equal((await send({mode:'queue_status',job})).status,'COMPLETED');
   assert.equal((await send({mode:'queue_cancel',job})).status,'CANCELLED');

@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check=True,
     )
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
+    maroon = len(sys.argv)==4 and json.loads(Path(sys.argv[3]).read_text())["analysis"].get("colour")=="maroon"
     for mode in ["denied", "offline", "online", "resume"] + (
         (["saved"] if len(sys.argv) > 1 else [])
         + (["queue"] if len(sys.argv) == 4 else [])
@@ -53,6 +54,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             if name == "studio-analyze":
                 payload = route.request.post_data_json
                 if mode == "queue" and payload["mode"] == "queue_start":
+                    assert payload["colour"] == ("maroon" if maroon else "white")
                     uploads.append(base64.b64decode(payload["video"]))
                     return route.fulfill(json={"job": "test"})
                 if mode == "queue" and payload["mode"] == "queue_status":
@@ -66,7 +68,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 if mode == "resume" and payload["mode"] == "moment":
                     assert len(payload["frames"]) == 6
                     assert all(f["img"].startswith("data:image/jpeg;base64,") for f in payload["frames"])
-                    assert payload["context"]["evidence"]["samples"] == 30
+                    evidence=payload["context"]["evidence"]
+                    assert evidence["samples"] == evidence["markedFrames"] == 30
+                    assert evidence["unmarkedFrames"] == 0
+                    assert len(evidence["time_normalizedXY"]) == 6
                     assert payload["context"]["evidence"]["identity"] == "Scout verified"
                     return route.fulfill(json={"ok":True,"result":{"what_he_does":"Draft example."}})
                 if mode == "resume" and payload["mode"] == "evidence_report":
@@ -79,6 +84,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     json={
                         "admin": True, "drafts":mode=="resume",
                         "serverless": mode == "queue",
+                        "maroon": mode == "queue" and maroon,
                         "dedicatedWorker": mode in ("online","resume"),
                         "archive": {
                             "bytes": 849367349,
@@ -134,7 +140,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         if mode == "denied":
             assert page.is_hidden("#workspace")
         else:
-            page.fill("#number", "12")
+            if mode=="queue" and maroon:
+                page.select_option("#colour","Maroon")
+                page.fill("#number","9")
+            else:
+                page.fill("#number", "12")
             page.set_input_files(
                 "#file", Path(sys.argv[1]) if mode == "saved" else sample
             )

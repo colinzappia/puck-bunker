@@ -48,3 +48,12 @@ assert.equal(review.moments[0].approved,false);
 assert.throws(()=>candidateReview({...adaptive,source_key:undefined},clip,player,digest));
 assert.throws(()=>candidateReview({...adaptive,stride:1},clip,player,digest));
 assert.throws(()=>candidateReview(adaptive,clip,player,'c'.repeat(64)));
+
+const dark={...bound,method:'broadcast_maroon_v1',colour:'maroon',number:'9'};
+const target={number:'9',colour:'maroon'};
+assert.equal(candidateReview(dark,clip,target,digest).points.length,3);
+for (const colour of ['white','white maroon','red',''])
+  assert.throws(()=>candidateReview(dark,clip,{...target,colour},digest));
+assert.throws(()=>candidateReview({...dark,number:'19'},clip,{...target,number:'19'},digest));
+assert.throws(()=>candidateReview({...dark,colour:'white'},clip,target,digest));
+assert.throws(()=>candidateReview(dark,clip,target,'b'.repeat(64)));

@@ -14,7 +14,7 @@ def checkpoint(folder, percent):
     tmp.replace(folder/'progress')
 
 
-def pipeline(folder, number, reel):
+def pipeline(folder, number, reel, colour='white'):
     video = folder.parent/'source.mp4'
     def model(key):
         path = Path(os.environ[key]).resolve(strict=True)
@@ -22,7 +22,13 @@ def pipeline(folder, number, reel):
             raise ValueError(key)
         return path
     checkpoint(folder,15)
-    if os.getenv('PB_YOLOX'):
+    if colour == 'maroon':
+        from maroon import studio_analysis
+        result = studio_analysis(video, model('PB_YOLOX'), model('PB_OCR'), number,
+                                 os.getenv('PB_DEVICE','cpu'), lambda pct: checkpoint(folder,pct))
+    elif colour != 'white':
+        raise ValueError('Unknown jersey colour')
+    elif os.getenv('PB_YOLOX'):
         from broadcast import analyze
         result = analyze(video,folder/'analysis',number,model('PB_YOLOX'),model('PB_OCR'),
                          os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent),
@@ -35,14 +41,14 @@ def pipeline(folder, number, reel):
     checkpoint(folder,75)
     if reel and result['points']:
         raw = folder/'raw'
-        render(video,result,raw)
+        expected = render(video,result,raw,context=True)
         checkpoint(folder,90)
         subprocess.run(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(raw/'review.mp4'),
                         '-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',
                         str(folder/'review.mp4')],check=True)
         count = subprocess.check_output(['ffprobe','-v','error','-count_frames','-select_streams','v:0',
                  '-show_entries','stream=nb_read_frames','-of','csv=p=0',str(folder/'review.mp4')])
-        if int(count)!=len(result['points']):
+        if int(count)!=expected:
             raise ValueError('Incomplete reel')
         (raw/'sources.json').replace(folder/'sources.json')
         (raw/'review.mp4').unlink()
@@ -50,4 +56,4 @@ def pipeline(folder, number, reel):
 
 
 if __name__=='__main__':
-    pipeline(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='1')
+    pipeline(Path(sys.argv[1]),sys.argv[2],sys.argv[3]=='1',sys.argv[4] if len(sys.argv)>4 else 'white')

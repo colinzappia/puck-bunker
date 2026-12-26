@@ -35,6 +35,12 @@ def database():
             id TEXT PRIMARY KEY, owner TEXT, number TEXT, reel INTEGER,
             state TEXT, progress INTEGER DEFAULT 0, attempt INTEGER DEFAULT 0,
             started REAL, seconds REAL DEFAULT 0, cost REAL, error TEXT)""")
+        # Existing jobs predate colour selection and always used the white reader.
+        if 'colour' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
+            db.execute('BEGIN IMMEDIATE')
+            if 'colour' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
+                db.execute("ALTER TABLE jobs ADD COLUMN colour TEXT NOT NULL DEFAULT 'white'")
+            db.commit()
         yield db
 
 
@@ -82,9 +88,9 @@ def accepting():
 @app.get('/jobs')
 def history(user=Depends(owner)):
     with database() as db:
-        rows = db.execute("""SELECT id,number,state,progress,seconds,cost,attempt
+        rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,attempt
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
-    return {'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
+    return {'maroon':maroon_enabled(), 'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
 
 
 @app.middleware("http")
@@ -97,12 +103,26 @@ async def private_response(request, call_next):
 BLOCK = 16 * 1024**2
 
 
-def append_block(user, digest, number, reel, size, offset, data):
+def maroon_enabled():
+    return bool(os.getenv('PB_YOLOX') and os.getenv('PB_OCR') and os.getenv('PB_MAROON') == '1')
+
+
+def check_colour(colour, number):
+    if colour == 'white':
+        return
+    if colour != 'maroon' or number not in ('0','6','8','9') or not maroon_enabled():
+        raise HTTPException(422, 'Unsupported jersey colour or number')
+
+
+def append_block(user, digest, number, reel, size, offset, data, colour='white'):
     """Single-host protocol. Empty requests probe or finalize after a lost response."""
     import fcntl
     import hashlib
     from combine import source_key
-    key = hashlib.sha256(repr((user,digest,number,reel,size)).encode()).hexdigest()[:32]
+    identity = (user,digest,number,reel,size)
+    if colour != 'white':
+        identity += (colour,)
+    key = hashlib.sha256(repr(identity).encode()).hexdigest()[:32]
     folder = root()/key
     folder.mkdir(mode=0o700, exist_ok=True)
     with (folder/'upload.lock').open('a') as lock:
@@ -136,15 +156,16 @@ def append_block(user, digest, number, reel, size, offset, data):
         if not accepting():
             raise HTTPException(503)
         with database() as db:
-            db.execute("INSERT INTO jobs(id,owner,number,reel,state) VALUES(?,?,?,?,'queued')",
-                       (key,user,number,reel))
+            db.execute("INSERT INTO jobs(id,owner,number,reel,colour,state) VALUES(?,?,?,?,?,'queued')",
+                       (key,user,number,reel,colour))
         return dict(id=key, offset=size)
 
 
 @app.post('/jobs/upload')
 async def upload(request: Request, digest: str = Query(pattern='^[a-f0-9]{64}$'),
                  number: str = Query(pattern='^[0-9]{1,2}$'), reel: bool = True,
-                 size: int = Query(ge=12), offset: int = Query(ge=0), user=Depends(owner)):
+                 size: int = Query(ge=12), offset: int = Query(ge=0), colour: str = 'white', user=Depends(owner)):
+    check_colour(colour, number)
     from starlette.concurrency import run_in_threadpool
     if not accepting():
         raise HTTPException(503)
@@ -159,12 +180,13 @@ async def upload(request: Request, digest: str = Query(pattern='^[a-f0-9]{64}$')
             data.extend(part)
     except ClientDisconnect:
         raise HTTPException(499) from None
-    return await run_in_threadpool(append_block,user,digest,number,reel,size,offset,data)
+    return await run_in_threadpool(append_block,user,digest,number,reel,size,offset,data,colour)
 
 
 @app.post('/jobs', status_code=202)
 async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
-                 reel: bool = True, user=Depends(owner)):
+                 reel: bool = True, colour: str = 'white', user=Depends(owner)):
+    check_colour(colour, number)
     if not accepting():
         raise HTTPException(503)
     key = uuid.uuid4().hex
@@ -183,8 +205,8 @@ async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
         if not accepting():
             raise HTTPException(503)
         with database() as db:
-            db.execute("INSERT INTO jobs(id,owner,number,reel,state) VALUES(?,?,?,?,'queued')",
-                       (key,user,number,reel))
+            db.execute("INSERT INTO jobs(id,owner,number,reel,colour,state) VALUES(?,?,?,?,?,'queued')",
+                       (key,user,number,reel,colour))
     except BaseException:
         video.unlink(missing_ok=True)
         path.rmdir()

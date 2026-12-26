@@ -30,7 +30,7 @@
 <label>Player name <small>(optional)</small><input id="player" maxlength="80" placeholder="First and last name"></label>
 <div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
 <label>Team colour<select id="colour"><option>White</option></select></label></div>
-<small>Tracking currently supports white jerseys.</small>
+<small id="colourHint">Tracking currently supports white jerseys.</small>
 <hr><h2><b>03</b> Analysis</h2>
 <label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label>
 <button id="start" class="primary" disabled>Start analysis →</button>
@@ -45,6 +45,7 @@
 <p id="summary"></p>
 <div class="review"><div><div id="screen"><i id="marker" hidden></i></div><div id="clips"></div></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
+<p id="trackingSupport"></p>
 <label><input id="verified" type="checkbox"> I verified this player throughout the sequence</label>
 <button id="suggest" hidden>Draft observation with Claude</button>
 <small id="detail"></small>

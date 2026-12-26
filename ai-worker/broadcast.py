@@ -480,7 +480,7 @@ def resolve(video, observations, number):
     result = dict(method='broadcast_white_v2',coordinate='box_center',size=video.stat().st_size,
                   source_key=source_key(video),video=video.name,number=number,points=points,
                   fps=fps,frames=observations['frames'],stride=stride,width=w,height=h,
-                  ocr_frames=anchors,detector_stride=stride,
+                  ocr_frames=anchors,detector_stride=stride,cut_frames=[i*stride for i in observations['cuts']],
                   status='candidate_review_required' if points else 'unresolved')
     if stride>1:
         result = refine(video,result)

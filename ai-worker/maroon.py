@@ -70,7 +70,7 @@ def confirmed(first, second, height):
             np.linalg.norm(np.subtract(first[0][:2],second[0][:2]))<=.1*height)
 
 
-def select(rows, pans, cuts, anchors, number):
+def select(rows, pans, cuts, anchors, number, identities=None):
     """Only follow a unique reciprocal track in the same camera shot."""
     selected = {}
     for start,end in zip([0,*cuts],[*cuts,len(rows)]):
@@ -89,14 +89,16 @@ def select(rows, pans, cuts, anchors, number):
                        and max(conflicts[tid].values(),default=0)<2]
             if len(matches)==1:
                 selected[i] = matches[0]
+                if identities is not None:
+                    identities[i] = (start, ids[matches[0]])
     return selected
 
 
-def analyze(video, weights, ocr, number, adjacent=None):
+def analyze(video, weights, ocr, number, adjacent=None, device='cpu', progress=None):
     if number not in ('0','6','8','9'):
         raise ValueError('Experimental loop detector requires one of 0, 6, 8, 9')
     cv2.setNumThreads(2)
-    detector, reader = Detector(weights), Numbers(ocr)
+    detector, reader = Detector(weights,device), Numbers(ocr,device)
     cap = cv2.VideoCapture(str(video))
     rows, pans, cuts, anchors = [], [], [], {}
     prev = None
@@ -107,7 +109,11 @@ def analyze(video, weights, ocr, number, adjacent=None):
             raise ValueError('Use 30 fps video or 5 fps samples with adjacent source frames')
         stride = 1 if adjacent else 6
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if total <= 0:
+            raise ValueError('Expected indexed video')
         for index in range(total):
+            if progress and index % 150 == 0:
+                progress(15 + int(55*index/total))
             if not cap.grab():
                 raise ValueError('Truncated video')
             if index%stride:
@@ -151,11 +157,19 @@ def analyze(video, weights, ocr, number, adjacent=None):
             raise ValueError('No video frames')
     finally:
         cap.release()
-    selected = select(rows,pans,cuts,anchors,number)
+    identities = {}
+    selected = select(rows,pans,cuts,anchors,number,identities)
+    segment = 0
+    tracks = {}
+    for i in selected:
+        if identities.get(i-1) != identities[i]:
+            segment += 1
+        tracks[i] = segment
     return dict(method='maroon_loop_pilot',number=number,team='maroon',source=source_key(video),
                 fps=fps/stride,samples=len(rows),missing_neighbors=missing,
                 status='candidate_review_required' if selected else 'unresolved',
-                points=[dict(sample=i,seconds=i*stride/fps,box=rows[i][k][0],
+                cuts=cuts, frames=total, width=frame.shape[1], height=frame.shape[0],
+                points=[dict(sample=i,track_id=tracks[i],seconds=i*stride/fps,box=rows[i][k][0],
                              pair_scores=anchors.get((i,k))) for i,k in selected.items()])
 
 
@@ -167,6 +181,30 @@ def check_neighbor(frame, pending, reader, number, anchors, i):
         second = reads(other,reader.reader,number)
         if confirmed(first,second,v-y):
             anchors[i,k] = [first[0][2],second[0][2]]
+
+
+def studio_analysis(video, weights, ocr, number, device='cpu', progress=None):
+    """Convert adjacent-frame confirmations to source-bound Studio evidence."""
+    from dense import refine
+    key = source_key(video)
+    raw = analyze(video, weights, ocr, number, device=device, progress=progress)
+    w, h = raw['width'], raw['height']
+    fps = raw['fps'] * 6
+    points, anchors = [], []
+    for point in raw['points']:
+        frame = point['sample'] * 6
+        if point['pair_scores']:
+            anchors.append(frame)
+        l,t,r,b = (np.array(point['box']) / [w,h,w,h]).tolist()
+        points.append(dict(frame=frame, t=frame/fps, x=(l+r)/2, y=(t+b)/2,
+                           box=[l,t,r,b], track_id=point['track_id']))
+    result = refine(video, dict(method='broadcast_maroon_v1', coordinate='box_center',
+        video=video.name, size=video.stat().st_size, source_key=key, number=number,
+        colour='maroon', fps=fps, frames=raw['frames'], stride=6, width=w, height=h,
+        ocr_frames=anchors, cut_frames=[i*6 for i in raw['cuts']], points=points, status=raw['status']))
+    if raw['source'] != key or source_key(video) != key:
+        raise ValueError('Source changed during analysis')
+    return result
 
 
 if __name__=='__main__':

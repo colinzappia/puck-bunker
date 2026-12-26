@@ -39,7 +39,7 @@ def follow(images, box):
     return np.array(path)
 
 
-def interval(frames, first, last, fps, broadcast=False):
+def interval(frames, first, last, fps, broadcast=False, maroon=False):
     """All or nothing. No extrapolation beyond the two identity observations."""
     if (first['track_id']!=last['track_id'] or len(frames)<3 or len(frames)-1>.25*fps
             or last['frame']-first['frame'] != len(frames)-1):
@@ -66,7 +66,11 @@ def interval(frames, first, last, fps, broadcast=False):
         x,y,u,v = rect.astype(int)
         if u-x<12 or v-y<40:
             return []
-        if broadcast:
+        if maroon:
+            from maroon import uniform as maroon_uniform
+            features = maroon_uniform(frame[y:v,x:u])
+            accepted = features[0]>=.25
+        elif broadcast:
             from broadcast import uniform as broadcast_uniform
             features = broadcast_uniform(frame[y:v,x:u])
             accepted = features[0]>=.105 and features[1]<=.72
@@ -85,7 +89,7 @@ def interval(frames, first, last, fps, broadcast=False):
 
 def refine(video, result):
     stride = result['stride']
-    if (result['method'] not in ('white_blue_v1','broadcast_white_v2') or video.name!=result['video']
+    if (result['method'] not in ('white_blue_v1','broadcast_white_v2','broadcast_maroon_v1') or video.name!=result['video']
             or video.stat().st_size!=result['size'] or stride<2 or stride>min(30,.25*result['fps'])):
         raise ValueError('Require matching guarded source at 4 Hz or higher, stride 2 to 30')
     source = cv2.VideoCapture(str(video))
@@ -115,7 +119,8 @@ def refine(video, result):
                         raise ValueError('Source frame mismatch')
                     frames.append(frame)
                 cached = (i,frames[-1])
-                output.extend(interval(frames,previous,p,result['fps'],result['method']=='broadcast_white_v2'))
+                output.extend(interval(frames,previous,p,result['fps'],result['method']=='broadcast_white_v2',
+                                       maroon=result['method']=='broadcast_maroon_v1'))
             output.append(dict(p,source='detector'))
             previous = p
     finally:

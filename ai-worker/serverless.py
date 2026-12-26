@@ -15,6 +15,9 @@ def handle(job, device="cuda"):
     number = data["number"]
     if not isinstance(number, str) or not (number.isascii() and number.isdigit() and 1 <= len(number) <= 2):
         raise ValueError("Invalid number")
+    colour = data.get("colour", "white")
+    if colour != "white" and not (colour == "maroon" and number in ("0","6","8","9")):
+        raise ValueError("Unsupported jersey")
     if len(data["video"]) > 4000000:
         raise ValueError("Video exceeds inline upload limit")
     raw = base64.b64decode(data["video"], validate=True)
@@ -25,13 +28,19 @@ def handle(job, device="cuda"):
         video = directory / "source.mp4"
         video.write_bytes(raw)
         started = time.monotonic()
-        result = analyze(video, directory / "analysis", number,
-                         Path(os.environ["PB_YOLOX"]), Path(os.environ["PB_OCR"]), device)
+        models = Path(os.environ["PB_YOLOX"]), Path(os.environ["PB_OCR"])
+        if colour == "maroon":
+            from maroon import studio_analysis
+            result = studio_analysis(video, *models, number, device)
+        else:
+            result = analyze(video, directory / "analysis", number, *models, device)
         output = {"analysis": {k: result[k] for k in ("source_key", "size", "number", "fps", "frames")}}
+        output["analysis"]["colour"] = colour
+        output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
         if data.get("reel") and result["points"]:
-            render(video, result, directory / "raw")
+            render(video, result, directory / "raw", context=True)
             reel = directory / "review.mp4"
             subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(directory/"raw/review.mp4"),
                             "-vf","scale=960:-2","-c:v","libx264","-crf","25","-pix_fmt","yuv420p",

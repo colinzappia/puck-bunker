@@ -54,7 +54,7 @@ def process(row, command=None):
         folder.mkdir()
         with (folder/'worker.log').open('w') as log:
             child = subprocess.Popen(command or [sys.executable,str(Path(__file__).with_name('pipeline.py').resolve()),
-                str(folder),row['number'],str(row['reel'])], stdout=log,stderr=log,start_new_session=True)
+                str(folder),row['number'],str(row['reel']),row['colour']], stdout=log,stderr=log,start_new_session=True)
             while child.poll() is None:
                 heartbeat()
                 stage = folder/'progress'

@@ -8,8 +8,26 @@ from pathlib import Path
 import cv2
 
 
-def render(video, result, output):
-    if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2') or video.name != result['video']
+def review_ranges(result):
+    """Include one second around each broadcast candidate, bounded by cuts."""
+    from bisect import bisect_right
+    pad = round(result['fps']) if result['method'] in ('broadcast_maroon_v1','broadcast_white_v2') else 0
+    bounds = [0, *result.get('cut_frames', []), result['frames']]
+    if bounds != sorted(set(bounds)):
+        raise ValueError('Invalid camera boundaries')
+    intervals = []
+    for f in sorted(p['frame'] for p in result['points']):
+        j = bisect_right(bounds, f)
+        start, end = max(bounds[j-1], f-pad), min(bounds[j], f+1+pad)
+        if intervals and start <= intervals[-1][1]:
+            intervals[-1][1] = max(intervals[-1][1], end)
+        else:
+            intervals.append([start, end])
+    return intervals
+
+
+def render(video, result, output, *, context=False):
+    if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','broadcast_maroon_v1') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):
         raise ValueError('Require matching source and nonempty guarded results')
     points = {p['frame']:p for p in result['points']}
@@ -20,6 +38,8 @@ def render(video, result, output):
     source = cv2.VideoCapture(str(video))
     writer = cv2.VideoWriter(str(output/'review.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),fps,(width,height))
     mapping = []
+    ranges = iter(review_ranges(result) if context else [[0,result['frames']]])
+    start, end = next(ranges)
     try:
         if not writer.isOpened() or not math.isclose(source.get(cv2.CAP_PROP_FPS),fps):
             raise ValueError('Check source fps and MP4 encoder')
@@ -27,14 +47,22 @@ def render(video, result, output):
             ok, frame = source.read()
             if not ok or frame.shape[:2] != (height,width):
                 raise ValueError('Video ended early or changed resolution')
+            if i >= end:
+                start, end = next(ranges, (result['frames'], result['frames']))
+            if i < start or (not context and i not in points):
+                continue
             if i not in points:
+                mapping.append(dict(reel_frame=len(mapping),source_frame=i,marked=False))
+                cv2.putText(frame,f"CONTEXT  {i/fps:.3f}s",(10,height-15),
+                            cv2.FONT_HERSHEY_SIMPLEX,.7,(230,230,230),2)
+                writer.write(frame)
                 continue
             p = points[i]
             x,y,u,v = p['box']
             if not (0<=x<u<=1 and 0<=y<v<=1):
                 raise ValueError('Invalid candidate box')
             cv2.rectangle(frame,(int(x*width),int(y*height)),(int(u*width),int(v*height)),(0,210,255),3)
-            mapping.append(dict(reel_frame=len(mapping),source_frame=i))
+            mapping.append(dict(reel_frame=len(mapping),source_frame=i,marked=True))
             cv2.putText(frame,f"REVIEW #{result['number']}  {i/fps:.3f}s",(10,height-15),
                         cv2.FONT_HERSHEY_SIMPLEX,.7,(0,140,240),2)
             writer.write(frame)
@@ -42,6 +70,7 @@ def render(video, result, output):
         writer.release()
         source.release()
     (output/'sources.json').write_text(json.dumps(dict(video=video.name,fps=fps,frames=mapping)))
+    return len(mapping)
 
 
 if __name__ == '__main__':

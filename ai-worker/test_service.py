@@ -46,6 +46,35 @@ class Engine(unittest.TestCase):
         self.client = TestClient(app)
         self.addCleanup(app.dependency_overrides.clear)
 
+    def test_team_binding(self):
+        app.dependency_overrides[owner] = lambda:'A'
+        src = root()/'fixture.mp4'
+        data = b'1234ftyp'+bytes(20)
+        src.write_bytes(data)
+        from combine import source_key
+        url = '/jobs/upload?size=28&offset=0&digest='+source_key(src)
+        submit = lambda query: self.client.post(url+query,content=data)
+        with patch.dict(os.environ,PB_MAROON='0'):
+            self.assertEqual(submit('&number=9&colour=maroon').status_code,422)
+        with patch.dict(os.environ,PB_MAROON='1',PB_YOLOX='model',PB_OCR='ocr'):
+            self.assertEqual(submit('&number=19&colour=maroon').status_code,422)
+            self.assertEqual(submit('&number=9&colour=blue').status_code,422)
+            a = submit('&number=9').json()['id']
+            self.assertEqual(a,submit('&number=9&colour=white').json()['id'])
+            b = submit('&number=9&colour=maroon').json()['id']
+            self.assertNotEqual(a,b)
+            self.assertEqual(claim()['colour'],'white')
+            self.assertEqual(claim()['colour'],'maroon')
+            self.assertEqual(self.client.get('/jobs').json()['jobs'][0]['colour'],'maroon')
+
+    def test_reel_context(self):
+        from reel import review_ranges
+        result = dict(method='broadcast_maroon_v1', frames=100, fps=30, cut_frames=[60],
+                      points=[dict(frame=f) for f in [1,10,37]])
+        self.assertEqual(review_ranges(result),[[0,60]])
+        result['points'] = [dict(frame=65)]
+        self.assertEqual(review_ranges(result),[[60,96]])
+
     def test_private_job(self):
         self.assertEqual(self.client.get('/jobs/x').status_code,401)
         app.dependency_overrides[owner] = lambda:'A'
