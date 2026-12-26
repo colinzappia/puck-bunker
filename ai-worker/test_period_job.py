@@ -70,3 +70,14 @@ class Period(unittest.TestCase):
             path = collect(*args,pause=lambda _:None)
             self.assertEqual(collect(*args),path)
             self.assertEqual(decode(json.loads(gzip.decompress(path.read_bytes()))),{})
+
+    def test_ottawa_veto_does_not_bridge_tracks_or_invent_marks(self):
+        from uniform_review import filter_tracks
+        white = [.7,.6,.1,.3,.1]
+        dark = [.1,.2,.4,.4,.1]
+        marks = [(i,1,None) for i in range(50) if i!=20]
+        marks.extend((i,2,None) for i in range(50,70))
+        marks.extend((i,3,None) for i in range(70,110))
+        with patch('uniform_review.features',side_effect=lambda x:x):
+            result=filter_tracks(marks,lambda f: white if f<70 else dark)
+        self.assertEqual(result,set(range(50))-{20})

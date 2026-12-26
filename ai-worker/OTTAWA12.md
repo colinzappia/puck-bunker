@@ -101,3 +101,30 @@ Both the local and final queued job met the existing box tolerance at
 9 of 12 reviewed frames. Frames 80 and 110 were withheld and frame 90
 fell outside tolerance. This small development segment does not establish
 identity precision, game coverage, or processing time on longer recordings.
+
+## Full first period, broadcast worker revision 9be9a73
+
+The serverless test used the original shared MP4, 56,340 frames at 30 fps.
+The recovered run reported 1,999,621 ms execution time on an A40. It
+sampled the entire period at 5 Hz, with bidirectional refinement. No manual
+player seed was supplied. The first completed run expired before collection.
+The retained run is the repeat. See SERVERLESS.md for replay instructions.
+
+| Pass | Marks | Candidate groups | Reference matches | Outside tolerance | Withheld on reference | Exclusion overlaps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Broadcast | 3489 | 14 | 46 | 3 | 35 | 18 |
+| Ottawa uniform veto | 781 | 8 | 38 | 0 | 46 | 0 |
+
+The unfiltered pass included maroon players, the white goalie and an
+official. The optional --ottawa-uniform veto uses median helmet, torso,
+waist and sock colour support on a track and in local windows. It drops
+short fragments and never adds marks. It was developed on the same footage.
+It lost eight previously matching samples. Do not promote it to the generic
+worker without independent evaluation. It cannot distinguish teammates.
+
+The 84 reference positions come from selected windows. Of the retained
+marks, 44 more fall at ungraded locations on the ten-frame grid and 699
+are outside that grid. The zero outside-tolerance count cannot be used
+as an identity precision estimate. Exclusion overlap uses IoU >= 0.5
+rather than the exact box matches in the earlier replay. Group count
+includes context windows, not an estimate of shifts or ice time.

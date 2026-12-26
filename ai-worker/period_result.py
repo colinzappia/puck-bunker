@@ -61,6 +61,8 @@ def main():
     parser.add_argument('video',type=Path)
     parser.add_argument('output',type=Path)
     parser.add_argument('--reel',action='store_true')
+    parser.add_argument('--ottawa-uniform',action='store_true',
+                        help='Apply the development-only Ottawa skater veto')
     args = parser.parse_args()
     if source_key(args.video)!=OTTAWA:
         raise ValueError('Wrong video')
@@ -68,7 +70,11 @@ def main():
         raw = src.read(16*1024**2)
         if src.read(1):
             raise ValueError('Oversized result')
-    points = decode(json.loads(raw))
+    data = json.loads(raw)
+    points = decode(data)
+    if args.ottawa_uniform:
+        from uniform_review import restrict
+        points = restrict(args.video,data['marks'],points)
     labels = json.loads(Path(__file__).with_name('fixtures').joinpath('ottawa12.json').read_text())
     result = evaluate(points,labels)
     args.output.mkdir(mode=0o700,parents=True,exist_ok=False)
