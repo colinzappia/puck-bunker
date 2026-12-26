@@ -128,3 +128,32 @@ are outside that grid. The zero outside-tolerance count cannot be used
 as an identity precision estimate. Exclusion overlap uses IoU >= 0.5
 rather than the exact box matches in the earlier replay. Group count
 includes context windows, not an estimate of shifts or ice time.
+
+## Full-period number recovery experiment
+
+Run from ai-worker with the original period, retained serverless payload,
+YOLOX person detector and number recognition ONNX weights. Choose a new
+private output directory. Keep footage and observations out of Git.
+
+```sh
+python period_recovery.py /private/period.mp4 /private/observations.json.gz /models/person.onnx /models/rec.onnx /private/recovery
+```
+
+The CLI checks the source digest. It scans at 3 Hz on original and JPEG
+frames for dark digits on light fabric, then revisits candidate regions
+at 6 Hz. Isolated proposals trigger a short full-rate OCR search.
+Multiple versions of a crop count once per time bin. Recovery requires
+repeated readings on the same reciprocally linked skater and independent
+uniform evidence. Conflicting boxes suppress the marker. Optical flow
+can fill short gaps on supported links. The CLI saves search hits,
+candidate observations, score and a review reel when candidates survive.
+The reference labels are read only for scoring.
+
+The local replay used fresh whole-period OCR and reused cached person
+detections for identical source frames where available. It produced 1,106
+marked frames across 11 candidate groups. Of 84 selected reference positions,
+69 matched, 15 were withheld and zero were misplaced. No exclusion boxes
+overlapped. Another 57 marks on the grid and 980 off-grid were ungraded.
+The new sequence around 11:17 is outside the scored set. This is a development
+benchmark on one player. Independent visibility and identity labels are
+still required to evaluate the precision and coverage targets.
