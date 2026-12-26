@@ -108,7 +108,7 @@ async function callClaude(content, maxTokens) {
 // Only the site server knows the Runpod credential. Bind each job to its admin.
 const {createHmac,timingSafeEqual} = require("node:crypto");
 function serverlessReady() {
-  return Date.now() < 1798244343000 &&
+  return process.env.STUDIO_SERVERLESS === "1" &&
     /^[a-z0-9]{8,32}$/.test(process.env.RUNPOD_ENDPOINT_ID || "") && !!process.env.RUNPOD_API_KEY;
 }
 async function queueAction(body,user,res) {
@@ -122,7 +122,6 @@ async function queueAction(body,user,res) {
        typeof body.video!=="string" || body.video.length>4000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.video) ||
        Buffer.from(body.video.slice(0,16),"base64").toString("ascii",4,8)!=="ftyp")
       return send(res,400,{error:"Choose an MP4 under 3 MB and a white jersey number."});
-    if(body.number!=="12" || require("node:crypto").createHash("sha256").update(Buffer.from(body.video,"base64")).digest("hex")!=="75fe0812a5a69851fdba762f5522491e6a456dad058f39a338214fce9007ad2e") return send(res,403,{error:"Restricted benchmark only."});
     path="run";
     payload=JSON.stringify({input:{number:body.number,video:body.video,reel:body.reel===true},
       policy:{executionTimeout:180000,ttl:600000}});
