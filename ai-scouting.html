@@ -46,9 +46,11 @@
 <div class="review"><div><div id="screen"><i id="marker" hidden></i></div><div id="clips"></div></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
 <label><input id="verified" type="checkbox"> I verified this player throughout the sequence</label>
+<button id="suggest" hidden>Draft observation with Claude</button>
+<small id="detail"></small>
 <label>Scouting observation<textarea rows="7" id="note" maxlength="800"></textarea></label>
 <div class="bar"><button class="primary" id="approve">Approve</button><button id="reject">Reject</button></div>
 <small id="decision" role="status"></small></article></div>
-<article><div class="bar"><h2>Scouting report</h2><button id="print">Print / Save PDF</button></div><div id="report"></div></article>
+<article><div class="bar"><h2>Scouting report</h2><button id="compose" hidden>Draft report with Claude</button><button id="print">Print / Save PDF</button></div><p id="reportStatus" role="status"></p><div id="claims" hidden></div><div id="report"></div></article>
 </section></section>
 </main></body></html>

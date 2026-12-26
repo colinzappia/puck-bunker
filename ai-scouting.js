@@ -262,7 +262,7 @@ function review(r,reel=false){
     const t=point.frame/r.fps;
     if(!prev||point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-clips.at(-1).start>=8){
       const draft=r===archive?r.notes[clips.length]:null;
-      clips.push({start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+      clips.push({fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
     clips.at(-1).points.push({...point,t});
     clips.at(-1).end=(point.frame+1)/r.fps;
@@ -287,7 +287,121 @@ function select(i,play){
   $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;
   update();
 }
+let drafting=false, revision=0;
+function changed(){
+  revision++;
+  $('claims').replaceChildren();
+  $('claims').hidden=true;
+  $('reportStatus').textContent='';
+}
+function draftControls(){
+  const eligible=access.drafts===true;
+  $('suggest').hidden=$('compose').hidden=!eligible;
+  $('suggest').disabled=drafting||!selected.verified||selected.state==='Approved'||
+    selected.text.trim()!==''||selected.points.length<3;
+  const count=clips.filter(c=>c.state==='Approved').length;
+  $('compose').disabled=drafting||!count||count>80;
+}
+async function claude(mode,fields){
+  const body=JSON.stringify({mode,player:{number:$('number').value,colour:'white'},...fields});
+  const row=await (await request('/api/studio-analyze',{method:'POST',
+    headers:{'Content-Type':'application/json'},body})).json();
+  if(!row.ok||!row.result)throw Error('No usable draft returned.');
+  return row.result;
+}
+async function capture(clip){
+  const src=document.createElement('video'), canvas=document.createElement('canvas');
+  const url=URL.createObjectURL(file);
+  src.muted=true;src.preload='auto';
+  function waitFor(event){
+    return new Promise((resolve,reject)=>{
+      const done=ok=>{
+        clearTimeout(timer);
+        src['on'+event]=src.onerror=null;
+        if(ok)resolve();else reject(Error('Cannot decode evidence frames.'));
+      };
+      const timer=setTimeout(()=>done(false),12000);
+      src['on'+event]=()=>done(true);
+      src.onerror=()=>done(false);
+    });
+  }
+  try{
+    const loaded=waitFor('loadeddata');src.src=url;await loaded;
+    const scale=Math.min(1,960/src.videoWidth,720/src.videoHeight);
+    canvas.width=Math.round(src.videoWidth*scale);canvas.height=Math.round(src.videoHeight*scale);
+    const ctx=canvas.getContext('2d'), frames=[], n=Math.min(6,clip.points.length);
+    for(let i=0;i<n;i++){
+      const pt=clip.points[Math.round(i*(clip.points.length-1)/(n-1))];
+      const seek=waitFor('seeked');
+      src.currentTime=(pt.frame+.5)/clip.fps;
+      await seek;
+      ctx.drawImage(src,0,0,canvas.width,canvas.height);
+      ctx.strokeStyle='#ffd25e';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(pt.x*canvas.width,pt.y*canvas.height,canvas.width*.035,0,Math.PI*2);ctx.stroke();
+      frames.push({label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
+    }
+    return frames;
+  }finally{
+    src.removeAttribute('src');src.load();URL.revokeObjectURL(url);
+  }
+}
+$('suggest').onclick=async()=>{
+  if(drafting||$('suggest').disabled||!access.drafts)return;
+  if(!confirm('Send up to six marked frames and tracking details from this verified sequence to Claude? Usage charges apply.'))return;
+  const clip=selected, version=revision;
+  drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
+  try{
+    const frames=await capture(clip);
+    if(version!==revision||selected!==clip)return;
+    const result=await claude('moment',{frames,context:{
+      clip:'Source video',start:clip.start.toFixed(3),end:clip.end.toFixed(3),
+      evidence:{identity:'Scout verified',samples:clip.points.length,fps:clip.fps,
+        frameNumbers:frames.map(f=>f.label),team:'White',jersey:$('number').value},
+      categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
+    if(version!==revision||selected!==clip)return;
+    if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
+    clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
+      .filter(x=>typeof x==='string'&&x.trim()).join(' ').slice(0,800);
+    clip.detail=[result.suggested_tag,result.suggested_category,result.confidence,result.identity_check,
+      ...(Array.isArray(result.cannot_assess)?result.cannot_assess:[])].filter(Boolean).join(' · ');
+    clip.state='Claude draft · review required';
+    $('note').value=clip.text;update();
+  }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
+  finally{drafting=false;draftControls();}
+};
+$('compose').onclick=async()=>{
+  if(drafting||$('compose').disabled||!access.drafts)return;
+  const approved=clips.filter(c=>c.state==='Approved');
+  if(!confirm('Send '+approved.length+' approved observations and their timestamps to Claude for a draft report? Usage charges apply.'))return;
+  const version=revision;
+  drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
+  try{
+    const draft=await claude('evidence_report',{scope:'Single source video. Scout-verified intervals only.',
+      moments:approved.map(c=>({clip:'Source video',start:c.start,end:c.end,text:c.text}))});
+    if(version!==revision)return;
+    const fragment=document.createDocumentFragment();
+    for(const claim of draft.claims){
+      const p=document.createElement('p');
+      p.append(claim.kind.toUpperCase()+' · '+claim.text+' ');
+      if(!claim.refs.length)throw Error('Missing source reference.');
+      for(const ref of claim.refs){
+        const clip=approved[ref-1];
+        if(!Number.isInteger(ref)||!clip)throw Error('Invalid source reference.');
+        p.append(button(clock(clip.start)+' – '+clock(clip.end),()=>{
+          select(clips.indexOf(clip),true);video.scrollIntoView({block:'center'});
+        }));
+      }
+      fragment.append(p);
+    }
+    $('claims').replaceChildren(fragment);
+    $('claims').hidden=false;
+    $('reportStatus').textContent='Claude draft · Check each source before use. '+(draft.sample_warning||'');
+  }catch(e){if(version===revision)$('reportStatus').textContent=e.message;}
+  finally{drafting=false;draftControls();}
+};
 function update(){
+  draftControls();
+  $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
   $('approve').disabled=!selected.verified||!selected.text.trim();
   $('print').disabled=!clips.some(c=>c.state==='Approved');
@@ -304,10 +418,10 @@ function update(){
   if($('print').disabled)$('report').textContent='Approved observations and video timestamps will appear here.';
 }
 $('verified').onchange=$('note').oninput=()=>{
-  selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
+  changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
 };
-$('approve').onclick=()=>{selected.state='Approved';update();};
-$('reject').onclick=()=>{selected.state='Rejected';selected.verified=$('verified').checked=false;update();};
+$('approve').onclick=()=>{changed();selected.state='Approved';update();};
+$('reject').onclick=()=>{changed();selected.state='Rejected';selected.verified=$('verified').checked=false;update();};
 $('print').onclick=()=>window.print();
 $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be lost.'))location.reload();};
 $('save').onclick=async()=>{
@@ -326,8 +440,8 @@ function overlay(){
   const a=i<0?points.at(-1):points[i-1],b=points[i];
   marker.hidden=true;
   if(!a||t>=selected.end)return;
-  if(b&&b.t-a.t>.34&&t-a.t>.035)return;
-  const f=b?(t-a.t)/(b.t-a.t):0;
+  if(t>=a.t+1/selected.fps)return;
+  const f=b && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
   marker.hidden=false;

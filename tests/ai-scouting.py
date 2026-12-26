@@ -63,11 +63,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             **json.loads(Path(sys.argv[3]).read_text()),
                         }
                     )
+                if mode == "resume" and payload["mode"] == "moment":
+                    assert len(payload["frames"]) == 6
+                    assert all(f["img"].startswith("data:image/jpeg;base64,") for f in payload["frames"])
+                    assert payload["context"]["evidence"]["samples"] == 30
+                    assert payload["context"]["evidence"]["identity"] == "Scout verified"
+                    return route.fulfill(json={"ok":True,"result":{"what_he_does":"Draft example."}})
+                if mode == "resume" and payload["mode"] == "evidence_report":
+                    assert [m["text"] for m in payload["moments"]] == ["Test note"]
+                    return route.fulfill(json={"ok":True,"result":{"claims":[
+                        {"kind":"summary","text":"Fixture summary","refs":[1]}]}})
                 assert route.request.post_data_json == {"mode": "engine_access"}
                 return route.fulfill(
                     status=403 if mode == "denied" else 200,
                     json={
-                        "admin": True,
+                        "admin": True, "drafts":mode=="resume",
                         "serverless": mode == "queue",
                         "dedicatedWorker": mode in ("online","resume"),
                         "archive": {
@@ -140,12 +150,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert page.locator("#clips button").count() == (6 if mode == "saved" else 1)
                 assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
+                if mode == "resume":
+                    assert page.is_disabled("#suggest")
+                    assert page.is_disabled("#compose")
+                else:
+                    assert page.is_hidden("#suggest")
                 page.check("#verified")
+                if mode == "resume":
+                    page.click("#suggest")
+                    page.wait_for_function("document.querySelector('#note').value==='Draft example.'")
+                    assert page.is_disabled("#print")
                 page.fill("#note", "Test note")
                 page.click("#approve")
                 assert "Test note" in page.inner_text("#report")
+                if mode == "resume":
+                    page.click("#compose")
+                    page.wait_for_selector("#claims button")
+                    assert "Fixture summary" in page.inner_text("#claims")
+                    page.click("#claims button")
                 page.click("#report button")
                 page.click("#reject")
+                assert page.is_hidden("#claims")
                 assert "Test note" not in page.inner_text("#report")
         assert uploads == ([sample.read_bytes()] if mode in ("online", "resume", "queue") else [])
         assert not errors, errors

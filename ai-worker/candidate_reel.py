@@ -36,7 +36,7 @@ def windows(points, count, cuts=()):
     return output
 
 
-def render(video, points, output, number, cuts=()):
+def render(video, points, output, number, cuts=(), *, exact=False):
     cap = cv2.VideoCapture(str(video))
     try:
         if cap.get(5) != 30 or (cap.get(3), cap.get(4)) != (1280, 720):
@@ -79,7 +79,9 @@ def render(video, points, output, number, cuts=()):
                     raise ValueError("Seek failed")
                 marks = {}
                 samples = clip["samples"]
-                for a, b in zip(samples, samples[1:]):
+                if exact:
+                    marks = {i: points[i] for i in samples}
+                for a, b in (() if exact else zip(samples, samples[1:])):
                     if b - a > 10:
                         continue
                     for n in range(a, b + 1):
