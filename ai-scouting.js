@@ -287,7 +287,7 @@ function review(r,reel=false){
       const draft=r===archive?r.notes[clips.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
-      clips.push({group,clockState,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+      clips.push({group,clockState,possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
     clips.at(-1).points.push({...point,t,read:reads.has(point.frame)});
     clips.at(-1).end=(point.frame+1)/r.fps;
@@ -322,6 +322,7 @@ function select(i,play){
   if(selected.group>=0){
     const status=selected.clockState==='clock_stopped'?'Clock appears stopped. Check for a stoppage or replay.':
       selected.clockState==='clock_running'?'Game clock moving.':'Clock unconfirmed.';
+    if(Number.isInteger(selected.possibleShift)) $('trackingSupport').textContent+=' Possible shift '+selected.possibleShift+' ·';
     $('trackingSupport').textContent+=' Interval '+(selected.group+1)+' · '+status;
   }
   $('interval').textContent='Sequence '+(i+1)+' / '+clips.length+' · '+clock(selected.start)+' – '+clock(selected.end);

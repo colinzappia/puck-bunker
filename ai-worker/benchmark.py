@@ -6,14 +6,23 @@ from pathlib import Path
 from verify import audit
 
 
-def summarize(pairs):
+def summarize(pairs, *, black_number=None):
+    if black_number is not None and (
+        len(black_number) != 2 or not black_number.isascii() or not black_number.isdigit()
+    ):
+        raise ValueError("Specify a two-digit black jersey")
     summaries = []
     sources = set()
     for result, labels in pairs:
         key = result.get('source_key') or result.get('sha256')
         if not key or key in sources:
             raise ValueError('Each reviewed video needs a unique source fingerprint')
-        if (result['stride']!=1 or result['number']!='19' or
+        if black_number is not None:
+            if (result['stride'] != 1 or result['method'] != 'black_gold_v1'
+                    or result['number'] != black_number or result.get('colour') != 'black'
+                    or labels.get('colour') != 'black' or labels.get('source_key') != key):
+                raise ValueError("Expected matching black jersey, source and exhaustive timeline")
+        elif (result['stride']!=1 or result['number']!='19' or
                 result['method'] not in ('white_blue_v1','blue_white_19','broadcast_white_v2')):
             raise ValueError('Expected exhaustive white 19 results')
         sources.add(key)
@@ -38,6 +47,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--pair',action='append',nargs=2,required=True,type=Path,
                         metavar=('RESULT','LABELS'))
+    parser.add_argument('--black-number', help='Benchmark this black jersey instead of white 19')
     args = parser.parse_args()
-    print(json.dumps(summarize((json.loads(r.read_text()),json.loads(l.read_text()))
-                               for r,l in args.pair),indent=2))
+    pairs = ((json.loads(r.read_text()), json.loads(l.read_text())) for r, l in args.pair)
+    print(json.dumps(summarize(pairs, black_number=args.black_number), indent=2))

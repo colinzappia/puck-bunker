@@ -137,3 +137,30 @@ python ai-worker/local_review.py /private/game-review --weights /private/yolo11n
 Open the private URL printed in the terminal on that same computer. The fragment is an access secret. Do not paste it into a public ticket, expose the port or forward the link. The server binds a random loopback port and accepts one video up to 32 GiB. It saves a copy, processes it locally and exposes only this job's result files through authenticated requests. Keep sufficient disk space for the copy, the reel and intermediate files. Stop the worker with Ctrl+C after processing. The private folder remains on disk. For very large results, open the files in its job subdirectory directly. Only trusted inputs and model files should be used.
 
 After downloading the JSON, link the same recording in Studio, enter the jersey number and white colour, and import the candidate JSON. Uploading to this local worker does not send a video to the hosted Studio or call the AI drafting API.
+
+### Black and gold tracking review
+
+Use a 30 fps, 16:9 broadcast and a two-digit jersey number. The first pass
+samples every sixth frame. With an OCR model, the worker scans up to 12
+frames on either side of isolated reads scoring at least 0.45. These are
+search hints only. Two distinct frames scoring at least 0.72 must support
+a location through optical flow. Paths stop at detected camera cuts, lost
+uniform evidence or conflicting nearby numbers. Each path reaches at most
+150 frames in either direction. Repeated OCR errors and drift are possible.
+
+A source-matched scan can be reused across numbers. Pass the OCR model to
+`analyze` even with `scan_data` to enable the second pass. Cached observations
+are never modified. For comparisons keep the video, scan and weights fixed,
+count marked source frames separately from reel padding, and inspect new
+locations against independent player and visibility annotations.
+
+A possible shift ID groups moving-clock intervals up to 12 seconds apart
+when the gap has continuous timer evidence and no detected cut or prolonged
+clock freeze. This relies on the supported score graphic. IDs are review
+aids only. Gaps remain unmarked and a replay may still show a running clock.
+Do not derive ice time, shift counts or identity accuracy from these IDs.
+
+Run `python benchmark.py --black-number 12 --pair tracking.json labels.json`
+for independently labeled footage. Include the exact source_key and colour
+"black" in the labels alongside the exhaustive visibility boxes and manual
+identity decisions required by verify.py. The default benchmark remains white 19.

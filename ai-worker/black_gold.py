@@ -216,8 +216,50 @@ def consensus(votes):
     return positions
 
 
+def burst_frames(data, number):
+    """Recheck isolated or weak reads without counting repeated crops as votes."""
+    anchors, blocked, _ = seeds(data["observations"], number)
+    frames = set()
+    for (f, *_), reads in data["observations"]:
+        if f in blocked or not any(w == number and s >= 0.45 for w, s in reads):
+            continue
+        if sum(i in anchors for i in range(f - 24, f + 25)) >= 2:
+            continue
+        frames.update(
+            i for i in range(max(0, f - 12), min(data["frames"], f + 13))
+            if i % 6
+        )
+    return sorted(frames)
+
+
+def refine(video, data, number, ocr, device):
+    frames = burst_frames(data, number)
+    if not frames:
+        return data
+    reader = Numbers(ocr, device).reader
+    observations = list(data["observations"])
+    cap = c.VideoCapture(str(video))
+    try:
+        rows = []
+        for i in frames:
+            if int(cap.get(1)) != i and not cap.set(1, i):
+                raise ValueError("Burst seek failed")
+            ok, img = cap.read()
+            if not ok or int(cap.get(1)) != i + 1:
+                raise ValueError("Burst frame alignment failed")
+            rows.extend(candidates(c.resize(img, (1280, 720)), i))
+            while len(rows) >= 12:
+                observations.extend(recognize(rows[:12], reader))
+                del rows[:12]
+        observations.extend(recognize(rows, reader))
+    finally:
+        cap.release()
+    return dict(data, observations=observations)
+
+
 def track(video, data, number, progress=None):
     anchors, blocked, conflicts = seeds(data["observations"], number)
+    horizon = 150
     # Bounded groups keep memory independent of game length.
     groups = []
     for f in sorted(anchors):
@@ -232,8 +274,8 @@ def track(video, data, number, progress=None):
         for idx, group in enumerate(groups):
             if progress:
                 progress(55 + int(19 * idx / len(groups)))
-            start = max(0, group[0] - 90)
-            end = min(data["frames"], group[-1] + 91)
+            start = max(0, group[0] - horizon)
+            end = min(data["frames"], group[-1] + horizon + 1)
             if not cap.set(1, start):
                 raise ValueError("Seek failed")
             gray = {}
@@ -256,7 +298,7 @@ def track(video, data, number, progress=None):
                 votes[f][f] = anchors[f]
                 for direction in (-1, 1):
                     pos = anchors[f]
-                    for j in range(1, 91):
+                    for j in range(1, horizon + 1):
                         i = f + direction * j
                         if (
                             i not in gray
@@ -327,9 +369,13 @@ def analyze(video, ocr, number, device="cpu", progress=None, *, scan_data=None):
         if scan_data["source_key"] != key:
             raise ValueError("Scan source mismatch")
         data = scan_data
+    if ocr is not None:
+        c.setNumThreads(2)
+        data = refine(video, data, number, ocr, device)
     points, reads, cuts, clock = track(video, data, number, progress)
     if source_key(video) != key:
         raise ValueError("Source changed")
+    windows = group_windows(points, 1)
     return dict(
         method="black_gold_v1",
         coordinate="box_center",
@@ -346,8 +392,8 @@ def analyze(video, ocr, number, device="cpu", progress=None, *, scan_data=None):
         points=points,
         ocr_frames=reads,
         cut_frames=cuts,
-        windows=group_windows(points, 1),
-        review_intervals=review_groups(group_windows(points, 1), clock, cuts),
+        windows=windows,
+        review_intervals=review_groups(windows, clock, cuts),
         status="candidate_review_required" if points else "unresolved",
     )
 
@@ -387,6 +433,10 @@ def review_groups(windows, clock, cuts):
             not groups
             or a - groups[-1]["end_frame"] > 90
             or state != groups[-1]["clock"]
+            or (
+                state == "clock_running"
+                and not timer_present(groups[-1]["end_frame"], a, clock)
+            )
             or any(groups[-1]["end_frame"] < cut <= a for cut in cuts)
         ):
             groups.append(
@@ -394,4 +444,32 @@ def review_groups(windows, clock, cuts):
             )
         groups[-1]["end_frame"] = b
         groups[-1]["marked_frames"] += w["samples"]
+    # A moving timer can connect sightings, never fill missing player positions.
+    shift = 0
+    previous = None
+    for g in groups:
+        if g["clock"] != "clock_running":
+            previous = None
+            continue
+        a = g["start_frame"]
+        if previous is None or not same_shift(previous, a, clock, cuts):
+            shift += 1
+        g["possible_shift"] = shift
+        previous = g["end_frame"]
     return groups
+
+
+def timer_present(end, start, clock):
+    samples = [clock.get(i) for i in range(end - end % 6, start + 1, 6)]
+    return all(mask is not None for mask in samples) and all(
+        clock_state(samples[i : i + 10]) != "clock_stopped"
+        for i in range(len(samples) - 9)
+    )
+
+
+def same_shift(end, start, clock, cuts):
+    """Conservative 30 fps review hint, never a measurement of ice time."""
+    if start - end > 360 or any(end < cut <= start for cut in cuts):
+        return False
+    samples = [clock.get(i) for i in range(end - end % 6, start + 1, 6)]
+    return clock_state(samples) == "clock_running" and timer_present(end, start, clock)

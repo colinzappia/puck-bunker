@@ -73,3 +73,54 @@ class BlackGold(unittest.TestCase):
         ]
         self.assertEqual(seeds(rows, "12")[0][6][0], 300)
         self.assertEqual(seeds(rows, "43")[0][6][0], 150)
+
+    def test_bursts_never_double_count_or_escape_video(self):
+        from black_gold import burst_frames
+        def row(f, score):
+            return ((f, 100, 100, 15, 16), [("12", score)])
+        data = dict(frames=14, observations=[row(0, .51), row(6, .52)])
+        self.assertEqual(burst_frames(data, "12"), [i for i in range(14) if i % 6])
+        self.assertEqual(burst_frames(data, "43"), [])
+        self.assertFalse(seeds(data["observations"], "12")[0])
+        data["observations"] = [row(0, .91), row(6, .92)]
+        self.assertEqual(burst_frames(data, "12"), [])
+
+    def test_possible_shift_requires_continuous_clock_and_camera(self):
+        fixed = np.zeros((20, 50), dtype=bool)
+        clock = {i: fixed if i % 60 < 30 else ~fixed for i in range(0, 361, 6)}
+        windows = [dict(start_frame=i, end_frame=i+90, samples=91) for i in (0, 240)]
+        def ids(cuts=()):
+            groups = review_groups(windows, clock, cuts)
+            self.assertEqual(sum(g["marked_frames"] for g in groups), 182)
+            return [g["possible_shift"] for g in groups]
+        self.assertEqual(ids(), [1, 1])
+        self.assertEqual(ids([180]), [1, 2])
+        del clock[180]
+        self.assertEqual(ids(), [1, 2])
+        for i in range(126, 204, 6):
+            clock[i] = fixed
+        self.assertEqual(ids(), [1, 2])
+
+    def test_black_benchmark_requires_independent_matching_labels(self):
+        from benchmark import summarize
+        from verify import prediction_digest
+        result = dict(method="black_gold_v1", source_key="fixture", colour="black",
+                      video="a.mp4", number="12", fps=30, frames=2, stride=1,
+                      points=[dict(frame=0, x=.5, y=.5)])
+        labels = dict(video="a.mp4", number="12", colour="black", source_key="fixture",
+                      fps=30, frames=2, reviewer="test", manual=True,
+                      targets={"0": [.4,.4,.6,.6], "1": [.4,.4,.6,.6]},
+                      identities={"0": "target"}, prediction_sha256=prediction_digest(result))
+        self.assertEqual(summarize([(result, labels)], black_number="12")["coverage"], .5)
+        for change in (dict(source_key="other"), dict(colour="white"), dict(manual=False)):
+            with self.assertRaises(ValueError):
+                summarize([(result, dict(labels, **change))], black_number="12")
+
+    def test_short_gap_with_missing_clock_breaks_shift(self):
+        fixed = np.zeros((20, 50), dtype=bool)
+        clock = {i: fixed if i % 60 < 30 else ~fixed for i in range(0, 241, 6)}
+        windows = [dict(start_frame=i, end_frame=i+90, samples=91) for i in (0, 120)]
+        self.assertEqual(len(review_groups(windows, clock, [])), 1)
+        del clock[108]
+        groups = review_groups(windows, clock, [])
+        self.assertEqual([g["possible_shift"] for g in groups], [1, 2])
