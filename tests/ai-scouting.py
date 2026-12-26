@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     )
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
     maroon = len(sys.argv)==4 and json.loads(Path(sys.argv[3]).read_text())["analysis"].get("colour")=="maroon"
-    for mode in ["denied", "offline", "online", "resume"] + (
+    for mode in ["denied", "offline", "online", "resume", "batch"] + (
         (["saved"] if len(sys.argv) > 1 else [])
         + (["queue"] if len(sys.argv) == 4 else [])
     ):
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             **json.loads(Path(sys.argv[3]).read_text()),
                         }
                     )
-                if mode == "resume" and payload["mode"] == "moment":
+                if mode in ("resume","batch") and payload["mode"] == "moment":
                     assert len(payload["frames"]) == 6
                     assert all(f["img"].startswith("data:image/jpeg;base64,") for f in payload["frames"])
                     evidence=payload["context"]["evidence"]
@@ -82,10 +82,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 return route.fulfill(
                     status=403 if mode == "denied" else 200,
                     json={
-                        "admin": True, "drafts":mode=="resume",
+                        "admin": True, "drafts":mode in ("resume","batch"),
                         "serverless": mode == "queue",
                         "maroon": mode == "queue" and maroon,
-                        "dedicatedWorker": mode in ("online","resume"),
+                        "dedicatedWorker": mode in ("online","resume","batch"),
                         "archive": {
                             "bytes": 849367349,
                             "number": "12",
@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 )
             if (
                 url.startswith("https://engine.puckbunker.com/jobs")
-                and mode in ("online","resume")
+                and mode in ("online","resume","batch")
             ):
                 if route.request.method == "POST":
                     if mode == "resume":
@@ -126,8 +126,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             fps=30,
                             frames=60,
                             points=[
-                                dict(frame=i, track_id=1, x=0.5, y=0.5)
-                                for i in range(30)
+                                dict(frame=i, track_id=1+i//30, x=0.5, y=0.5)
+                                for i in range(60 if mode=="batch" else 30)
                             ],
                         )
                     )
@@ -157,10 +157,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#start")
                 page.wait_for_selector("#results")
                 if mode != "queue":
-                    assert page.locator("#clips button").count() == (6 if mode == "saved" else 1)
+                    assert page.locator("#clips button").count() == (6 if mode == "saved" else 2 if mode=="batch" else 1)
                 assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
-                if mode == "resume":
+                if mode=="batch":
+                    page.check("#verified")
+                    page.locator("#clips button").nth(1).click()
+                    page.check("#verified")
+                    assert "(2)" in page.inner_text("#draftBatch")
+                    page.click("#draftBatch")
+                    page.wait_for_function("document.querySelector('#batchStatus').textContent.startsWith('2 drafts ready')")
+                    assert page.is_disabled("#print")
+                    page.locator("#clips button").first.click()
+                    assert page.input_value("#note")=="Draft example."
+                elif mode == "resume":
                     assert page.is_disabled("#suggest")
                     assert page.is_disabled("#compose")
                 else:
@@ -182,7 +192,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#reject")
                 assert page.is_hidden("#claims")
                 assert "Test note" not in page.inner_text("#report")
-        assert uploads == ([sample.read_bytes()] if mode in ("online", "resume", "queue") else [])
+        assert uploads == ([sample.read_bytes()] if mode in ("online", "resume", "queue", "batch") else [])
         assert not errors, errors
         page.close()
         print(mode, "passed", flush=True)

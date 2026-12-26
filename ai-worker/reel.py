@@ -11,7 +11,7 @@ import cv2
 def review_ranges(result):
     """Include one second around each broadcast candidate, bounded by cuts."""
     from bisect import bisect_right
-    pad = round(result['fps']) if result['method'] in ('broadcast_maroon_v1','broadcast_white_v2') else 0
+    pad = round(result['fps']) if result['method'] in ('black_gold_v1','broadcast_maroon_v1','broadcast_white_v2') else 0
     bounds = [0, *result.get('cut_frames', []), result['frames']]
     if bounds != sorted(set(bounds)):
         raise ValueError('Invalid camera boundaries')
@@ -27,7 +27,7 @@ def review_ranges(result):
 
 
 def render(video, result, output, *, context=False):
-    if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','broadcast_maroon_v1') or video.name != result['video']
+    if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','black_gold_v1','broadcast_maroon_v1') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):
         raise ValueError('Require matching source and nonempty guarded results')
     points = {p['frame']:p for p in result['points']}
@@ -43,8 +43,20 @@ def render(video, result, output, *, context=False):
     try:
         if not writer.isOpened() or not math.isclose(source.get(cv2.CAP_PROP_FPS),fps):
             raise ValueError('Check source fps and MP4 encoder')
-        for i in range(result['frames']):
+        def timeline():
+            if not context or result['method']!='black_gold_v1':
+                yield from range(result['frames'])
+                return
+            # The full scan already decoded the entire source. Only revisit
+            # the candidate regions during export and verify every seek.
+            for first,stop in review_ranges(result):
+                if not source.set(cv2.CAP_PROP_POS_FRAMES,first):
+                    raise ValueError('Cannot seek to candidate')
+                yield from range(first,stop)
+        for i in timeline():
             ok, frame = source.read()
+            if result['method']=='black_gold_v1' and int(source.get(1))!=i+1:
+                raise ValueError('Frame alignment failed')
             if not ok or frame.shape[:2] != (height,width):
                 raise ValueError('Video ended early or changed resolution')
             if i >= end:

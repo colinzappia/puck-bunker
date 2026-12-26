@@ -10,9 +10,11 @@ sys.path.insert(0, str(worker))
 from service import app, owner
 
 clip, detector, reader = map(lambda name: Path(name).resolve(), sys.argv[1:4])
+black = sys.argv[4:] == ["--black"]
 maroon = sys.argv[4:] == ["--maroon"]
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     os.environ.update(
+        PB_BLACK_GOLD="1" if black else "0",
         PB_ACCEPT_JOBS="1", PB_MAROON="1" if maroon else "0",
         PB_REQUIRE_HEARTBEAT="1",
         PB_DEVICE="cpu",
@@ -74,11 +76,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             page.route("**/*", respond)
             page.goto("https://www.puckbunker.com/ai-scouting.html")
             page.fill("#number", "9" if maroon else "12")
+            if black:
+                page.select_option("#colour","Black")
             if maroon:
                 page.select_option("#colour", "Maroon")
             page.set_input_files("#file", clip)
             page.click("#start")
             page.wait_for_selector("#results", timeout=240000)
+            if black:
+                assert "Black #12" in page.inner_text("#title")
             if maroon:
                 assert "Maroon #9" in page.inner_text("#title")
             print(page.inner_text("#summary"), flush=True)

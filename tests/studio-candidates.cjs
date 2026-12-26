@@ -57,3 +57,10 @@ for (const colour of ['white','white maroon','red',''])
 assert.throws(()=>candidateReview({...dark,number:'19'},clip,{...target,number:'19'},digest));
 assert.throws(()=>candidateReview({...dark,colour:'white'},clip,target,digest));
 assert.throws(()=>candidateReview(dark,clip,target,'b'.repeat(64)));
+
+const blackGold={...bound,method:'black_gold_v1',colour:'black',number:'12'};
+const goldTarget={number:'12',colour:'black and gold'};
+assert.equal(candidateReview(blackGold,clip,goldTarget,digest).points.length,3);
+for (const colour of ['white','maroon','black and white',''])
+  assert.throws(()=>candidateReview(blackGold,clip,{...goldTarget,colour},digest));
+assert.throws(()=>candidateReview({...blackGold,colour:'white'},clip,goldTarget,digest));

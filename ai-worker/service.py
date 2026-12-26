@@ -90,7 +90,7 @@ def history(user=Depends(owner)):
     with database() as db:
         rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,attempt
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
-    return {'maroon':maroon_enabled(), 'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
+    return {'blackGold':black_enabled(), 'maroon':maroon_enabled(), 'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
 
 
 @app.middleware("http")
@@ -107,7 +107,13 @@ def maroon_enabled():
     return bool(os.getenv('PB_YOLOX') and os.getenv('PB_OCR') and os.getenv('PB_MAROON') == '1')
 
 
+def black_enabled():
+    return bool(os.getenv('PB_OCR') and os.getenv('PB_BLACK_GOLD') == '1')
+
+
 def check_colour(colour, number):
+    if colour == 'black' and len(number)==2 and black_enabled():
+        return
     if colour == 'white':
         return
     if colour != 'maroon' or number not in ('0','6','8','9') or not maroon_enabled():

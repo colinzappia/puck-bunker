@@ -22,7 +22,11 @@ def pipeline(folder, number, reel, colour='white'):
             raise ValueError(key)
         return path
     checkpoint(folder,15)
-    if colour == 'maroon':
+    if colour == 'black':
+        from black_gold import analyze as black_analysis
+        result = black_analysis(video,model('PB_OCR'),number,os.getenv('PB_DEVICE','cpu'),
+                                lambda pct: checkpoint(folder,pct))
+    elif colour == 'maroon':
         from maroon import studio_analysis
         result = studio_analysis(video, model('PB_YOLOX'), model('PB_OCR'), number,
                                  os.getenv('PB_DEVICE','cpu'), lambda pct: checkpoint(folder,pct))

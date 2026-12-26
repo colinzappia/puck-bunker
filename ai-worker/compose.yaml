@@ -12,6 +12,7 @@ x-common: &common
     - private:/var/lib/puck
   environment: &options
     PB_ACCEPT_JOBS: ${PB_ACCEPT_JOBS:-0}
+    PB_BLACK_GOLD: ${PB_BLACK_GOLD:-0}
     PB_MAROON: ${PB_MAROON:-0}
     PB_REQUIRE_HEARTBEAT: '1'
     PB_TIMEOUT: ${PB_TIMEOUT:-21600}

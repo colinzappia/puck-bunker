@@ -41,6 +41,12 @@ async function send(body,status=200){
   assert.equal(calls,1);
   await send({...payload,colour:'maroon',number:'9'},202);
   assert.equal(calls,2);
+  process.env.STUDIO_SERVERLESS_BLACK_GOLD='0';
+  await send({...payload,colour:'black'},400);
+  process.env.STUDIO_SERVERLESS_BLACK_GOLD='1';
+  await send({...payload,colour:'black',number:'9'},400);
+  await send({...payload,colour:'black'},202);
+  assert.equal(calls,3);
   owner='a';
   assert.equal((await send({mode:'queue_status',job})).status,'COMPLETED');
   assert.equal((await send({mode:'queue_cancel',job})).status,'CANCELLED');

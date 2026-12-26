@@ -16,7 +16,7 @@ def handle(job, device="cuda"):
     if not isinstance(number, str) or not (number.isascii() and number.isdigit() and 1 <= len(number) <= 2):
         raise ValueError("Invalid number")
     colour = data.get("colour", "white")
-    if colour != "white" and not (colour == "maroon" and number in ("0","6","8","9")):
+    if colour != "white" and not (colour=="black" and len(number)==2) and not (colour == "maroon" and number in ("0","6","8","9")):
         raise ValueError("Unsupported jersey")
     if len(data["video"]) > 4000000:
         raise ValueError("Video exceeds inline upload limit")
@@ -29,12 +29,16 @@ def handle(job, device="cuda"):
         video.write_bytes(raw)
         started = time.monotonic()
         models = Path(os.environ["PB_YOLOX"]), Path(os.environ["PB_OCR"])
-        if colour == "maroon":
+        if colour == "black":
+            from black_gold import analyze as black_analysis
+            result = black_analysis(video, models[1], number, device)
+        elif colour == "maroon":
             from maroon import studio_analysis
             result = studio_analysis(video, *models, number, device)
         else:
             result = analyze(video, directory / "analysis", number, *models, device)
         output = {"analysis": {k: result[k] for k in ("source_key", "size", "number", "fps", "frames")}}
+        output["analysis"]["review_intervals"] = result.get("review_intervals", [])
         output["analysis"]["colour"] = colour
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["points"] = [

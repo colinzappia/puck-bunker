@@ -493,20 +493,23 @@ async function sourceKey(file) {
 }
 function engineColour(value) {
   const white = /\bwhite\b/i.test(value), maroon = /\bmaroon\b/i.test(value);
-  return white===maroon ? null : white ? 'white' : 'maroon';
+  const black=/\bblack\b/i.test(value);
+  if ([white,maroon,black].filter(Boolean).length!==1) return null;
+  return black?'black':white?'white':'maroon';
 }
 function matchesEvidence(e,player) {
   return e.number===player.number.trim() && engineColour(player.colour)===
-    (e.method==='broadcast_maroon_v1' ? 'maroon' : 'white');
+    (e.method==='black_gold_v1' ? 'black' : e.method==='broadcast_maroon_v1' ? 'maroon' : 'white');
 }
 function candidateReview(r, c, player, digest) {
   if ('source_key' in r && (!/^[a-f0-9]{64}$/.test(digest) || r.source_key!==digest))
     throw Error('The selected video differs from the analysed file.');
   const sparse = r.method==='adaptive_white_v1' && !!r.source_key &&
     r.coordinate==='box_center' && r.stride===5 && r.fps===30;
+  const black = r.method==='black_gold_v1' && r.colour==='black' && /^[0-9]{2}$/.test(r.number);
   const maroon = r.method==='broadcast_maroon_v1' && r.colour==='maroon' && /^[0689]$/.test(r.number);
   const original = (r.method === 'white_blue_v1' ||
-    ((maroon || r.method==='broadcast_white_v2') && !!r.source_key && r.stride===1)) && r.coordinate === 'box_center' && r.video === c.name;
+    ((black || maroon || r.method==='broadcast_white_v2') && !!r.source_key && r.stride===1)) && r.coordinate === 'box_center' && r.video === c.name;
   const jersey = r.method === 'blue_white_19' && r.coordinate === 'digit_center' &&
     r.number === '19' && r.stride === 1 && /^[a-f0-9]{64}$/.test(digest) && r.sha256 === digest;
   if (!(original || jersey || sparse) || r.size !== c.size || r.width !== c.w || r.height !== c.h ||
@@ -526,7 +529,7 @@ function candidateReview(r, c, player, digest) {
       throw Error('Invalid candidate points.');
     const t = p.frame / r.fps;
     if (!prev || (sparse ? p.frame-prev.frame>22 : p.frame !== prev.frame + r.stride) || prev.track_id !== p.track_id ||
-        ((sparse || maroon || r.method==='broadcast_white_v2') && t-moments[moments.length-1].start>=(sparse ? 8 : 4)))
+        ((sparse || black || maroon || r.method==='broadcast_white_v2') && t-moments[moments.length-1].start>=(sparse ? 8 : 4)))
       moments.push({id:uid(),clip:c.id,start:t,candidate:sparse || r.stride===1,tag:'~',cat:'Other',approved:false,
         note:'Candidate only. Verify identity and shift boundaries.',slow:false,freeze:null,arrow:null,ai:null});
     if (sparse) (moments[moments.length-1].sampleFrames ??= []).push(p.frame);
@@ -550,7 +553,7 @@ async function importCandidates(result,c) {
   try {
     const linked = c.file;
     let digest;
-    if (result.source_key && ['adaptive_white_v1','broadcast_maroon_v1','broadcast_white_v2','white_blue_v1'].includes(result.method)) {
+    if (result.source_key && ['adaptive_white_v1','black_gold_v1','broadcast_maroon_v1','broadcast_white_v2','white_blue_v1'].includes(result.method)) {
       toast('Checking local video against the analysis…');
       digest = await sourceKey(linked);
     } else if (result.method === 'blue_white_19') {
@@ -560,7 +563,7 @@ async function importCandidates(result,c) {
     }
     if (c !== curClip() || c.file !== linked || tracking || rendering || S.tracks[c.id]?.length)
       return toast('Use an idle clip with no existing tracking points.');
-    if (['adaptive_white_v1','broadcast_maroon_v1'].includes(result.method) && $('enginePanel').hidden)
+    if (['adaptive_white_v1','black_gold_v1','broadcast_maroon_v1'].includes(result.method) && $('enginePanel').hidden)
       throw Error('Open AI Scouting from Admin to review this file.');
     const {points,moments} = candidateReview(result,c,S.player,digest);
     if (!points.length) return toast('No supported candidates.');
@@ -592,7 +595,7 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     $('engineDraft').hidden=access.drafts!==true;
     await historyList();
   };
-  let job = '', timer, dedicatedWorker=false, maroonEnabled=false, blockBytes=0, maxBytes=0, uploading=false, pause=false;
+  let job = '', timer, dedicatedWorker=false, blackEnabled=false, maroonEnabled=false, blockBytes=0, maxBytes=0, uploading=false, pause=false;
   $('enginePause').onclick=()=>{ pause=true; message('Pausing after this block…'); };
   const message = text => $('engineState').textContent = text;
   async function request(path, options={}) {
@@ -615,15 +618,17 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     $('engineStart').disabled=true;
     try {
       const data=await (await request('')).json();
+      blackEnabled=data.blackGold===true;
       maroonEnabled=data.maroon===true;
       blockBytes=Number.isSafeInteger(data.blockBytes) && data.blockBytes>0 ? data.blockBytes : 0;
       maxBytes=Number.isSafeInteger(data.maxBytes) ? data.maxBytes : 0;
       $('engineColours').textContent=maroonEnabled ? 'White jerseys or experimental maroon #0, #6, #8 and #9 at 30 fps.' : 'White jerseys.';
+      if(blackEnabled) $('engineColours').textContent+=' Black with gold digits · two digits, 16:9, 30 fps.';
       $('engineRemote').hidden=false;
       menu.hidden=false;
       menu.replaceChildren(new Option('Recent analyses ('+data.jobs.length+')',''));
       for (const item of data.jobs) {
-        menu.add(new Option((item.colour==='maroon'?'Maroon':'White')+' #'+item.number+' · '+item.state+' · '+item.id.slice(0,8),item.id));
+        menu.add(new Option((item.colour==='black'?'Black':item.colour==='maroon'?'Maroon':'White')+' #'+item.number+' · '+item.state+' · '+item.id.slice(0,8),item.id));
       }
       menu.value=job;
       $('engineStart').disabled=data.enabled!==true;
@@ -667,6 +672,8 @@ if (new URLSearchParams(location.search).get('engine') === 'v2') {
     const colour=engineColour(S.player.colour);
     if (!clip?.file || !/^\d{1,2}$/.test(number) || !colour)
       throw Error('Link an MP4 and enter a jersey number and one jersey colour.');
+    if (colour==='black' && (!blackEnabled || !/^[0-9]{2}$/.test(number)))
+      throw Error('Black and gold analysis requires a supported worker and two jersey digits.');
     if (colour==='maroon' && (!maroonEnabled || !/^[0689]$/.test(number)))
       throw Error('Maroon analysis is unavailable for this player.');
     if (uploading) return;
