@@ -42,6 +42,36 @@ function addColour(name){
   if(!Array.from(list.options).some(o=>o.value.toLowerCase()===name.toLowerCase()))list.append(new Option(name,name));
 }
 const savedMatch=()=>colour()===(archive?.colour||'white') && archive?.number===$('number').value;
+function installDraftChoice(){
+  if(!access.serverless)return;
+  const panel=document.createElement('section');
+  panel.id='draftChoice';
+  panel.style.cssText='margin:0 0 16px;padding:14px;border:1px solid var(--gold);border-radius:6px;background:#24221c';
+  const heading=document.createElement('strong');
+  heading.style.cssText='display:block;color:var(--gold);margin-bottom:8px';
+  heading.textContent='AI scouting draft';
+  const detail=document.createElement('small');
+  detail.style.cssText='display:block;line-height:1.5;margin-top:8px;color:#eee';
+  panel.append(heading);
+  if(access.drafts===true){
+    const label=document.createElement('label');
+    const toggle=document.createElement('input');
+    toggle.type='checkbox';
+    toggle.id='includeDraft';
+    toggle.autocomplete='off';
+    label.append(toggle,' Write observations for me');
+    panel.append(label);
+    detail.textContent='Studio picks plays with repeated jersey reads and links each draft to video. No play description needed. Claude charges apply after confirmation.';
+    toggle.onchange=()=>{
+      heading.textContent=toggle.checked?'Tracking + AI scouting draft':'AI scouting draft';
+    };
+  }else{
+    detail.textContent='Writing is unavailable. You can still track the player and review the video.';
+  }
+  panel.append(detail);
+  $('explain').after(panel);
+}
+
 async function init(){
   try{
     access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
@@ -99,6 +129,7 @@ async function init(){
   $('notice').textContent=access.serverless?'Choose multiple MP4s up to 30 seconds each, or one longer video to trim. Studio compresses larger clips on this device. New analyses use prepaid Runpod credit. Saved reviews are free.':
     'Choose a video and identify the player by jersey number and colour.';
   $('scouting').classList.toggle('paused',!online);
+  installDraftChoice();
   $('workspace').hidden=false;
   ready();
 }
@@ -106,6 +137,8 @@ function sampleWhite(){
   return colour()==='white'&&$('sampleWhite').checked;
 }
 function ready(){
+  if($('draftChoice'))$('draftChoice').hidden=!online||savedMatch()||kind()==='other';
+  if($('includeDraft'))$('includeDraft').disabled=!!active;
   $('aboutLabel').hidden=batch.length>0;
   $('sampleOption').hidden=!access?.serverless||colour()!=='white'||!(batch.some(i=>i.original.size>3000000)||needsCopy());
   if(batch.length&&kind()==='other'){
@@ -413,13 +446,17 @@ async function submitClip(){
   if(dialog.open)return;
   $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use 5 fps.':'');
   $('autoOption').hidden=!access.drafts;
-  $('autoWrite').checked=false;
+  $('autoWrite').checked=access.drafts===true&&!!$('includeDraft')?.checked;
   $('autoCost').textContent=access.drafts?'Optional writing sends up to six marked frames per play to Claude. Up to '+(3*(batch.length||1))+' paid requests, at most three per clip. No play descriptions needed.':'Tracking only. Claude writing is unavailable.';
   dialog.returnValue='cancel';
   dialog.showModal();
   await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
   if(dialog.returnValue!=='send')return explain('Analysis cancelled. No credit used.');
   autoConsent=access.drafts===true&&$('autoWrite').checked;
+  if($('includeDraft')){
+    $('includeDraft').checked=false;
+    $('includeDraft').onchange();
+  }
   if(batch.length)return runBatch();
   busy(true);
   $('progress').removeAttribute('value');
