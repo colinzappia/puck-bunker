@@ -68,6 +68,9 @@
 <section id="results" hidden>
 <div class="bar"><h2 id="title"></h2><button id="editSequence">Edit sequence</button><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>
 <p id="summary"></p>
+<div id="autoStatus" role="status"></div>
+<button id="stopDrafts" hidden>Stop writing</button>
+<div id="firstPass"></div>
 <div id="overview"></div>
 <div class="review"><div><div id="screen"><i id="marker" hidden></i><div id="markPad" hidden></div></div><div class="bar" id="steps"><button id="previous">← Previous</button><button id="fullClip" hidden>Play full clip</button><button id="next">Next →</button></div><div class="bar" id="markBar"><button id="markMode" disabled>Mark him here</button><small id="markHelp" role="status"></small></div><div id="clips"></div></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
@@ -90,6 +93,8 @@
 <dialog id="confirmAnalysis" aria-labelledby="confirmTitle">
 <h2 id="confirmTitle">Analyze this player?</h2>
 <strong id="confirmTarget"></strong>
+<label id="autoOption" hidden><input type="checkbox" id="autoWrite"> Include a scouting draft with timestamped plays</label>
+<p id="autoCost"></p>
 <p>Each submitted clip uploads privately to Runpod and uses prepaid credit. Keep this tab open until the results appear.</p>
 <form method="dialog"><button value="cancel" autofocus>Cancel</button><button class="primary" value="send">Start analysis</button></form>
 </dialog>

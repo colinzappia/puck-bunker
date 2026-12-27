@@ -37,10 +37,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 key = hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
                 # Both clips are tracked for the first 1.5 seconds only.
                 return route.fulfill(json={"status": "COMPLETED", "analysis": dict(
-                    source_key=key, size=len(raw), number="22", fps=30, frames=120,
+                    source_key=key, size=len(raw), number="22", fps=30, frames=120, ocr_frames=[4,24],
                     points=[dict(frame=i, track_id=1, x=0.5, y=0.5) for i in range(45)])})
             if payload["mode"] == "moment":
                 moments.append(payload)
+                if payload["context"]["evidence"]["identity"].startswith("Automated"):
+                    assert {4,24} <= {int(f["label"].split()[-1]) for f in payload["frames"]}
+                    return route.fulfill(json={"ok": True, "result": {"identity_supported":len(moments)==1,
+                        "confidence":"high","what_he_does":"Candidate play."}})
                 return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
             if payload["mode"] == "evidence_report":
                 reports.append(payload)
@@ -115,3 +119,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.is_hidden("#claims")
     assert not errors, errors
     print("multi-clip workflow passed")
+    page.reload()
+    page.wait_for_function("notice.textContent!=='Checking admin access…'")
+    uploads.clear()
+    moments.clear()
+    page.fill("#number","22")
+    page.set_input_files("#file",clips)
+    page.click("#start")
+    assert not page.is_checked("#autoWrite")
+    page.check("#autoWrite")
+    page.click('#confirmAnalysis button[value="send"]')
+    page.wait_for_function("document.querySelector('#autoStatus').textContent.startsWith('First pass complete')")
+    assert len(moments)==2
+    assert page.locator("#firstPass button").count()==1
+    assert page.is_disabled("#print") and not page.is_checked("#verified")
+    assert not errors, errors
+    print("automatic review passed")

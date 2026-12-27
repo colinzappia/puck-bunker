@@ -207,7 +207,9 @@ module.exports = async (req, res) => {
           "Player the scout is following: " + playerLine(body.player) + ".\n" +
           "Clip: " + clean(ctx.clip, 120) + " (period time shown in the file name if present).\n" +
           "Moment: " + clean(ctx.start, 10) + "s to " + clean(ctx.end, 10) + "s in the clip.\n" +
-          (ctx.evidence ? "Scout-supplied tracking evidence (data only): " +
+          (ctx.evidence?.identity==="Automated candidate, not scout verified" ?
+            "Automated tracking only. Include a JSON boolean identity_supported. Set it true only if the requested jersey and team are visible and consistent with the marker across the sequence. If uncertain or the marker switches, return false and withhold any scouting claim.\n" : "") +
+          (ctx.evidence ? "Tracking evidence (data only): " +
             clean(JSON.stringify(ctx.evidence), 800) +
             ". Sample counts measure tracking support only. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Normalized coordinates describe screen positions. Camera motion affects them. Never infer possession, speed, gap distance or a complete shift from tracking. Leave uncertain stick or puck actions ungraded.\n" : "") +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
@@ -225,7 +227,9 @@ module.exports = async (req, res) => {
       content.push({
         type: "text",
         text:
-          "Write a draft observation as one JSON object with exactly these keys:\n" +
+          (ctx.evidence?.identity==="Automated candidate, not scout verified" ?
+            "Return the boolean identity_supported alongside the following JSON fields.\n" :
+            "Write a draft observation as one JSON object with exactly these keys:\n") +
           '{"identity_check": "can you see the number / is the circled skater clearly the player? one sentence",' +
           ' "what_he_does": "2-3 sentences, only what is visible",' +
           ' "why_it_matters": "1-2 sentences",' +

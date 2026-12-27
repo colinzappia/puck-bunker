@@ -151,7 +151,7 @@ function ready(){
   $('start').disabled=!!active;
   $('prepare').hidden=!needsCopy();
   if(!$('prepare').hidden){
-    $('start').textContent=preparing?'Preparing clip…':'Prepare clip →';
+    $('start').textContent=preparing?'Preparing clip…':$('number').validity.valid?'Prepare and continue →':'Prepare clip →';
     showRange();
   }
   if(active)return;
@@ -353,7 +353,7 @@ async function runBatch(){
     running=false;$('cancel').hidden=true;$('cancel').textContent='Cancel';
     $('progress').max=100;busy(false);
     const first=batch.find(x=>x.analysis);
-    if(first)openItem(first);
+    if(first){openItem(first);if(!stopBatch)await writeFirstPass();}
     else{drawBatch();tell('No reviews available. Check the results above and select new clips.');$('start').disabled=true;}
   }
 }
@@ -403,7 +403,7 @@ async function queue(mode, fields){
   return (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({mode,...fields})})).json();
 }
-let gpuJob, gpuReel;
+let gpuJob, gpuReel, autoConsent=false;
 async function submitClip(){
   if(!batch.length&&(!file||file.size>3000000||!Number.isFinite(video.duration)||video.duration>30)){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
@@ -412,10 +412,14 @@ async function submitClip(){
   const dialog=$('confirmAnalysis');
   if(dialog.open)return;
   $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use 5 fps.':'');
+  $('autoOption').hidden=!access.drafts;
+  $('autoWrite').checked=false;
+  $('autoCost').textContent=access.drafts?'Optional writing sends up to six marked frames per play to Claude. Up to '+(3*(batch.length||1))+' paid requests, at most three per clip. No play descriptions needed.':'Tracking only. Claude writing is unavailable.';
   dialog.returnValue='cancel';
   dialog.showModal();
   await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
   if(dialog.returnValue!=='send')return explain('Analysis cancelled. No credit used.');
+  autoConsent=access.drafts===true&&$('autoWrite').checked;
   if(batch.length)return runBatch();
   busy(true);
   $('progress').removeAttribute('value');
@@ -443,6 +447,7 @@ async function checkClip(ticket){
     if(row.status!=='COMPLETED')return tell('Processing ended without results ('+row.status+').');
     if(row.reel)gpuReel=decodeReel(row.reel);
     review(row.analysis,!!row.reel);
+    if(selected&&lastR===row.analysis)await writeFirstPass();
   }catch(e){
     if(ticket!==gpuJob)return;
     tell(e.message+' Check the job again before submitting a new clip.');
@@ -518,7 +523,14 @@ async function makeCopy(){
   finally{preparing=null;$('cancel').hidden=true;busy(false);}
   if(!copy)return explain(problem||'Preparation cancelled. Nothing uploaded.');
   copy.sampledWhite=sampleWhite();
+  const continueToConfirm=$('number').validity.valid;
   await choose(copy);
+  if(!continueToConfirm||file!==copy||!digest||fileError)return;
+  const proceed=()=>{
+    if(file===copy&&!active&&!needsCopy()&&!$('confirmAnalysis').open)$('setup').requestSubmit();
+  };
+  if(video.readyState>=1)proceed();
+  else video.addEventListener('loadedmetadata',proceed,{once:true});
 }
 $('setup').onsubmit=async e=>{
   e.preventDefault();if(active)return;
@@ -766,6 +778,7 @@ function draftControls(){
   $('reviewGuide').textContent=!eligible?'Claude writing is unavailable. Verify the marker and add your own observation.':
     selected.state==='Approved'?'Observation approved. Choose Draft report with Claude below when you’re ready.':
     selected.state==='Rejected'?'Sequence excluded. Select another sequence to review.':
+    selected.automatic&&selected.text?'Draft based on automated tracking. Check the marker and observation, then approve, correct or reject.':
     !selected.verified?'Check the yellow marker for this sequence, then tick the box below to unlock written analysis.':
     selected.text.trim()?'Check the observation and approve it to include it in the report.':
     selected.points.length<3?'Too few tracked frames for Claude to find the play itself. Use Mark him here on a few more frames, or describe the play in one line and Claude will write it up.':
@@ -778,7 +791,7 @@ async function claude(mode,fields){
   if(!row.ok||!row.result)throw Error('No usable draft returned.');
   return row.result;
 }
-async function capture(clip,source=file){
+async function capture(clip,source=file,automatic=false){
   const src=document.createElement('video'), canvas=document.createElement('canvas');
   const url=URL.createObjectURL(source);
   src.muted=true;src.preload='auto';
@@ -799,8 +812,25 @@ async function capture(clip,source=file){
     const scale=Math.min(1,960/src.videoWidth,720/src.videoHeight);
     canvas.width=Math.round(src.videoWidth*scale);canvas.height=Math.round(src.videoHeight*scale);
     const ctx=canvas.getContext('2d'), frames=[], n=Math.min(6,clip.points.length);
-    for(let i=0;i<n;i++){
-      const pt=clip.points[n<2?0:Math.round(i*(clip.points.length-1)/(n-1))];
+    const indices=new Set([0,clip.points.length-1]);
+    if(automatic){
+      const hits=clip.points.map((p,i)=>p.read&&p.source!=='bidirectional_gap'?i:-1).filter(i=>i>=0);
+      indices.add(hits[0]);indices.add(hits.at(-1));
+    }
+    if(!automatic&&n>1){
+      for(let i=1;i<n-1;i++)indices.add(Math.round(i*(clip.points.length-1)/(n-1)));
+    }
+    while(indices.size<n){
+      const sorted=[...indices].sort((a,b)=>a-b);
+      let gap=0,mid;
+      for(let j=1;j<sorted.length;j++){
+        const size=sorted[j]-sorted[j-1];
+        if(size>gap){gap=size;mid=sorted[j-1]+Math.floor(size/2);}
+      }
+      indices.add(mid);
+    }
+    for(const i of [...indices].sort((a,b)=>a-b)){
+      const pt=clip.points[i];
       const seek=waitFor('seeked');
       src.currentTime=(pt.frame+.5)/clip.fps;
       await seek;
@@ -816,18 +846,81 @@ async function capture(clip,source=file){
     src.removeAttribute('src');src.load();URL.revokeObjectURL(url);
   }
 }
-async function draftClip(clip,current,{described='',about='',source=file,name='Source video'}={}){
-    const frames=await capture(clip,source);
+// Require two direct, separated reads on one continuous track. These are
+// candidates for a draft, never a substitute for a scout's approval.
+function autoCandidates(list){
+  return list.filter(c=>{
+    if(c.text || c.state!=='Pending'||c.clockState==='clock_stopped'||c.end-c.start<1)return false;
+    const first=c.points[0];
+    if(first.track_id==null||c.points.some((p,i)=>p.track_id!==first.track_id||
+       p.source==='scout_mark'||(i&&p.frame-c.points[i-1].frame>Math.max(1,.25*c.fps))))return false;
+    const reads=c.points.filter(p=>p.read&&p.source!=='bidirectional_gap');
+    return reads.length>=2 && reads.at(-1).t-reads[0].t>=.15;
+  }).sort((a,b)=>support(b).numberReadFrames.length-support(a).numberReadFrames.length||
+    (b.end-b.start)-(a.end-a.start)).slice(0,3);
+}
+async function writeFirstPass(){
+  if(!autoConsent||!access.drafts||!selected||drafting)return;
+  autoConsent=false;
+  const queue=sources().flatMap(s=>autoCandidates(s.clips).map(clip=>({
+    clip,source:s.item?s.item.copy:file,name:s.name,automatic:true
+  })));
+  const status=$('autoStatus');
+  if(!queue.length){
+    status.textContent='No sequence had enough consistent jersey evidence for an automatic draft. No Claude request sent.';
+    return;
+  }
+  const version=revision;
+  let done=0;
+  drafting=true;draftControls();
+  $('stopDrafts').hidden=false;
+  try{
+    for(const [i,entry] of queue.entries()){
+      if(version!==revision)break;
+      status.textContent='Writing scouting observations · '+(i+1)+' of '+queue.length;
+      if(!await draftClip(entry.clip,()=>revision===version,entry))break;
+      if(entry.clip.automatic)done++;
+      update();
+    }
+    status.textContent=(revision===version?'First pass complete. ':'Stopped. ')+done+
+      ' of '+queue.length+' observations drafted. '+(done?'Check each linked play before approval.':'No usable draft returned.');
+  }catch(e){
+    status.textContent=done+' drafts saved. Writing stopped. '+e.message;
+  }finally{
+    drafting=false;$('stopDrafts').hidden=true;update();
+  }
+}
+$('stopDrafts').onclick=()=>{
+  revision++;
+  $('stopDrafts').hidden=true;
+  $('autoStatus').textContent='Stopping. A request already sent may still be charged.';
+};
+function showFirstPass(){
+  const list=$('firstPass');list.replaceChildren();
+  for(const s of sources())for(const clip of s.clips){
+    if(!clip.automatic||!clip.text||['Approved','Rejected'].includes(clip.state))continue;
+    const row=document.createElement('p');
+    const label=(batch.length?s.name+' · ':'')+clip.start.toFixed(1)+'–'+clip.end.toFixed(1)+'s';
+    const jump=button(label,()=>goTo({clip,item:s.item},true));
+    jump.disabled=drafting;
+    row.append(jump,' '+clip.text);
+    list.append(row);
+  }
+}
+async function draftClip(clip,current,{described='',about='',source=file,name='Source video',automatic=false}={}){
+    const frames=await capture(clip,source,automatic);
     if(!current())return false;
     const result=await claude('moment',{frames,context:{
       clip:name,start:clip.start.toFixed(3),end:clip.end.toFixed(3),
-      evidence:{identity:'Scout verified',samples:clip.points.length,fps:clip.fps,
+      evidence:{identity:automatic?'Automated candidate, not scout verified':'Scout verified',samples:clip.points.length,fps:clip.fps,
         ...support(clip),clock:clip.clockState,time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
       ...(described?{note:described,described:true}:{}),
       ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
+    if(automatic&&(result.identity_supported!==true||!['high','medium'].includes(result.confidence)))return true;
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
+    if(automatic)clip.automatic=true;
     clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
       .filter(x=>typeof x==='string'&&x.trim()).join(' ').slice(0,800);
     clip.detail=[result.suggested_tag,result.suggested_category,result.confidence,result.identity_check,
@@ -900,6 +993,7 @@ $('compose').onclick=async()=>{
   finally{drafting=false;draftControls();}
 };
 function update(){
+  showFirstPass();
   draftControls();
   $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
