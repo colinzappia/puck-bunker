@@ -123,7 +123,7 @@ async function queueAction(body,user,res) {
   if(start) {
     const colour=body.colour===undefined?'white':body.colour;
     const black=colour==='black' && process.env.STUDIO_SERVERLESS_BLACK_GOLD==='1' && /^[0-9]{2}$/.test(body.number);
-    if(colour!=='white' && !black && !(colour==='maroon' && process.env.STUDIO_SERVERLESS_MAROON==='1' && /^[0689]$/.test(body.number)))
+    if(colour!=='white' && !black && !(colour==='maroon' && process.env.STUDIO_SERVERLESS_MAROON==='1' && /^([0689]|[0-9]{2})$/.test(body.number)))
       return send(res,400,{error:"Unsupported jersey colour or number."});
     if(!/^[0-9]{1,2}$/.test(body.number) || typeof body.number!=="string" ||
        typeof body.video!=="string" || body.video.length>4000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.video) ||

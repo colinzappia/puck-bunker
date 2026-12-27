@@ -34,7 +34,13 @@ function button(label,run){
   const b=document.createElement('button');
   b.textContent=label;b.type='button';b.onclick=run;return b;
 }
-const colour=()=>$('colour').value.toLowerCase();
+const colour=()=>$('colour').value.trim().toLowerCase();
+// White, black and maroon have their own checked readers. Any other colour is reviewed by hand (nothing is uploaded).
+const kind=()=>{const c=colour();return c==='white'||c==='black'||c==='maroon'?c:'other';};
+function addColour(name){
+  const list=$('colourList');
+  if(!Array.from(list.options).some(o=>o.value.toLowerCase()===name.toLowerCase()))list.append(new Option(name,name));
+}
 const savedMatch=()=>colour()===(archive?.colour||'white') && archive?.number===$('number').value;
 async function init(){
   try{
@@ -54,13 +60,13 @@ async function init(){
     $('file').multiple=!!access.serverless;
     const maroon=access.serverless ? access.maroon===true : history.maroon===true;
     if (maroon || history.jobs.some(row=>row.colour==='maroon')) {
-      $('colour').add(new Option('Maroon','Maroon'));
-      $('colourHint').textContent=maroon?'Maroon pilot · 30 fps only · #0, #6, #8 or #9.':'Maroon is available for past jobs only.';
+      addColour('Maroon');
+      $('colourHint').textContent=maroon?'Maroon pilot · 30 fps only · #0, #6, #8, #9 or any two digits.':'Maroon is available for past jobs only.';
     }
     access.maroon=maroon;
     access.blackGold=access.serverless ? access.blackGold===true : history.blackGold===true;
     if(access.blackGold || history.jobs.some(row=>row.colour==='black')){
-      $('colour').add(new Option('Black with gold digits','Black'));
+      addColour('Black');
       $('colourHint').textContent+=(access.blackGold?' Black and gold · two digits, 16:9, 30 fps.':' Black is available for past jobs only.');
     }
     if(online && history.blockBytes===16777216 && Number.isSafeInteger(history.maxBytes)){
@@ -82,7 +88,7 @@ async function init(){
   if(!online){
 
     for(const team of ['Black','Maroon','Red','Blue','Green','Yellow','Other']){
-      if(!Array.from($('colour').options).some(o=>o.value===team)) $('colour').add(new Option(team,team));
+      addColour(team);
     }
     $('meta').textContent='Video stays on your device';
     $('options').hidden=true;
@@ -102,6 +108,11 @@ function sampleWhite(){
 function ready(){
   $('aboutLabel').hidden=batch.length>0;
   $('sampleOption').hidden=!access?.serverless||colour()!=='white'||!(batch.some(i=>i.original.size>3000000)||needsCopy());
+  if(batch.length&&kind()==='other'){
+    $('start').textContent='Review clip manually →';$('start').disabled=true;
+    $('explain').textContent='Several clips need a colour with a tracking reader. For other colours, choose one clip at a time.';
+    return tell('Choose one clip at a time for '+(colour()||'this colour')+', or change the colour.');
+  }
   if(batch.length){
     $('options').hidden=$('option').hidden=false;
     $('availability').textContent='AI tracking available';
@@ -112,6 +123,19 @@ function ready(){
     if(!active)tell('Same player for every MP4 · Up to 30 seconds each. Larger clips are compressed locally.');
     return;
   }
+  if(kind()==='other'&&!savedMatch()){
+    $('options').hidden=$('option').hidden=true;$('prepare').hidden=true;
+    $('availability').textContent='Manual review · no tracking for this colour';
+    $('availability').classList.remove('available');
+    $('explain').textContent='Tracking is only built for white, black with gold and maroon jerseys. For '+(colour()||'other colours')+', Studio opens the clip so you can tap him on the frames that matter and have Claude write them up. Nothing is uploaded and no GPU credit is used.';
+    $('colourHint').textContent='Any colour name works. Tracking for it is not available yet.';
+    $('start').textContent='Review clip manually →';
+    $('start').disabled=!!active||!file||!colour();
+    if(active)return;
+    if(!file)return tell('Choose a video to begin.');
+    if(!colour())return tell('Type the jersey colour.');
+    return tell('Ready for manual review. The clip stays on this device.');
+  }
   const match=savedMatch();
   const state=$('availability');
   state.textContent=match?'Saved review available':online?'AI tracking available':'AI tracking paused';
@@ -121,7 +145,7 @@ function ready(){
     'New clips can’t be analyzed until the video processor is enabled. You can still open saved reviews or use Editing Tools.';
   $('options').hidden=!online||match;
   $('option').hidden=!online||match;
-  $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
+  $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8, #9 or any two digits at 30 fps.':'Use the number shown on the jersey.';
 
   $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze Player →';
   $('start').disabled=!!active;
@@ -140,8 +164,8 @@ function ready(){
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
     return tell('Black and gold tracking requires a supported worker and two jersey digits.');
   }
-  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value))){
-    return tell('Select a supported maroon number or choose White.');
+  if(colour()==='maroon' && (!access.maroon || !/^([0689]|[0-9]{2})$/.test($('number').value))){
+    return tell('Maroon tracking supports #0, #6, #8, #9 and any two-digit number.');
   }
   if(access.serverless && !match && (file.size>3000000||video.duration>30)){
     return tell('Select an MP4 up to 30 seconds and 3 MB for new analysis.');
@@ -192,8 +216,7 @@ async function choose(next,requestedReview=false){
       if(bytes){
         archive=JSON.parse(new TextDecoder().decode(bytes));
         const team=archive.colour==='black'?'Black':'White';
-        if(team==='Black' && !$('colour').querySelector('[value="Black"]'))
-          $('colour').add(new Option('Black · saved game','Black'));
+        if(team==='Black')addColour('Black');
         if(!online||!$('number').value||requestedReview){
           $('number').value=archive.number;
           $('colour').value=team;
@@ -367,7 +390,7 @@ for(const id of ['ottawa','oshawa']){
 }
 $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
-$('colour').onchange=$('number').oninput=ready;
+$('colour').onchange=$('colour').oninput=$('number').oninput=ready;
 function busy(value){
   active=value;
   $('length').disabled=value;
@@ -461,7 +484,7 @@ async function transferBlocks(signal){
 }
 
 function needsCopy(){
-  return Boolean(access?.serverless && file && !checkingArchive && !fileError && !archive && video.readyState>=1 &&
+  return Boolean(access?.serverless && kind()!=='other' && file && !checkingArchive && !fileError && !archive && video.readyState>=1 &&
     Number.isFinite(video.duration) && (file.size>3000000||video.duration>30));
 }
 function showRange(){
@@ -508,12 +531,16 @@ $('setup').onsubmit=async e=>{
     if(!digest)return explain($('status').textContent||'The video is still loading. Please try again shortly.');
   }
   if(!$('number').validity.valid)return explain('Enter one or two jersey digits in step 2, without the # sign.');
+  if(kind()==='other'&&!savedMatch()){
+    if(batch.length)return explain('Choose one clip at a time for this colour.');
+    return openManual();
+  }
   if(savedMatch()){job=null;return review(archive);}
   if(!online)return explain('New tracking is paused. Open a saved review or use Editing Tools.');
   if(colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value)))
     return explain('Black jerseys with gold numbers require two digits.');
-  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value)))
-    return explain('Maroon tracking supports numbers 0, 6, 8 and 9.');
+  if(colour()==='maroon' && (!access.maroon || !/^([0689]|[0-9]{2})$/.test($('number').value)))
+    return explain('Maroon tracking supports #0, #6, #8, #9 and any two-digit number.');
   if(access.serverless)return submitClip();
   $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
@@ -564,6 +591,19 @@ for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   try{await request('/engine/jobs/'+job+'/'+action,{method:'POST'});poll();}
   catch(e){busy(false);tell(e.message);}
 };
+function openManual(){
+  if(!colour())return explain('Type the jersey colour.');
+  if(!file||!digest||!Number.isFinite(video.duration))return explain('The video is still loading. Please try again shortly.');
+  job=null;gpuReel=null;viewing=null;
+  const fps=30;
+  review({source_key:digest,size:file.size,number:$('number').value,colour:colour(),fps,
+    frames:Math.max(1,Math.round(video.duration*fps)),points:[],manual:true});
+}
+function syncPanel(){
+  const panel=document.querySelector('.review article');
+  if(panel)panel.inert=!selected;
+  $('markMode').disabled=!file;
+}
 function buildClips(r){
   const intervals=Array.isArray(r.review_intervals)?r.review_intervals:[];
   const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
@@ -594,11 +634,11 @@ let lastR;
 function review(r,reel=false){
   if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
      !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number and colour.');
-  lastR=r;
+  lastR=r;selected=null;
   const built=buildClips(r);
   if(!built)return tell('Invalid tracking data.');
   clips=built;
-  if(!clips.length)return tell(noMatch());
+  if(!clips.length&&!r.manual)return tell(noMatch());
   if(viewing?.notes)clips=viewing.notes;
   $('setup').hidden=$('history').hidden=$('library').hidden=true;
   window.scrollTo(0,0);
@@ -624,12 +664,18 @@ function review(r,reel=false){
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
-  $('fullClip').hidden=r===archive||r.frames/r.fps>30.1;
+  $('fullClip').hidden=r===archive||r.manual||r.frames/r.fps>30.1;
   select(0,false);
   if(!$('fullClip').hidden)fullPlayback(false);
+  if(r.manual){
+    $('summary').textContent='No automatic tracking for '+colour()+' jerseys. Choose Mark him here, then tap him on the frames you want Claude to look at, at least three per play.';
+    $('interval').textContent='No sequences yet';$('topic').textContent='Mark him to start a sequence';
+  }
+  syncPanel();drawOverview();
 }
 function support(clip){
   const points=clip.points;
+  if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,numberReadFrames:[]};
   const span=points.at(-1).frame-points[0].frame+1;
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
     scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
@@ -858,7 +904,7 @@ function update(){
   $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
   $('editSequence').disabled=selected.state==='Rejected';
-  $('markMode').disabled=!file;
+  syncPanel();
   $('approve').disabled=!selected.verified||!selected.text.trim();
   const all=approvedAll();
   $('print').disabled=!all.length;
@@ -946,7 +992,7 @@ $('save').onclick=async()=>{
 };
 let marking=false;
 function setMarking(on){
-  marking=!!on&&!!selected&&!!file;
+  marking=!!on&&!!file;
   $('markPad').hidden=!marking;
   $('screen').classList.toggle('marking',marking);
   $('markMode').textContent=marking?'Done marking':'Mark him here';
@@ -956,7 +1002,7 @@ function setMarking(on){
 $('markMode').onclick=()=>setMarking(!marking);
 video.addEventListener('play',()=>{if(marking)setMarking(false);});
 function addMark(t,x,y){
-  const fps=selected.fps;
+  const fps=lastR.fps;
   const last=Math.max(0,Math.ceil((video.duration||t)*fps)-1);
   const frame=Math.min(last,Math.max(0,Math.floor(t*fps+1e-3)));
   const point={frame,t:frame/fps,x:+x.toFixed(4),y:+y.toFixed(4),read:false,source:'scout_mark',track_id:'scout'};
@@ -982,13 +1028,13 @@ function addMark(t,x,y){
   video.currentTime=Math.min(Math.max(0,video.duration-.05),t+.5);
 }
 $('markPad').onclick=e=>{
-  if(!selected||!marking)return;
+  if(!marking)return;
   const box=video.getBoundingClientRect();
   const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
   if(x<0||x>1||y<0||y>1)return;
   addMark(video.currentTime,x,y);
 };
-$('describe').oninput=()=>{if(selected)selected.described=$('describe').value;draftControls();};
+$('describe').oninput=()=>{if(selected){selected.described=$('describe').value;draftControls();}};
 $('describeGo').onclick=async()=>{
   if(drafting||$('describeGo').disabled||!access.drafts)return;
   video.pause();

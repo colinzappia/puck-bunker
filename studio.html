@@ -37,7 +37,7 @@
 
 <label>Player name (optional)<input id="player" maxlength="80" placeholder="First and last name"></label>
 <div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
-<label>Jersey colour<select id="colour"><option>White</option></select></label></div>
+<label>Jersey colour<input id="colour" list="colourList" value="White" maxlength="20" autocomplete="off" placeholder="Type or pick"></label><datalist id="colourList"><option value="White"><option value="Blue"><option value="Red"><option value="Green"><option value="Yellow"><option value="Orange"><option value="Purple"><option value="Grey"><option value="Gold"><option value="Navy"></datalist></div>
 <label id="aboutLabel">What happens in this clip? (optional)<input id="about" maxlength="300" placeholder="e.g. Starts behind the net, scores at the end"></label>
 <small id="colourHint">Tracking currently supports white jerseys.</small>
 </article>

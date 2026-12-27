@@ -31,7 +31,7 @@ async function send(body,status=200){
   await send({...payload,number:'9',colour:'maroon'},400);
   await send({...payload,colour:'unknown'},400);
   process.env.STUDIO_SERVERLESS_MAROON='1';
-  await send({...payload,colour:'maroon'},400);
+  await send({...payload,colour:'maroon',number:'1'},400);
   await send({...payload,number:'123'},400);
   await send({...payload,video:'unrelated'},400);
   const {job}=await send(payload,202);
