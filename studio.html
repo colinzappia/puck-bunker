@@ -19,6 +19,7 @@
 <h1>Scouting Studio</h1>
 <p id="notice" role="status">Checking admin access…</p>
 <section id="workspace" hidden>
+<div id="queueList" aria-live="polite" style="overflow-wrap:anywhere"></div>
 <form id="setup" novalidate>
 <article><h2 id="fileTitle"><b>01</b> Add video</h2>
 <label id="drop"><input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.m4v,.webm">
@@ -43,6 +44,7 @@
 <div id="availability" role="status">Checking availability…</div>
 <p id="explain">Track the selected player, review highlighted sequences and approve observations for your report.</p>
 <details id="options"><summary>Video options</summary>
+<label id="sampleOption" hidden><input type="checkbox" id="sampleWhite"> Try 5 fps compression for white jerseys (experimental). Check for missed plays and player switches.</label>
 <label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label></details>
 <div id="actions">
 <div id="prepare" hidden>
@@ -82,7 +84,7 @@
 <dialog id="confirmAnalysis" aria-labelledby="confirmTitle">
 <h2 id="confirmTitle">Analyze this player?</h2>
 <strong id="confirmTarget"></strong>
-<p>This uploads the clip privately to Runpod and uses prepaid credit. Keep this tab open until the results appear.</p>
+<p>Each submitted clip uploads privately to Runpod and uses prepaid credit. Keep this tab open until the results appear.</p>
 <form method="dialog"><button value="cancel" autofocus>Cancel</button><button class="primary" value="send">Start analysis</button></form>
 </dialog>
 <section id="editing" hidden>

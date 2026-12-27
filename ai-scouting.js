@@ -51,6 +51,7 @@ async function init(){
   try{
     const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
+    $('file').multiple=!!access.serverless;
     const maroon=access.serverless ? access.maroon===true : history.maroon===true;
     if (maroon || history.jobs.some(row=>row.colour==='maroon')) {
       $('colour').add(new Option('Maroon','Maroon'));
@@ -77,7 +78,7 @@ async function init(){
     }
   }catch{online=false;}
   $('option').hidden=!online;
-  if(access.serverless)$('meta').textContent='MP4 · Up to 30 seconds and 3 MB';
+  if(access.serverless)$('meta').textContent='Select or drop one or more MP4 clips · 30 seconds each';
   if(!online){
 
     for(const team of ['Black','Maroon','Red','Blue','Green','Yellow','Other']){
@@ -89,13 +90,27 @@ async function init(){
   $('library').hidden=!access.archive&&!access.oshawa;
   $('ottawa').hidden=!access.archive;
   $('oshawa').hidden=!access.oshawa;
-  $('notice').textContent=access.serverless?'Choose an MP4. Larger videos can be trimmed to 30 seconds and compressed locally to 3 MB. New analyses use prepaid Runpod credit. Saved reviews are free.':
+  $('notice').textContent=access.serverless?'Choose multiple MP4s up to 30 seconds each, or one longer video to trim. Studio compresses larger clips on this device. New analyses use prepaid Runpod credit. Saved reviews are free.':
     'Choose a video and identify the player by jersey number and colour.';
   $('scouting').classList.toggle('paused',!online);
   $('workspace').hidden=false;
   ready();
 }
+function sampleWhite(){
+  return colour()==='white'&&$('sampleWhite').checked;
+}
 function ready(){
+  $('sampleOption').hidden=!access?.serverless||colour()!=='white'||!(batch.some(i=>i.original.size>3000000)||needsCopy());
+  if(batch.length){
+    $('options').hidden=$('option').hidden=false;
+    $('availability').textContent='AI tracking available';
+    $('explain').textContent='Review each clip separately. A missed match does not stop the queue.';
+    $('prepare').hidden=true;
+    $('start').textContent='Analyze '+batch.length+' clips →';
+    $('start').disabled=!!active||batch.some(item=>item.status!=='Waiting');
+    if(!active)tell('Same player for every MP4 · Up to 30 seconds each. Larger clips are compressed locally.');
+    return;
+  }
   const match=savedMatch();
   const state=$('availability');
   state.textContent=match?'Saved review available':online?'AI tracking available':'AI tracking paused';
@@ -134,6 +149,7 @@ function ready(){
 }
 async function choose(next,requestedReview=false){
   if(active||!next)return;
+  batch=[];viewing=null;$('queueList').replaceChildren();
   $('file').value='';
   tell('');
   const generation=++version;
@@ -191,7 +207,142 @@ async function choose(next,requestedReview=false){
     if(requestedReview && savedMatch())$('start').focus();
   }catch{if(generation===version){fileError='Could not read this file. Select it again.';tell(fileError);}}
 }
-$('file').onchange=e=>choose(e.target.files[0]);
+let batch=[], viewing, stopBatch=false, running=false;
+function chooseFiles(files){
+  if(active||!files.length)return;
+  const list=Array.from(files);
+  batch=[];viewing=null;
+  $('queueList').replaceChildren();
+  if(list.length===1)return choose(list[0]);
+  if(!online||!access.serverless)return explain('Choose one video for saved reviews or full games.');
+  ++version;
+  file=digest=archive=fileError=null;
+  video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();video.hidden=true;
+  $('file').value='';
+  batch=list.map(original=>({original,status:'Waiting'}));
+  $('filename').textContent=batch.length+' clips selected';
+  $('meta').textContent='Choose a different set';
+  drawBatch();ready();
+}
+function drawBatch(){
+  $('queueList').replaceChildren(...batch.map(item=>{
+    const row=document.createElement('p');
+    row.textContent=item.original.name+' · '+item.status+' ';
+    if(!running&&item.analysis&&item!==viewing)
+      row.append(button('Open review',()=>openItem(item)));
+    return row;
+  }));
+}
+function openItem(item){
+  if(drafting||active)return;
+  if(viewing){
+    viewing.notes=clips;
+    viewing.claims=Array.from($('claims').childNodes);
+    viewing.reportStatus=$('reportStatus').textContent;
+    viewing.index=clips.indexOf(selected);
+  }
+  changed();viewing=item;
+  $('batchStatus').textContent='';
+  file=item.copy;digest=item.key;gpuReel=item.reel;
+  video.pause();URL.revokeObjectURL(video.src);
+  video.onloadedmetadata=video.onerror=null;
+  video.src=URL.createObjectURL(file);video.hidden=false;
+  review(item.analysis,!!gpuReel);
+  $('title').textContent+=' · '+item.original.name;
+  if(item.index>0)select(item.index,false);
+  if(item.claims?.length){
+    $('claims').replaceChildren(...item.claims);
+    $('claims').hidden=false;
+    $('reportStatus').textContent=item.reportStatus;
+  }
+  drawBatch();
+}
+async function prepareItem(original){
+  if(!/\.mp4$/i.test(original.name))throw Error('Choose an MP4');
+  const probe=document.createElement('video');
+  const url=URL.createObjectURL(original);
+  try{
+    await new Promise((resolve,reject)=>{
+      const fail=()=>reject(Error('Cannot read MP4'));
+      const timeout=setTimeout(fail,15000);
+      probe.onloadedmetadata=()=>{clearTimeout(timeout);resolve();};
+      probe.onerror=()=>{clearTimeout(timeout);fail();};
+      probe.src=url;
+    });
+    if(!(probe.duration>0&&probe.duration<=30))throw Error('Trim to 30 seconds or less first');
+    if(original.size<=3000000)return original;
+    const {prepareClip}=await import('./studio-clip.js');
+    return await prepareClip(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite());
+  }finally{URL.revokeObjectURL(url);}
+}
+function noMatch(){
+  return 'No confirmed matches for '+$('colour').value+' #'+$('number').value+
+    '. The tracker could not verify identity. No report generated. Try a shorter section with a clear back view or use Editing Tools.';
+}
+async function runBatch(){
+  const seen=new Set(), originals=new Set();
+  running=true;stopBatch=false;busy(true);
+  $('cancel').hidden=false;$('cancel').textContent='Stop after current clip';
+  $('progress').max=batch.length;$('progress').value=0;
+  try{
+    for(const [i,item] of batch.entries()){
+      if(stopBatch){item.status='Skipped';continue;}
+      tell('Clip '+(i+1)+' of '+batch.length+' · Keep this tab open.');
+      item.status='Preparing';drawBatch();
+      let sent=false;
+      try{
+        const originalKey=await sourceKey(item.original);
+        if(originals.has(originalKey)){item.status='Duplicate skipped';continue;}
+        originals.add(originalKey);
+        item.copy=await prepareItem(item.original);
+        item.key=item.copy===item.original?originalKey:await sourceKey(item.copy);
+        if(seen.has(item.key)){item.status='Duplicate skipped';continue;}
+        seen.add(item.key);
+        const encoded=await encodeClip(item.copy);
+        item.status='Processing';drawBatch();sent=true;
+        const {job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
+        let row;
+        do{
+          row=await queue('queue_status',{job});
+          if(!['IN_QUEUE','IN_PROGRESS'].includes(row.status))break;
+          await new Promise(resolve=>setTimeout(resolve,5000));
+        }while(true);
+        sent=false;
+        if(row.status!=='COMPLETED'){item.status='Processing ended · '+row.status;continue;}
+        const r=row.analysis;
+        if(r?.source_key!==item.key||r.size!==item.copy.size||r.number!==$('number').value||
+           (r.colour??'white')!==colour()||!Array.isArray(r.points)||!Number.isFinite(r.fps)||r.fps<=0||
+           !r.points.every((p,j)=>Number.isInteger(p.frame)&&p.frame>=0&&p.frame<r.frames&&
+             (!j||p.frame>r.points[j-1].frame)&&[p.x,p.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1)))
+          throw Error('Invalid tracking result');
+        if(!r.points.length){item.status=noMatch();continue;}
+        if(row.reel)item.reel=decodeReel(row.reel);
+        item.analysis=r;item.status='Ready';
+      }catch(e){
+        item.status=e.message;
+        if(sent){stopBatch=true;item.status+=' Submission uncertain. Check Runpod before retrying.';}
+      }finally{$('progress').value=i+1;drawBatch();}
+    }
+  }finally{
+    running=false;$('cancel').hidden=true;$('cancel').textContent='Cancel';
+    $('progress').max=100;busy(false);
+    const first=batch.find(x=>x.analysis);
+    if(first)openItem(first);
+    else{drawBatch();tell('No reviews available. Check the results above and select new clips.');$('start').disabled=true;}
+  }
+}
+function encodeClip(input){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(Error('Cannot read clip.'));
+    reader.readAsDataURL(input);
+  });
+}
+function decodeReel(data){
+  return new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
+}
+$('file').onchange=e=>chooseFiles(e.target.files);
 for(const id of ['ottawa','oshawa']){
   $(id).onclick=()=>{
     if(active)return;
@@ -212,13 +363,13 @@ for(const id of ['ottawa','oshawa']){
   };
 }
 $('drop').ondragover=e=>e.preventDefault();
-$('drop').ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files[0]);};
+$('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
 $('colour').onchange=$('number').oninput=ready;
 function busy(value){
   active=value;
   $('length').disabled=value;
   $('ottawa').disabled=$('oshawa').disabled=value;
-  for(const id of ['number','colour','player','file','reel'])$(id).disabled=value;
+  for(const id of ['number','colour','player','file','reel','sampleWhite'])$(id).disabled=value;
   $('progress').hidden=!value;
   ready();
 }
@@ -228,27 +379,23 @@ async function queue(mode, fields){
 }
 let gpuJob, gpuReel;
 async function submitClip(){
-  if(!file||file.size>3000000||!Number.isFinite(video.duration)||video.duration>30){
+  if(!batch.length&&(!file||file.size>3000000||!Number.isFinite(video.duration)||video.duration>30)){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
     return;
   }
   const dialog=$('confirmAnalysis');
   if(dialog.open)return;
-  $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+file.name;
+  $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use 5 fps.':'');
   dialog.returnValue='cancel';
   dialog.showModal();
   await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
   if(dialog.returnValue!=='send')return explain('Analysis cancelled. No credit used.');
+  if(batch.length)return runBatch();
   busy(true);
   $('progress').removeAttribute('value');
   tell('Sending your clip privately…');
   try{
-    const encoded=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onload=()=>resolve(reader.result.split(',')[1]);
-      reader.onerror=()=>reject(Error('Cannot read clip.'));
-      reader.readAsDataURL(file);
-    });
+    const encoded=await encodeClip(file);
     const data=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
     gpuJob=data.job;
     $('cancel').hidden=false;
@@ -268,7 +415,7 @@ async function checkClip(ticket){
     $('cancel').hidden=true;
     busy(false);
     if(row.status!=='COMPLETED')return tell('Processing ended without results ('+row.status+').');
-    if(row.reel)gpuReel=new Blob([Uint8Array.from(atob(row.reel),c=>c.charCodeAt(0))],{type:'video/mp4'});
+    if(row.reel)gpuReel=decodeReel(row.reel);
     review(row.analysis,!!row.reel);
   }catch(e){
     if(ticket!==gpuJob)return;
@@ -339,19 +486,24 @@ async function makeCopy(){
     copy=await prepareClip(file,a,seconds,n=>{
       $('progress').value=n;
       tell('Preparing clip on this device · '+n+'%');
-    },preparing.signal);
+    },preparing.signal,sampleWhite());
     if(preparing.signal.aborted)copy=null;
   }catch(e){problem=e.message;}
   finally{preparing=null;$('cancel').hidden=true;busy(false);}
   if(!copy)return explain(problem||'Preparation cancelled. Nothing uploaded.');
+  copy.sampledWhite=sampleWhite();
   await choose(copy);
 }
 $('setup').onsubmit=async e=>{
   e.preventDefault();if(active)return;
-  if(!file)return explain('Choose a video in step 1 before analyzing a player.');
-  if(fileError)return explain(fileError);
-  if(needsCopy())return makeCopy();
-  if(!digest)return explain($('status').textContent||'The video is still loading. Please try again shortly.');
+  if(batch.some(item=>item.status!=='Waiting'))return explain('Select a new set of clips to start again.');
+  if(!batch.length){
+    if(file?.sampledWhite&&colour()!=='white')return explain('Reselect the original video to prepare a 30 fps copy for this jersey colour.');
+    if(!file)return explain('Choose a video in step 1 before analyzing a player.');
+    if(fileError)return explain(fileError);
+    if(needsCopy())return makeCopy();
+    if(!digest)return explain($('status').textContent||'The video is still loading. Please try again shortly.');
+  }
   if(!$('number').validity.valid)return explain('Enter one or two jersey digits in step 2, without the # sign.');
   if(savedMatch()){job=null;return review(archive);}
   if(!online)return explain('New tracking is paused. Open a saved review or use Editing Tools.');
@@ -392,6 +544,7 @@ async function poll(){
 }
 for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   clearTimeout(timer);
+  if(running){stopBatch=true;$('cancel').hidden=true;return;}
   if(preparing){preparing.abort();return;}
   if(transfer){transfer.abort();return;}
   if(gpuJob){
@@ -434,7 +587,8 @@ function review(r,reel=false){
     clips.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
-  if(!clips.length)return tell('No confirmed matches. No report was generated.');
+  if(!clips.length)return tell(noMatch());
+  if(viewing?.notes)clips=viewing.notes;
   $('setup').hidden=$('history').hidden=$('library').hidden=true;
   window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
@@ -654,7 +808,7 @@ $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be los
 $('save').onclick=async()=>{
   try{
     const url=URL.createObjectURL(gpuReel||await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
-    const a=document.createElement('a');a.href=url;a.download=colour()+'-'+$('number').value+'.mp4';a.click();
+    const a=document.createElement('a');a.href=url;a.download=(viewing?viewing.original.name.slice(0,-4)+'-':'')+colour()+'-'+$('number').value+'.mp4';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$('decision').textContent=e.message;}
 };

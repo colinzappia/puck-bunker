@@ -24,9 +24,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         check=True,
     )
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
-    maroon = len(sys.argv)==4 and json.loads(Path(sys.argv[3]).read_text())["analysis"].get("colour")=="maroon"
-    for mode in ["denied", "offline", "online", "resume", "batch"] + (
-        (["saved"] if len(sys.argv) > 1 else [])
+    fixture = json.loads(Path(sys.argv[3]).read_text())["analysis"] if len(sys.argv)==4 else {}
+    maroon = fixture.get("colour")=="maroon"
+    for mode in ["denied", "offline", "online", "resume", "batch", "multi"] + (
+        (["saved"] if len(sys.argv) > 1 and sys.argv[1]!="-" else [])
         + (["queue"] if len(sys.argv) == 4 else [])
     ):
         page = browser.new_page()
@@ -60,6 +61,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 return route.fulfill(path=name)
             if name == "studio-analyze":
                 payload = route.request.post_data_json
+                if mode=="multi" and payload["mode"]=="queue_start":
+                    uploads.append(base64.b64decode(payload["video"]))
+                    return route.fulfill(json={"job":str(len(uploads))})
+                if mode=="multi" and payload["mode"]=="queue_status":
+                    import hashlib
+                    raw=uploads[-1]
+                    key=hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
+                    return route.fulfill(json={"status":"COMPLETED","analysis":dict(
+                        source_key=key,size=len(raw),number="19",fps=30,frames=60,
+                        points=[] if len(uploads)==1 else [dict(frame=0,x=.5,y=.5,track_id=1)])})
                 if mode == "queue" and payload["mode"] == "queue_start":
                     assert payload["colour"] == ("maroon" if maroon else "white")
                     uploads.append(base64.b64decode(payload["video"]))
@@ -90,7 +101,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     status=403 if mode == "denied" else 200,
                     json={
                         "admin": True, "drafts":mode in ("resume","batch"),
-                        "serverless": mode == "queue",
+                        "serverless": mode in ("queue","multi"),
                         "maroon": mode == "queue" and maroon,
                         "dedicatedWorker": mode in ("online","resume","batch"),
                         "oshawa": {"bytes":852728953,"number":"12","sealed":black_sealed},
@@ -149,6 +160,35 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         if mode == "denied":
             assert page.is_hidden("#workspace")
         else:
+            if mode=="multi":
+                page.fill("#number","19")
+                files=[dict(name=f"{i}.mp4",mimeType="video/mp4",buffer=small.read_bytes()+bytes(i))
+                       for i in (1,1,2,3)]
+                files[-1]["buffer"]+=bytes(3000001)
+                page.set_input_files("#file",files)
+                page.click("#options summary")
+                assert not page.is_checked("#sampleWhite")
+                page.check("#sampleWhite")
+                page.click("#start")
+                assert "4 paid jobs" in page.inner_text("#confirmTarget") and not uploads
+                page.click('button[value="send"]')
+                page.wait_for_selector("#results")
+                assert len(uploads)==3 and len(uploads[-1])<3000000
+                compressed=Path(tmp)/"white.mp4"
+                compressed.write_bytes(uploads[-1])
+                assert subprocess.check_output(["ffprobe","-v","error","-select_streams","v",
+                    "-show_entries","stream=avg_frame_rate","-of","csv=p=0",str(compressed)]).strip()==b"5/1"
+                assert "No confirmed matches" in page.inner_text("#queueList")
+                assert "Duplicate skipped" in page.inner_text("#queueList")
+                page.fill("#note","Keep this")
+                page.click("#queueList button")
+                assert not page.input_value("#note")
+                page.click("#queueList button")
+                assert page.input_value("#note")=="Keep this"
+                assert not errors, errors
+                page.close()
+                print("multi passed",flush=True)
+                continue
             if mode=="queue":
                 page.click("#start")
                 assert "step 1" in page.inner_text("#status")
@@ -172,7 +212,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.is_visible("#playerFields")
                 assert page.evaluate("document.body.scrollWidth<=innerWidth")
             else:
-                page.fill("#number", "12")
+                page.fill("#number", fixture["number"] if mode=="queue" else "12")
             if mode=="saved":
                 source=Path(sys.argv[1])
                 with page.expect_file_chooser() as dialog:
