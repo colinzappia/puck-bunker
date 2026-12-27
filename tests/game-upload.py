@@ -17,6 +17,11 @@ from worker import claim
 from combine import source_key
 
 
+@app.get('/studio.html')
+def studio():
+    return FileResponse('studio.html')
+
+
 @app.get('/ai-scouting.{ext}')
 def asset(ext: str):
     assert ext in ('html','css','js')
@@ -67,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwri
                 return req.continue_()
             req.abort()
         page.route('https://**/*',route)
-        page.goto(base+'/ai-scouting.html')
+        page.goto(base+'/studio.html')
         page.fill('#number','12')
         page.set_input_files('#file',video)
         page.click('#start')

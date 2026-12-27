@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     )
                 if name in [
                     "ai-scouting.js",
-                    "ai-scouting.html",
+                    "studio.html",
                     "ai-scouting.css",
                     "puck-bunker-logo.png",
                 ]:
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 route.abort()
 
             page.route("**/*", respond)
-            page.goto("https://www.puckbunker.com/ai-scouting.html")
+            page.goto("https://www.puckbunker.com/studio.html")
             page.fill("#number", "9" if maroon else "12")
             if black:
                 page.select_option("#colour","Black")

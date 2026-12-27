@@ -48,7 +48,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     body="""window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'test'}}})}})}""",
                 )
             if name in (
-                "ai-scouting.html",
+                "studio.html",
+                "studio-editor.html",
                 "ai-scouting.js",
                 "ai-scouting.css",
                 "puck-bunker-logo.png",
@@ -140,7 +141,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             route.fulfill(status=404, body="")
 
         page.route("**/*", respond)
-        page.goto("https://test.local/ai-scouting.html")
+        page.goto("https://test.local/studio.html")
         page.wait_for_function("notice.textContent!=='Checking admin access…'")
         if mode == "denied":
             assert page.is_hidden("#workspace")
@@ -150,7 +151,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.fill("#number","9")
             elif mode in ("saved","offline"):
                 page.wait_for_selector("#library")
-                assert page.is_hidden("#playerFields")
+                assert page.is_visible("#playerFields")
                 assert page.evaluate("document.body.scrollWidth<=innerWidth")
             else:
                 page.fill("#number", "12")
@@ -162,6 +163,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     "document.querySelector('#status').textContent.includes('No saved')"
                 )
                 assert page.is_disabled("#start")
+                page.fill("#number","17")
+                page.fill("#player","Sample Player")
+                page.click("#editFile")
+                editor=page.frame_locator("#editor")
+                editor.locator("#appRoot").wait_for(state="visible")
+                editor.locator("#v").wait_for(state="attached")
+                page.wait_for_function("editor.contentWindow.document.getElementById('pNum').value==='17'")
+                assert editor.locator("#pName").input_value()=="Sample Player"
+                page.click("#tools")
+                assert page.input_value("#number")=="17"
             else:
                 if mode=="saved":
                     page.wait_for_function("!document.querySelector('#start').disabled")
@@ -179,6 +190,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert page.locator("#clips button").count() == (6 if mode == "saved" else 2 if mode=="batch" else 1)
                 assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
+                if mode in ("online","saved"):
+                    page.click("#editSequence")
+                    m=page.frame_locator("#editor").locator("#mNote")
+                    m.wait_for(state="attached")
+                    assert m.input_value()==page.input_value("#note")
+                    m.fill("Updated in the editor")
+                    page.click("#useNote")
+                    assert page.input_value("#note")=="Updated in the editor"
+                    assert not page.is_checked("#verified")
+                    page.click("#editSequence")
+                    page.wait_for_selector("#useNote")
+                    assert page.frame_locator("#editor").locator("#momList .item").count()==1
+                    page.click("#tools")
                 if mode=="batch":
                     assert "dashed markers · 5" in page.text_content("#trackingSupport")
                     page.check("#verified")

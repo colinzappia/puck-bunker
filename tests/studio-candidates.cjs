@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('studio.html','utf8');
+const source = fs.readFileSync('studio-editor.html','utf8');
 const functions = source.slice(source.indexOf('function interp('),source.indexOf("$('candidateFile').onchange"));
 const {candidateReview,interp} = Function('uid','GAP', functions+'; return {candidateReview,interp}')(()=>1,1);
 const clip = {name:'game',size:42,w:100,h:100,duration:1};

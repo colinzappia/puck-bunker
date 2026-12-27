@@ -79,7 +79,7 @@ def run(root, client, browser):
             window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{
               session:{user:{id:'fixture'},access_token:'fixture'}}})}})}""")
         if url.hostname=='test.local' and url.path=='/studio':
-            return route.fulfill(path=str(WORKER.parent/'studio.html'),content_type='text/html')
+            return route.fulfill(path=str(WORKER.parent/'studio-editor.html'),content_type='text/html')
         if url.path=='/api/studio-analyze':
             assert request.post_data_json['mode']=='engine_access'
             return route.fulfill(json={'admin':True,'drafts':False})

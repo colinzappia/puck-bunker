@@ -40,7 +40,13 @@ async function init(){
     access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
     if(access.admin!==true) throw Error('Admin access required.');
     $('workspace').hidden=false;
-  }catch(e){$('notice').textContent=e.message;return;}
+    $('tools').hidden=false;
+    if(new URLSearchParams(location.search).get('engine')==='v2') openTools(false);
+  }catch(e){
+    $('notice').textContent=e.message+' You can also sign in to use Editing Tools.';
+    $('tools').hidden=false;
+    return;
+  }
   try{
     const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
@@ -74,25 +80,30 @@ async function init(){
   if(!online){
     $('library').hidden=false;
     $('oshawa').hidden=!access.oshawa;
-    $('playerFields').hidden=true;
-    $('fileTitle').textContent='Open a saved game';
-    $('fileTitle').parentNode.append($('actions'));
-    $('meta').textContent='Original MP4 · No upload';
-    $('filename').textContent='Choose the original MP4';
+    for(const team of ['Black','Maroon','Red','Blue','Green','Yellow','Other']){
+      if(!Array.from($('colour').options).some(o=>o.value===team)) $('colour').add(new Option(team,team));
+    }
+    $('meta').textContent='Video stays on your device';
+    $('options').hidden=true;
   }
   $('notice').textContent=access.serverless?'Choose an MP4 up to 30 seconds and 3 MB. Keep this tab open while it processes.':online?'Choose a video, enter the jersey number and select the team colour. Your video uploads privately when you start.':
-    'New AI processing is paused. Review a saved game below or use Manual Studio for other footage.';
+    'Choose a game to review or edit. New automatic tracking is paused. Saved reviews are available below.';
   ready();
 }
 function ready(){
   const match=savedMatch();
   $('start').hidden=!online&&!match;
+  $('editFile').hidden=!file||!!active;
+  $('editFile').textContent=match?'Edit video without review':'Open in Editing Tools →';
+  $('editFile').classList.toggle('primary',!match&&!online);
+  $('options').hidden=!online||match;
   $('option').hidden=!online||match;
-  $('colourHint').textContent=colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
+  $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
 
   $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze player →';
   $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
   if(active||!digest)return;
+  if(!online)return tell(match?'Saved review found. Your video stays on this device.':'No saved review for this player. Use Editing Tools to track and clip the video.');
   if(online&&!$('number').validity.valid)return tell('Enter the jersey number to continue.');
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
     $('start').disabled=true;
@@ -116,18 +127,21 @@ async function choose(next){
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
   $('drop').classList.remove('ready');video.hidden=true;
   $('filename').textContent=next.name;$('meta').textContent='Choose another MP4';ready();
-  if(!/\.mp4$/i.test(next.name)||!next.size||next.size>(access.maxBytes||2**31))return tell('Choose a nonempty MP4 within the upload limit.');
+  if(!next.size||!(/^video\//.test(next.type)||/\.(mp4|webm|mov|m4v|mkv)$/i.test(next.name)))return tell('Choose a video file.');
   file=next;
-  const saved=[access.archive,access.oshawa].find(a=>a?.bytes===next.size);
-  if(!online && !saved){
-    return tell('No saved analysis for this file. Choose an original game listed here or open Manual Studio.');
+  ready();
+  if(!/\.mp4$/i.test(next.name)||next.size>(access.maxBytes||2**31)){
+    return tell('Use Editing Tools for this video. Automatic analysis requires an MP4 within the upload limit.');
   }
+  const saved=[access.archive,access.oshawa].find(a=>a?.bytes===next.size);
+
   video.onloadedmetadata=()=>{
     ready();
     $('meta').textContent=clock(video.duration)+' · '+(next.size/1048576).toFixed(1)+' MB · Change video';
   };
   video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
   video.src=URL.createObjectURL(next);video.hidden=false;$('drop').classList.add('ready');
+  if(!online && !saved)return tell('No saved analysis for this game. Enter player details and open Editing Tools.');
   tell('Checking for a saved analysis on this device…');
   try{
     const key=await sourceKey(next);
@@ -323,7 +337,8 @@ function review(r,reel=false){
     prev=point;
   }
   if(!clips.length)return tell('No confirmed matches. No report was generated.');
-  $('setup').hidden=$('history').hidden=true;
+  $('setup').hidden=$('history').hidden=$('library').hidden=true;
+  window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
   $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Check the yellow player marker before recording observations.';
   $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
@@ -515,6 +530,7 @@ function update(){
   draftControls();
   $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
+  $('editSequence').disabled=selected.state==='Rejected';
   $('approve').disabled=!selected.verified||!selected.text.trim();
   $('print').disabled=!clips.some(c=>c.state==='Approved');
   $('report').replaceChildren();
@@ -561,4 +577,61 @@ function overlay(){
 }
 video.onseeked=overlay;
 video.onplay=()=>{if(selected && video.currentTime>=selected.end) video.currentTime=selected.start;function tick(){overlay();if(!video.paused)requestAnimationFrame(tick);}tick();};
+
+
+let editorReady;
+async function openTools(withVideo,sequence=null){
+  const frame=$('editor');
+  video.pause();
+  $('scouting').hidden=true;
+  $('editing').hidden=false;
+  $('tools').textContent='← Back to scouting';
+  window.scrollTo(0,0);
+  $('useNote').hidden=true;
+  $('editStatus').textContent='Opening editing tools…';
+  if(!editorReady){
+    editorReady=new Promise((resolve,reject)=>{
+      frame.onload=()=>frame.contentWindow.studioReady ? resolve(frame.contentWindow.studioReady) : reject(Error('Editor unavailable. Please reload.'));
+      frame.src='studio-editor.html'+(new URLSearchParams(location.search).get('engine')==='v2'?'?engine=v2':'');
+    });
+  }
+  try{
+    const launched=await editorReady;
+    $('editStatus').textContent='';
+    if(!launched||$('editing').hidden)return;
+    const editor=frame.contentWindow;
+    editor.dispatchEvent(new Event('resize'));
+    if(withVideo&&file){
+      const opened=await editor.openStudioClip(file,{name:$('player').value.trim(),number:$('number').value,colour:colour()},sequence,video.currentTime);
+      if(typeof opened==='function'&&sequence===selected){
+        $('editStatus').textContent='Video edits stay in this project. Bring the note back when ready.';
+        $('useNote').hidden=false;
+        $('useNote').onclick=()=>{
+          try{
+            const text=opened();
+            if(!text.trim()||text.length>800)throw Error('Use a note between 1 and 800 characters.');
+            if(sequence!==selected||drafting)throw Error('Return to your review and reopen the sequence.');
+            if(text!==selected.text){
+              $('note').value=text;
+              $('verified').checked=false;
+              $('note').dispatchEvent(new Event('input'));
+            }
+            $('tools').click();
+            $('note').focus();
+          }catch(err){$('editStatus').textContent=err.message;}
+        };
+      }
+    }
+  }catch(e){$('editStatus').textContent=e.message;}
+}
+$('tools').onclick=()=>{
+  if($('editing').hidden)return openTools(!!file&&!active,selected?.state==='Rejected'?null:selected);
+  $('editor').contentDocument?.querySelector('video')?.pause();
+  $('editing').hidden=true;
+  $('scouting').hidden=false;
+  $('tools').textContent='Editing Tools';
+  if(selected)$('screen').scrollIntoView({block:'center'});
+};
+$('editFile').onclick=()=>openTools(true);
+$('editSequence').onclick=()=>openTools(true,selected);
 init();

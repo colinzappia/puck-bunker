@@ -42,3 +42,14 @@ details{margin:16px 0}summary{font-size:14px;margin-bottom:12px}
 #actions{margin-top:16px}
 #notice{line-height:1.6}
 @media(max-width:760px){#library .match{grid-template-columns:auto 1fr;gap:12px;align-items:center;padding:9px 0}.match strong{font-size:16px}#library p{margin:8px 0}#library h2{margin-bottom:10px}.pair{gap:10px}input:not([type=checkbox]),select,textarea{font-size:16px}nav a:first-of-type{margin-left:0}#clips{max-height:105px}}
+#tools{margin-left:auto;border-color:var(--gold);color:var(--gold)}
+#editing{background:#0b0c0d}
+#editor{display:block;border:0;width:100%;height:calc(100dvh - 80px);min-height:560px}
+#editStatus:not(:empty){padding:10px 4%;color:var(--gold)}
+#library{margin-top:20px;display:flex;flex-direction:row;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:12px}
+#library span{background:#202124;border-radius:5px;padding:6px 10px}
+#editFile{width:100%;margin-top:8px}
+#playerFields input,#playerFields select{min-width:0}
+#playerFields .pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:600px){nav img{width:36px;height:36px}nav strong{font-size:17px}#tools{font-size:13px;padding:9px}h1{font-size:39px}#editor{height:calc(100dvh - 108px)}}
+.editBar{display:flex;align-items:center;flex-wrap:wrap;background:#17181a}.editBar button{color:var(--gold);margin:5px 4%}

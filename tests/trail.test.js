@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const html = require('node:fs').readFileSync(require.resolve('../studio.html'), 'utf8');
+const html = require('node:fs').readFileSync(require.resolve('../studio-editor.html'), 'utf8');
 const trail = Function(html.match(/const GAP = [^;]+;/)[0] + '\n' +
   html.match(/function trailPoints[^]*?\n}/)[0] + '\nreturn trailPoints;')();
 const pts = [0, .2, .4, .6, 1.08, 1.28].map(t => ({ t }));

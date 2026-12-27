@@ -13,7 +13,7 @@ with sync_playwright() as pw:
                     body="""window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'test'},access_token:'fake'}}})}})}""",
                 )
             if url.startswith("https://test.local/studio"):
-                return route.fulfill(path="studio.html", content_type="text/html")
+                return route.fulfill(path="studio-editor.html", content_type="text/html")
             if url.endswith("/api/studio-analyze"):
                 return route.fulfill(
                     status=200 if allowed else 403,

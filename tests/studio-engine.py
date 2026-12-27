@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
             window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{
               session:{user:{id:'test'},access_token:'fake'}}})}})}""")
         if url.startswith('https://test.local/studio'):
-            return route.fulfill(path='studio.html',content_type='text/html')
+            return route.fulfill(path='studio-editor.html',content_type='text/html')
         if url.startswith('https://test.local/engine/jobs'):
             if url.endswith('/jobs'):
                 return route.fulfill(json={'enabled':True,'maroon':maroon,'jobs':[]})
