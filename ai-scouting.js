@@ -801,7 +801,7 @@ $('compose').onclick=async()=>{
     const fragment=document.createDocumentFragment();
     for(const claim of draft.claims){
       const p=document.createElement('p');
-      p.append(claim.kind.toUpperCase()+' · '+claim.text+' ');
+      p.append(claim.kind.toUpperCase()+(claim.area&&claim.area!=='Overall'?' · '+claim.area:'')+' · '+claim.text+' ');
       if(!claim.refs.length)throw Error('Missing source reference.');
       for(const ref of claim.refs){
         const clip=approved[ref-1];
