@@ -38,6 +38,7 @@
 <label>Player name (optional)<input id="player" maxlength="80" placeholder="First and last name"></label>
 <div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
 <label>Jersey colour<select id="colour"><option>White</option></select></label></div>
+<label id="aboutLabel">What happens in this clip? (optional)<input id="about" maxlength="300" placeholder="e.g. Starts behind the net, scores at the end"></label>
 <small id="colourHint">Tracking currently supports white jerseys.</small>
 </article>
 <article id="analysis"><h2><b>03</b> AI analysis</h2>
@@ -67,6 +68,7 @@
 <section id="results" hidden>
 <div class="bar"><h2 id="title"></h2><button id="editSequence">Edit sequence</button><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>
 <p id="summary"></p>
+<div id="overview"></div>
 <div class="review"><div><div id="screen"><i id="marker" hidden></i><div id="markPad" hidden></div></div><div class="bar" id="steps"><button id="previous">← Previous</button><button id="fullClip" hidden>Play full clip</button><button id="next">Next →</button></div><div class="bar" id="markBar"><button id="markMode" disabled>Mark him here</button><small id="markHelp" role="status"></small></div><div id="clips"></div></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
 <details><summary>Tracking details</summary><p id="trackingSupport"></p></details>
@@ -79,6 +81,7 @@
 <small role="status" id="batchStatus"></small>
 <small id="detail"></small>
 <label>Scouting observation<textarea placeholder="What did the player do? What was the outcome?" rows="5" id="note" maxlength="800"></textarea></label>
+<div class="bar"><button id="lookRight">Marker looks right</button><button id="nextTodo">Next to review →</button></div>
 <div class="bar"><button class="primary" id="approve">Approve</button><button id="reject">Reject</button></div>
 <small id="decision" role="status"></small></article></div>
 <article><div class="bar"><h2>Scouting report</h2><button id="compose" hidden>Draft report with Claude</button><button id="print">Print / Save PDF</button></div><p id="reportStatus" role="status"></p><div id="claims" hidden></div><div id="report"></div></article>
