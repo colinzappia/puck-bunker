@@ -82,3 +82,9 @@ nav #tools + a{margin-left:0}
 }
 #status:focus{outline:2px solid var(--gold);outline-offset:4px}#prepare{margin-bottom:12px}#range{display:block}#prepare input{max-width:90px;margin-left:10px}
 #confirmAnalysis{width:min(430px,90vw);padding:26px;background:#17181a;color:white;border:1px solid var(--gold);border-radius:10px;overflow-wrap:anywhere}#confirmAnalysis::backdrop{background:#000b}#confirmAnalysis form{display:flex;justify-content:flex-end;gap:12px}
+
+#firstPass p{line-height:1.55;overflow-wrap:anywhere}
+#firstPass button{margin-right:.5rem}
+#autoStatus:not(:empty){margin:12px 0;font-weight:600}
+#confirmAnalysis{max-width:min(32rem,92vw)}
+@media print{#firstPass,#autoStatus,#stopDrafts,#queueList,#overview{display:none!important}}

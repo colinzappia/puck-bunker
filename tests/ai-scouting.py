@@ -280,6 +280,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert page.frame_locator("#editor").locator("#momList .item").count()==1
                     page.click("#tools")
                 if mode=="queue" and fixture["number"]=="22" and fixture["frames"]==110:
+                    assert page.evaluate("autoCandidates(clips).map(c=>[c.start,c.end])")==[[0,5.6],[16.4,20.4]]
+                    assert page.evaluate("autoCandidates(clips.map(c=>({...c,clockState:'clock_stopped'}))).length")==0
                     assert "7.2–13.6s" in page.inner_text("#summary")
                     page.click("#fullClip")
                     page.wait_for_function("!video.paused")
