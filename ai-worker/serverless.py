@@ -10,6 +10,16 @@ from reel import render
 import subprocess
 
 
+def check_clip(video):
+    """Apply the short clip limit even for submissions outside the browser."""
+    duration = float(subprocess.check_output([
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
+        "-show_entries", "format=duration", "-of", "csv=p=0", str(video)
+    ], timeout=10))
+    if not 0 < duration <= 30:
+        raise ValueError("Choose an MP4 up to 30 seconds")
+
+
 def handle(job, device="cuda"):
     data = job["input"]
     number = data["number"]
@@ -27,6 +37,7 @@ def handle(job, device="cuda"):
         directory = Path(folder)
         video = directory / "source.mp4"
         video.write_bytes(raw)
+        check_clip(video)
         started = time.monotonic()
         models = Path(os.environ["PB_YOLOX"]), Path(os.environ["PB_OCR"])
         if colour == "black":
