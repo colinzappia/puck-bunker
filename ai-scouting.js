@@ -15,6 +15,7 @@ async function sourceKey(file) {
 const $=id=>document.getElementById(id), video=$('video');
 const tell=text=>$('status').textContent=text;
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+let preparing, fileError, checkingArchive=false;
 let access, online=false, job, timer, file, digest, archive, clips=[], selected, active, version=0;
 async function request(path,options={}) {
   const {data}=await sb.auth.getSession();
@@ -88,7 +89,7 @@ async function init(){
   $('library').hidden=!access.archive&&!access.oshawa;
   $('ottawa').hidden=!access.archive;
   $('oshawa').hidden=!access.oshawa;
-  $('notice').textContent=access.serverless?'MP4 clips up to 30 seconds and 3 MB. New analyses use prepaid Runpod credit. Saved reviews are free.':
+  $('notice').textContent=access.serverless?'Choose an MP4. Larger videos can be trimmed to 30 seconds and compressed locally to 3 MB. New analyses use prepaid Runpod credit. Saved reviews are free.':
     'Choose a video and identify the player by jersey number and colour.';
   $('scouting').classList.toggle('paused',!online);
   $('workspace').hidden=false;
@@ -107,22 +108,26 @@ function ready(){
   $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
 
   $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze Player →';
-  $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
+  $('start').disabled=!!active;
+  $('prepare').hidden=!needsCopy();
+  if(!$('prepare').hidden){
+    $('start').textContent=preparing?'Preparing clip…':'Prepare clip →';
+    showRange();
+  }
   if(active)return;
   if(!file)return tell(online?'Choose a video to begin.':'');
+  if(fileError)return tell(fileError);
+  if(needsCopy())return tell('Prepare a silent copy on this device. Review it before sending it for analysis.');
   if(!digest)return;
   if(!online)return tell(match?'Saved review found. Your video stays on this device.':'No saved review for this player. Use Editing Tools to track and clip the video.');
   if(online&&!$('number').validity.valid)return tell('Enter the jersey number to continue.');
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
-    $('start').disabled=true;
     return tell('Black and gold tracking requires a supported worker and two jersey digits.');
   }
   if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value))){
-    $('start').disabled=true;
     return tell('Select a supported maroon number or choose White.');
   }
   if(access.serverless && !match && (file.size>3000000||video.duration>30)){
-    $('start').disabled=true;
     return tell('Select an MP4 up to 30 seconds and 3 MB for new analysis.');
   }
   tell(match?'Saved analysis found. No upload needed.':online?'Ready for private upload.':'No saved analysis for this file and player. New processing is offline.');
@@ -132,26 +137,30 @@ async function choose(next,requestedReview=false){
   $('file').value='';
   tell('');
   const generation=++version;
-  file=digest=archive=null;
+  file=digest=archive=fileError=null;
+  checkingArchive=false;
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
   $('drop').classList.remove('ready');video.hidden=true;
   $('filename').textContent=next.name;$('meta').textContent='Choose another video';ready();
   if(!next.size||!(/^video\//.test(next.type)||/\.(mp4|webm|mov|m4v|mkv)$/i.test(next.name)))return tell('Choose a video file.');
   file=next;
   ready();
-  if(!/\.mp4$/i.test(next.name)||next.size>(access.maxBytes||2**31)){
-    return tell('Use Editing Tools for this video. Automatic analysis requires an MP4 within the upload limit.');
+  if(!/\.mp4$/i.test(next.name)||(!access.serverless && next.size>(access.maxBytes||2**31))){
+    fileError='Choose an MP4 within the upload limit or use Editing Tools.';return tell(fileError);
   }
   const saved=[access.archive,access.oshawa].find(a=>a?.bytes===next.size);
+  checkingArchive=!!saved;
 
   video.onloadedmetadata=()=>{
+    if(generation!==version)return;
+    if(needsCopy())$('length').value=Math.max(1,Math.min(30,Math.ceil(video.duration)));
     ready();
     $('meta').textContent=clock(video.duration)+' · '+(next.size/1048576).toFixed(1)+' MB · Change video';
   };
   video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
   video.src=URL.createObjectURL(next);video.hidden=false;$('drop').classList.add('ready');
   if(access.serverless && !saved && next.size>3000000)
-    return tell('Choose an MP4 up to 3 MB. You can trim a longer clip in Editing Tools.');
+    return tell('This video exceeds 3 MB. Reading clip length…');
   if(!online && !saved)return tell('No saved review matches this file.');
   tell('Checking for a saved analysis on this device…');
   try{
@@ -174,12 +183,13 @@ async function choose(next,requestedReview=false){
         }
       }
     }
+    checkingArchive=false;
     if(requestedReview && !archive){
-      return tell('This file does not match the saved game. Choose the original MP4.');
+      fileError='This file does not match the saved game. Choose the original MP4.';return tell(fileError);
     }
     digest=key;ready();
     if(requestedReview && savedMatch())$('start').focus();
-  }catch{tell('Could not read this file. Select it again.');}
+  }catch{if(generation===version){fileError='Could not read this file. Select it again.';tell(fileError);}}
 }
 $('file').onchange=e=>choose(e.target.files[0]);
 for(const id of ['ottawa','oshawa']){
@@ -206,6 +216,7 @@ $('drop').ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files[0]);};
 $('colour').onchange=$('number').oninput=ready;
 function busy(value){
   active=value;
+  $('length').disabled=value;
   $('ottawa').disabled=$('oshawa').disabled=value;
   for(const id of ['number','colour','player','file','reel'])$(id).disabled=value;
   $('progress').hidden=!value;
@@ -221,7 +232,13 @@ async function submitClip(){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
     return;
   }
-  if(!confirm('Analyze '+$('colour').value+' #'+$('number').value+' using prepaid Runpod credit? This sends the clip privately to Runpod. Keep this tab open until processing finishes.'))return;
+  const dialog=$('confirmAnalysis');
+  if(dialog.open)return;
+  $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+file.name;
+  dialog.returnValue='cancel';
+  dialog.showModal();
+  await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+  if(dialog.returnValue!=='send')return explain('Analysis cancelled. No credit used.');
   busy(true);
   $('progress').removeAttribute('value');
   tell('Sending your clip privately…');
@@ -293,10 +310,55 @@ async function transferBlocks(signal){
   }
 }
 
+function needsCopy(){
+  return Boolean(access?.serverless && file && !checkingArchive && !fileError && !archive && video.readyState>=1 &&
+    Number.isFinite(video.duration) && (file.size>3000000||video.duration>30));
+}
+function showRange(){
+  if($('prepare').hidden||preparing)return;
+  const a=video.currentTime,b=Math.min(video.duration,a+Number($('length').value));
+  $('range').textContent='From '+clock(a)+' to '+clock(b)+'. Move the video playhead to change the start.';
+}
+video.addEventListener('timeupdate',showRange);
+$('length').oninput=showRange;
+function explain(message){
+  tell(message);
+  $('status').focus();
+  $('status').scrollIntoView({block:'nearest'});
+}
+async function makeCopy(){
+  video.pause();
+  const a=video.currentTime,seconds=Number($('length').value);
+  if(!Number.isInteger(seconds)||seconds<1||seconds>30)return explain('Choose a clip length from 1 to 30 seconds.');
+  preparing=new AbortController();
+  busy(true);$('progress').value=0;$('cancel').hidden=false;
+  tell('Preparing the clip locally. Nothing has been uploaded.');
+  let copy,problem;
+  try{
+    const {prepareClip}=await import('./studio-clip.js');
+    copy=await prepareClip(file,a,seconds,n=>{
+      $('progress').value=n;
+      tell('Preparing clip on this device · '+n+'%');
+    },preparing.signal);
+    if(preparing.signal.aborted)copy=null;
+  }catch(e){problem=e.message;}
+  finally{preparing=null;$('cancel').hidden=true;busy(false);}
+  if(!copy)return explain(problem||'Preparation cancelled. Nothing uploaded.');
+  await choose(copy);
+}
 $('setup').onsubmit=async e=>{
-  e.preventDefault();if($('start').disabled)return;
+  e.preventDefault();if(active)return;
+  if(!file)return explain('Choose a video in step 1 before analyzing a player.');
+  if(fileError)return explain(fileError);
+  if(needsCopy())return makeCopy();
+  if(!digest)return explain($('status').textContent||'The video is still loading. Please try again shortly.');
+  if(!$('number').validity.valid)return explain('Enter one or two jersey digits in step 2, without the # sign.');
   if(savedMatch()){job=null;return review(archive);}
-  if(!online)return;
+  if(!online)return explain('New tracking is paused. Open a saved review or use Editing Tools.');
+  if(colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value)))
+    return explain('Black jerseys with gold numbers require two digits.');
+  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value)))
+    return explain('Maroon tracking supports numbers 0, 6, 8 and 9.');
   if(access.serverless)return submitClip();
   $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
@@ -330,6 +392,7 @@ async function poll(){
 }
 for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   clearTimeout(timer);
+  if(preparing){preparing.abort();return;}
   if(transfer){transfer.abort();return;}
   if(gpuJob){
     $('retry').hidden=true;

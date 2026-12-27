@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         def respond(route):
             url = route.request.url
             name = url.split("/")[-1].split("?")[0]
+            if url.endswith("/vendor/mp4-muxer/index.js"):
+                return route.fulfill(path="vendor/mp4-muxer/index.js")
             if "supabase-js" in url:
                 return route.fulfill(
                     content_type="application/javascript",
@@ -49,6 +51,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 )
             if name in (
                 "studio.html",
+                "studio-clip.js",
                 "studio-editor.html",
                 "ai-scouting.js",
                 "ai-scouting.css",
@@ -146,6 +149,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         if mode == "denied":
             assert page.is_hidden("#workspace")
         else:
+            if mode=="queue":
+                page.click("#start")
+                assert "step 1" in page.inner_text("#status")
+                page.set_input_files("#file",small)
+                page.wait_for_function("digest!==null")
+                page.click("#start")
+                assert "step 2" in page.inner_text("#status")
+                oversized=Path(tmp)/"big.mp4"
+                oversized.write_bytes(small.read_bytes()+bytes(3000001))
+                page.set_input_files("#file",oversized)
+                page.wait_for_selector("#prepare")
+                page.click("#start")
+                page.wait_for_function("file?.name==='analysis-clip.mp4' && digest!==null")
+                assert page.is_hidden("#prepare")
+                assert not uploads
             if mode=="queue" and maroon:
                 page.select_option("#colour","Maroon")
                 page.fill("#number","9")
@@ -166,7 +184,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.wait_for_function(
                     "document.querySelector('#status').textContent.includes('No saved')"
                 )
-                assert page.is_disabled("#start")
+                assert page.is_enabled("#start")
                 assert page.is_visible("#start")
                 assert page.inner_text("#start").startswith("Analyze Player")
                 assert page.inner_text("#availability")=="AI tracking paused"
@@ -184,13 +202,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.input_value("#number")=="17"
             else:
                 if mode=="saved":
-                    page.wait_for_function("!document.querySelector('#start').disabled")
+                    page.wait_for_function("digest!==null")
                     assert page.input_value("#number")=="12"
                     assert page.input_value("#colour")==("Black" if Path(sys.argv[1]).stat().st_size==852728953 else "White")
                 if mode=="queue":
                     assert "prepaid Runpod credit" in page.inner_text("#notice")
-                    page.wait_for_function("!document.querySelector('#start').disabled")
+                    page.wait_for_function("digest!==null")
+                page.wait_for_function("digest!==null && video.readyState>=1")
                 page.click("#start")
+                if mode=="queue":
+                    page.click('#confirmAnalysis button[value="cancel"]')
+                    assert not uploads
+                    page.click("#start")
+                    page.click('#confirmAnalysis button[value="send"]')
                 page.wait_for_selector("#results")
                 if mode=="saved" and Path(sys.argv[1]).stat().st_size==852728953:
                     assert page.locator("#clips button").count()==19

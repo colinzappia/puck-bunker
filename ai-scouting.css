@@ -80,3 +80,5 @@ nav #tools + a{margin-left:0}
   #scouting h1{font-size:clamp(26px,8.2vw,40px)}
   #scouting>.eyebrow{letter-spacing:1px;font-size:10px}
 }
+#status:focus{outline:2px solid var(--gold);outline-offset:4px}#prepare{margin-bottom:12px}#range{display:block}#prepare input{max-width:90px;margin-left:10px}
+#confirmAnalysis{width:min(430px,90vw);padding:26px;background:#17181a;color:white;border:1px solid var(--gold);border-radius:10px;overflow-wrap:anywhere}#confirmAnalysis::backdrop{background:#000b}#confirmAnalysis form{display:flex;justify-content:flex-end;gap:12px}

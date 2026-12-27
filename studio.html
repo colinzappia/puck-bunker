@@ -19,7 +19,7 @@
 <h1>Scouting Studio</h1>
 <p id="notice" role="status">Checking admin access…</p>
 <section id="workspace" hidden>
-<form id="setup">
+<form id="setup" novalidate>
 <article><h2 id="fileTitle"><b>01</b> Add video</h2>
 <label id="drop"><input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.m4v,.webm">
 <svg viewBox="0 0 244 116" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -45,8 +45,12 @@
 <details id="options"><summary>Video options</summary>
 <label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label></details>
 <div id="actions">
+<div id="prepare" hidden>
+<label>Clip length in seconds<input type="number" min="1" max="30" step="1" value="30" id="length"></label>
+<small id="range"></small>
+</div>
 <button id="start" class="primary" aria-describedby="availability status" disabled>Analyze Player →</button>
-<div id="status" role="status" aria-live="polite">Add video to begin.</div>
+<div id="status" tabindex="-1" role="status" aria-live="polite">Add video to begin.</div>
 <progress id="progress" max="100" hidden></progress>
 <button type="button" id="cancel" hidden>Cancel</button>
 <button type="button" id="retry" hidden>Retry</button></div>
@@ -75,6 +79,12 @@
 <article><div class="bar"><h2>Scouting report</h2><button id="compose" hidden>Draft report with Claude</button><button id="print">Print / Save PDF</button></div><p id="reportStatus" role="status"></p><div id="claims" hidden></div><div id="report"></div></article>
 </section></section>
 </main>
+<dialog id="confirmAnalysis" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle">Analyze this player?</h2>
+<strong id="confirmTarget"></strong>
+<p>This uploads the clip privately to Runpod and uses prepaid credit. Keep this tab open until the results appear.</p>
+<form method="dialog"><button value="cancel" autofocus>Cancel</button><button class="primary" value="send">Start analysis</button></form>
+</dialog>
 <section id="editing" hidden>
 <div class="editBar"><span id="editStatus" role="status"></span><button id="useNote" hidden>Use edited note in review</button></div>
 <iframe id="editor" title="Scouting Studio editing tools" allow="fullscreen"></iframe>
