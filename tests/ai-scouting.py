@@ -279,6 +279,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     page.wait_for_selector("#useNote")
                     assert page.frame_locator("#editor").locator("#momList .item").count()==1
                     page.click("#tools")
+                if mode=="queue" and fixture["number"]=="22" and fixture["frames"]==110:
+                    assert "7.2–13.6s" in page.inner_text("#summary")
+                    page.click("#fullClip")
+                    page.wait_for_function("!video.paused")
+                    page.evaluate("video.currentTime=10")
+                    page.wait_for_function("!video.seeking && video.currentTime>=10 && !video.paused && document.querySelector('#marker').hidden")
+                    page.evaluate("video.currentTime=18")
+                    page.wait_for_function("!video.seeking && selected.start>10 && !document.querySelector('#marker').hidden")
+                    page.evaluate("video.pause()")
+                    page.locator("#clips button").first.click()
+                    page.evaluate("video.pause()")
                 if mode=="batch":
                     assert "dashed markers · 5" in page.text_content("#trackingSupport")
                     page.check("#verified")
@@ -302,6 +313,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert dl.value.path().read_bytes()==base64.b64decode(json.loads(Path(sys.argv[3]).read_text())["reel"])
                 page.check("#verified")
                 if mode == "resume":
+                    assert "Analyze sequence" in page.inner_text("#reviewGuide")
                     page.click("#suggest")
                     page.wait_for_function("document.querySelector('#note').value==='Draft example.'")
                     assert page.is_disabled("#print")

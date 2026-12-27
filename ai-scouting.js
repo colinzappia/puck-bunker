@@ -593,13 +593,29 @@ function review(r,reel=false){
   window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
   $('scouting').classList.remove('paused');
-  $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Check the yellow player marker before recording observations.';
+  $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Tracking complete. Select a timestamp to review one sequence. Gaps mean the player could not be verified.';
   $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
   $('summary').textContent=clips.length+(clips.length===1?' sequence':' sequences')+' · Gaps are unmarked. Save your report before leaving this page.';
+  if(r!==archive && r.frames/r.fps<=30.1){
+    const marked=(r.points.length/r.fps).toFixed(1);
+    const total=(r.frames/r.fps).toFixed(1);
+    const gaps=[];
+    let end=0;
+    for(const frame of [...r.points.map(p=>p.frame),r.frames]){
+      if(frame-end>=r.fps)gaps.push((end/r.fps).toFixed(1)+'–'+(frame/r.fps).toFixed(1)+'s');
+      end=frame+1;
+    }
+    $('summary').textContent=clips.length+' tracked '+(clips.length===1?'sequence':'sequences')+
+      ' · Marker shown for '+marked+' of '+total+' seconds.'+
+      (gaps.length?' No marker for at least a second at '+gaps.join(', ')+'.':'')+
+      ' Save your report before leaving.';
+  }
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
+  $('fullClip').hidden=r===archive||r.frames/r.fps>30.1;
   select(0,false);
+  if(!$('fullClip').hidden)fullPlayback(false);
 }
 function support(clip){
   const points=clip.points;
@@ -609,11 +625,25 @@ function support(clip){
 }
 $('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
 $('next').onclick=()=>select(clips.indexOf(selected)+1,true);
-function select(i,play){
+let continuous=false;
+function fullPlayback(play){
+  continuous=true;
+  video.currentTime=0;
+  $('fullClip').textContent='Replay full clip';
+  if(play)video.play().catch(()=>{});
+}
+$('fullClip').onclick=()=>fullPlayback(true);
+$('note').onfocus=()=>video.pause();
+function select(i,play,follow=false){
   if(!clips[i])return;
   $('previous').disabled=i===0;
   $('next').disabled=i===clips.length-1;
-  selected=clips[i];video.pause();video.currentTime=selected.start;
+  selected=clips[i];
+  if(!follow){
+    continuous=false;
+    $('fullClip').textContent='Play full clip';
+    video.pause();video.currentTime=selected.start;
+  }
   $('marker').hidden=true;
   if(play)video.play().catch(()=>{});
   const measured=support(selected);
@@ -654,6 +684,13 @@ function draftControls(){
   $('draftBatch').textContent='Draft verified sequences ('+pending+')';
   const count=clips.filter(c=>c.state==='Approved').length;
   $('compose').disabled=drafting||!count||count>80;
+  $('reviewGuide').textContent=!eligible?'Claude writing is unavailable. Verify the marker and add your own observation.':
+    selected.state==='Approved'?'Observation approved. Choose Draft report with Claude below when you’re ready.':
+    selected.state==='Rejected'?'Sequence excluded. Select another sequence to review.':
+    !selected.verified?'Check the yellow marker for this sequence, then tick the box below to unlock written analysis.':
+    selected.text.trim()?'Check the observation and approve it to include it in the report.':
+    selected.points.length<3?'Too few tracked frames for Claude. Add an observation manually.':
+    'Choose Analyze sequence with Claude to draft a written observation. Usage charges apply.';
 }
 async function claude(mode,fields){
   const body=JSON.stringify({mode,player:{number:$('number').value,colour:colour()},...fields});
@@ -721,6 +758,7 @@ async function draftClip(clip,current){
 $('draftBatch').onclick=async()=>{
   const queue=batchCandidates();
   if(!access.drafts||drafting||!queue.length)return;
+  video.pause();
   if(!confirm('Send up to six frames per sequence for '+queue.length+' Claude requests? Usage charges apply. Suspected stopped clocks are skipped.'))return;
   const version=revision;
   const status=$('batchStatus');
@@ -740,6 +778,7 @@ $('draftBatch').onclick=async()=>{
 };
 $('suggest').onclick=async()=>{
   if(drafting||$('suggest').disabled||!access.drafts)return;
+  video.pause();
   if(!confirm('Send up to six marked frames and tracking details from this verified sequence to Claude? Usage charges apply.'))return;
   const clip=selected, version=revision;
   drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
@@ -799,7 +838,7 @@ function update(){
   if($('print').disabled)$('report').textContent='Approved observations and video timestamps will appear here.';
 }
 $('verified').onchange=$('note').oninput=()=>{
-  changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
+  video.pause();changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
 };
 $('approve').onclick=()=>{changed();selected.state='Approved';update();};
 $('reject').onclick=()=>{changed();selected.state='Rejected';selected.verified=$('verified').checked=false;$('marker').hidden=true;update();};
@@ -815,7 +854,13 @@ $('save').onclick=async()=>{
 function overlay(){
   if(!selected)return;
   const t=video.currentTime,marker=$('marker');
-  if(!video.paused&&t>=selected.end)video.pause();
+  if(continuous){
+    if(t<selected.start||t>=selected.end){
+      const next=clips.findIndex(c=>t>=c.start&&t<c.end);
+      if(next<0){marker.hidden=true;return;}
+      select(next,false,true);
+    }
+  }else if(!video.paused&&t>=selected.end)video.pause();
   const points=selected.points;
   const i=points.findIndex(p=>p.t>t);
   const a=i<0?points.at(-1):points[i-1],b=points[i];
@@ -829,7 +874,7 @@ function overlay(){
   marker.hidden=false;
 }
 video.onseeked=overlay;
-video.onplay=()=>{if(selected && video.currentTime>=selected.end) video.currentTime=selected.start;function tick(){overlay();if(!video.paused)requestAnimationFrame(tick);}tick();};
+video.onplay=()=>{if(!continuous && selected && video.currentTime>=selected.end) video.currentTime=selected.start;function tick(){overlay();if(!video.paused)requestAnimationFrame(tick);}tick();};
 
 
 let editorReady;
