@@ -5,6 +5,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sealed = re.search('sealed:"([^"]+)"', Path("api/studio-analyze.js").read_text())[1]
+black_sealed = re.search('oshawa:.*?sealed: "([^"]+)"', Path("api/studio-analyze.js").read_text())[1]
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     small = Path(tmp) / "clip.mp4"
     subprocess.run(
@@ -29,6 +30,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         + (["queue"] if len(sys.argv) == 4 else [])
     ):
         page = browser.new_page()
+        if mode=="offline":
+            page.set_viewport_size({"width":375,"height":812})
         page.set_default_timeout(45000)
         errors = []
         uploads = []
@@ -86,6 +89,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                         "serverless": mode == "queue",
                         "maroon": mode == "queue" and maroon,
                         "dedicatedWorker": mode in ("online","resume","batch"),
+                        "oshawa": {"bytes":852728953,"number":"12","sealed":black_sealed},
                         "archive": {
                             "bytes": 849367349,
                             "number": "12",
@@ -144,6 +148,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             if mode=="queue" and maroon:
                 page.select_option("#colour","Maroon")
                 page.fill("#number","9")
+            elif mode in ("saved","offline"):
+                page.wait_for_selector("#library")
+                assert page.is_hidden("#playerFields")
+                assert page.evaluate("document.body.scrollWidth<=innerWidth")
             else:
                 page.fill("#number", "12")
             page.set_input_files(
@@ -155,17 +163,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 )
                 assert page.is_disabled("#start")
             else:
+                if mode=="saved":
+                    page.wait_for_function("!document.querySelector('#start').disabled")
+                    assert page.input_value("#number")=="12"
+                    assert page.input_value("#colour")==("Black" if Path(sys.argv[1]).stat().st_size==852728953 else "White")
                 page.click("#start")
                 page.wait_for_selector("#results")
-                if mode != "queue":
+                if mode=="saved" and Path(sys.argv[1]).stat().st_size==852728953:
+                    assert page.locator("#clips button").count()==19
+                    assert page.input_value("#note")
+                    page.click("#next")
+                    assert "2 / 19" in page.inner_text("#interval")
+                    page.click("#previous")
+                elif mode != "queue":
                     assert page.locator("#clips button").count() == (6 if mode == "saved" else 2 if mode=="batch" else 1)
                 assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
                 if mode=="batch":
-                    assert "dashed markers · 5" in page.inner_text("#trackingSupport")
+                    assert "dashed markers · 5" in page.text_content("#trackingSupport")
                     page.check("#verified")
                     page.locator("#clips button").nth(1).click()
-                    assert "dashed markers" not in page.inner_text("#trackingSupport")
+                    assert "dashed markers" not in page.text_content("#trackingSupport")
                     page.check("#verified")
                     assert "(2)" in page.inner_text("#draftBatch")
                     page.click("#draftBatch")

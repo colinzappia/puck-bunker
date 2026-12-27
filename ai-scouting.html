@@ -13,45 +13,53 @@
 <script defer src="ai-scouting.js"></script>
 </head>
 <body>
-<header><nav><img src="puck-bunker-logo.png" width="54" height="54" alt=""><strong>PUCK BUNKER</strong><span class="tag">ADMIN</span><a href="studio.html">Video Studio</a><a href="admin.html">Admin home</a></nav></header>
+<header><nav><img src="puck-bunker-logo.png" width="54" height="54" alt=""><strong>PUCK BUNKER</strong><span class="tag">ADMIN</span><a href="studio.html">Manual Studio</a><a href="admin.html">Admin home</a></nav></header>
 <main>
-<div class="eyebrow">Hockey operations &nbsp; / &nbsp; Private beta</div>
+<div class="eyebrow">Hockey operations &nbsp; / &nbsp; Video review</div>
 <h1>AI Scouting</h1>
 <p id="notice" role="status">Checking admin access…</p>
 <section id="workspace" hidden>
 <form id="setup">
-<article><h2><b>01</b> Game footage</h2>
+<article id="library" hidden>
+<h2>Saved analyses</h2>
+<div class="match"><strong>White #12</strong><small>Ottawa · First period</small></div>
+<div class="match" id="oshawa" hidden><strong>Black #12</strong><small>Oshawa · First period</small></div>
+<p>Choose the original MP4. We’ll match the player and load the tracking on this device.</p>
+<a class="manual" href="studio.html">Scout a different game in Manual Studio →</a>
+</article>
+<article><h2 id="fileTitle"><b>01</b> Choose footage</h2>
 <label id="drop"><input type="file" id="file" accept=".mp4,video/mp4">
 <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="42" height="32" rx="5"/><path d="M20 17v14l12-7zM10 8v32M38 8v32"/></svg>
 <strong id="filename">Choose a video or drop it here</strong><small id="meta">MP4 · Up to 2 GB</small></label>
 <video controls playsinline preload="metadata" id="video" hidden></video>
 </article>
-<article><h2><b>02</b> Who are we scouting?</h2>
-<label>Player name <small>(optional)</small><input id="player" maxlength="80" placeholder="First and last name"></label>
+<article id="playerFields"><h2><b>02</b> Select a player</h2>
+
 <div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
 <label>Team colour<select id="colour"><option>White</option></select></label></div>
 <small id="colourHint">Tracking currently supports white jerseys.</small>
-<hr><h2><b>03</b> Analysis</h2>
-<label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label>
+<details id="options"><summary>More options</summary><label>Player name (optional)<input id="player" maxlength="80" placeholder="First and last name"></label>
+<label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label></details>
+<div id="actions">
 <button id="start" class="primary" disabled>Start analysis →</button>
 <div id="status" role="status" aria-live="polite">Choose footage to begin.</div>
 <progress id="progress" max="100" hidden></progress>
 <button type="button" id="cancel" hidden>Cancel</button>
-<button type="button" id="retry" hidden>Retry</button>
+<button type="button" id="retry" hidden>Retry</button></div>
 </article></form>
 <div id="history" hidden><h2>Recent analyses</h2><div id="jobs"></div></div>
 <section id="results" hidden>
 <div class="bar"><h2 id="title"></h2><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>
 <p id="summary"></p>
-<div class="review"><div><div id="screen"><i id="marker" hidden></i></div><div id="clips"></div></div>
+<div class="review"><div><div id="screen"><i id="marker" hidden></i></div><div class="bar" id="steps"><button id="previous">← Previous</button><button id="next">Next →</button></div><div id="clips"></div></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
-<p id="trackingSupport"></p>
-<label><input id="verified" type="checkbox"> I verified this player throughout the sequence</label>
+<details><summary>Tracking details</summary><p id="trackingSupport"></p></details>
+<label><input id="verified" type="checkbox"> I’ve checked this is the right player throughout</label>
 <button id="suggest" hidden>Draft observation with Claude</button>
 <button id="draftBatch" hidden>Draft verified sequences</button>
 <small role="status" id="batchStatus"></small>
 <small id="detail"></small>
-<label>Scouting observation<textarea rows="7" id="note" maxlength="800"></textarea></label>
+<label>Scouting observation<textarea placeholder="What did the player do? What was the outcome?" rows="5" id="note" maxlength="800"></textarea></label>
 <div class="bar"><button class="primary" id="approve">Approve</button><button id="reject">Reject</button></div>
 <small id="decision" role="status"></small></article></div>
 <article><div class="bar"><h2>Scouting report</h2><button id="compose" hidden>Draft report with Claude</button><button id="print">Print / Save PDF</button></div><p id="reportStatus" role="status"></p><div id="claims" hidden></div><div id="report"></div></article>

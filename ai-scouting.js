@@ -34,7 +34,7 @@ function button(label,run){
   b.textContent=label;b.type='button';b.onclick=run;return b;
 }
 const colour=()=>$('colour').value.toLowerCase();
-const savedMatch=()=>colour()==='white' && archive?.number===$('number').value;
+const savedMatch=()=>colour()===(archive?.colour||'white') && archive?.number===$('number').value;
 async function init(){
   try{
     access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
@@ -71,16 +71,30 @@ async function init(){
   }catch{online=false;}
   $('option').hidden=!online;
   if(access.serverless)$('meta').textContent='MP4 · Up to 30 seconds and 3 MB';
-  $('notice').textContent=access.serverless?'On-demand GPU pilot · Short MP4 clips only. Keep this tab open during processing. Saved Ottawa footage still opens locally.':online?'Select a video and player. The original uploads privately when you start.':
-    'Review mode · New video processing is offline. Choose the original Ottawa first-period MP4 and white #12 to reopen the saved analysis. The video stays on this device.';
+  if(!online){
+    $('library').hidden=false;
+    $('oshawa').hidden=!access.oshawa;
+    $('playerFields').hidden=true;
+    $('fileTitle').textContent='Open a saved game';
+    $('fileTitle').parentNode.append($('actions'));
+    $('meta').textContent='Original MP4 · No upload';
+    $('filename').textContent='Choose the original MP4';
+  }
+  $('notice').textContent=access.serverless?'Choose an MP4 up to 30 seconds and 3 MB. Keep this tab open while it processes.':online?'Choose a video, enter the jersey number and select the team colour. Your video uploads privately when you start.':
+    'New AI processing is paused. Review a saved game below or use Manual Studio for other footage.';
   ready();
 }
 function ready(){
   const match=savedMatch();
-  $('start').textContent=match?'Open saved analysis →':online?'Start analysis →':'Open saved analysis →';
+  $('start').hidden=!online&&!match;
+  $('option').hidden=!online||match;
+  $('colourHint').textContent=colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
+
+  $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze player →';
   $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
   if(active||!digest)return;
-  if(colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
+  if(online&&!$('number').validity.valid)return tell('Enter the jersey number to continue.');
+  if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
     $('start').disabled=true;
     return tell('Black and gold tracking requires a supported worker and two jersey digits.');
   }
@@ -96,6 +110,7 @@ function ready(){
 }
 async function choose(next){
   if(active||!next)return;
+  $('file').value='';
   const generation=++version;
   file=digest=archive=null;
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
@@ -103,8 +118,9 @@ async function choose(next){
   $('filename').textContent=next.name;$('meta').textContent='Choose another MP4';ready();
   if(!/\.mp4$/i.test(next.name)||!next.size||next.size>(access.maxBytes||2**31))return tell('Choose a nonempty MP4 within the upload limit.');
   file=next;
-  if(!online && next.size!==access.archive?.bytes){
-    return tell('No saved analysis for this file. Choose the original Ottawa first-period MP4.');
+  const saved=[access.archive,access.oshawa].find(a=>a?.bytes===next.size);
+  if(!online && !saved){
+    return tell('No saved analysis for this file. Choose an original game listed here or open Manual Studio.');
   }
   video.onloadedmetadata=()=>{
     ready();
@@ -116,13 +132,22 @@ async function choose(next){
   try{
     const key=await sourceKey(next);
     if(generation!==version)return;
-    if(access.archive?.bytes===next.size){
-      const data=Uint8Array.from(atob(access.archive.sealed),c=>c.charCodeAt(0));
+    if(saved){
+      const data=Uint8Array.from(atob(saved.sealed),c=>c.charCodeAt(0));
       const raw=Uint8Array.from(key.match(/../g),h=>parseInt(h,16));
       const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
       const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},aes,data.slice(12)).catch(()=>null);
       if(generation!==version)return;
-      if(bytes)archive=JSON.parse(new TextDecoder().decode(bytes));
+      if(bytes){
+        archive=JSON.parse(new TextDecoder().decode(bytes));
+        const team=archive.colour==='black'?'Black':'White';
+        if(team==='Black' && !$('colour').querySelector('[value="Black"]'))
+          $('colour').add(new Option('Black · saved game','Black'));
+        if(!online||!$('number').value){
+          $('number').value=archive.number;
+          $('colour').value=team;
+        }
+      }
     }
     digest=key;ready();
   }catch{tell('Could not read this file. Select it again.');}
@@ -283,12 +308,16 @@ function review(r,reel=false){
        (prev&&point.frame<=prev.frame)||![point.x,point.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
       return tell('Invalid tracking data.');
     const t=point.frame/r.fps;
-    if(!prev||point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-clips.at(-1).start>=8){
-      const draft=r===archive?r.notes[clips.length]:null;
+    const curated=r===archive && Number.isInteger(point.review);
+    if(!prev || (curated ? point.review!==prev.review :
+      point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-clips.at(-1).start>=8)){
+      const draft=r===archive?r.notes?.[curated?point.review:clips.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
       clips.push({group,clockState,possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
+    if(curated && intervals.some(g=>g.clock==='clock_stopped' && g.start_frame<=point.frame && point.frame<=g.end_frame))
+      clips.at(-1).clockState='clock_stopped';
     clips.at(-1).points.push({...point,t,read:reads.has(point.frame)});
     clips.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
@@ -296,10 +325,9 @@ function review(r,reel=false){
   if(!clips.length)return tell('No confirmed matches. No report was generated.');
   $('setup').hidden=$('history').hidden=true;
   video.pause();$('results').hidden=false;
-  $('notice').textContent=r===archive?'Saved Ottawa review · Check the yellow player marker and edit the draft observations.':'Check the yellow player marker before recording observations.';
+  $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Check the yellow player marker before recording observations.';
   $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
-  $('summary').textContent=clips.length+(clips.length===1?' candidate sequence':' candidate sequences')+' · '+r.points.length+' tracking samples. Gaps are unmarked. Review edits last until you leave this page.';
-  if(intervals.length) $('summary').textContent+=' '+intervals.length+(intervals.length===1?' review interval.':' review intervals.')+' Nearby sightings are grouped without filling missing footage. Check shift boundaries and replays manually.';
+  $('summary').textContent=clips.length+(clips.length===1?' sequence':' sequences')+' · Gaps are unmarked. Save your report before leaving this page.';
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
@@ -311,7 +339,12 @@ function support(clip){
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
     numberReadFrames:points.filter(p=>p.read).map(p=>p.frame).slice(0,8)};
 }
+$('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
+$('next').onclick=()=>select(clips.indexOf(selected)+1,true);
 function select(i,play){
+  if(!clips[i])return;
+  $('previous').disabled=i===0;
+  $('next').disabled=i===clips.length-1;
   selected=clips[i];video.pause();video.currentTime=selected.start;
   $('marker').hidden=true;
   if(play)video.play().catch(()=>{});
@@ -520,7 +553,7 @@ function overlay(){
   marker.hidden=true;
   if(selected.state==='Rejected'||!a||t>=selected.end)return;
   if(t>=a.t+1/selected.fps)return;
-  const f=b && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
+  const f=b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
   marker.style.borderStyle=a.source==='bidirectional_gap'?'dashed':'';
