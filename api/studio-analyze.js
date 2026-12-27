@@ -211,7 +211,8 @@ module.exports = async (req, res) => {
             clean(JSON.stringify(ctx.evidence), 800) +
             ". Sample counts measure tracking support only. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Normalized coordinates describe screen positions. Camera motion affects them. Never infer possession, speed, gap distance or a complete shift from tracking. Leave uncertain stick or puck actions ungraded.\n" : "") +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
-          "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n\n" +
+          "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n" +
+          (ctx.described === true ? "The scout's note is their own one-line description of this play, written from watching the video. Write the observation from that description in the Puck Bunker house style. Keep to what the scout stated. Use the frames only to confirm what they show; where the frames do not show something the scout described, say so in identity_check or cannot_assess instead of repeating it as fact. Do not add actions, outcomes, numbers or grades the scout did not state.\n" : "") + "\n" +
           "The frames below run in order. A gold marker (a downward-pointing triangle just above his helmet, or a circle) marks the skater the scout is following. Some frames are close-up crops of that skater.",
       });
       frames.forEach((f, i) => {

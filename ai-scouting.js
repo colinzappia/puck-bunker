@@ -621,6 +621,7 @@ function support(clip){
   const points=clip.points;
   const span=points.at(-1).frame-points[0].frame+1;
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
+    scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
     numberReadFrames:points.filter(p=>p.read).map(p=>p.frame).slice(0,8)};
 }
 $('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
@@ -634,7 +635,7 @@ function fullPlayback(play){
 }
 $('fullClip').onclick=()=>fullPlayback(true);
 $('note').onfocus=()=>video.pause();
-function select(i,play,follow=false){
+function select(i,play,follow=false,keep=false){
   if(!clips[i])return;
   $('previous').disabled=i===0;
   $('next').disabled=i===clips.length-1;
@@ -642,7 +643,7 @@ function select(i,play,follow=false){
   if(!follow){
     continuous=false;
     $('fullClip').textContent='Play full clip';
-    video.pause();video.currentTime=selected.start;
+    video.pause();if(!keep)video.currentTime=selected.start;
   }
   $('marker').hidden=true;
   if(play)video.play().catch(()=>{});
@@ -650,6 +651,8 @@ function select(i,play,follow=false){
   $('trackingSupport').textContent='Tracking evidence · '+measured.markedFrames+' marked frames and '+
     measured.unmarkedFrames+' unmarked in this interval. '+
     (measured.numberReadFrames.length?'Number reads at '+measured.numberReadFrames.map(f=>(f/selected.fps).toFixed(2)+'s').join(', ')+'.':'No number read supplied in this interval.');
+  const scouted=selected.points.filter(p=>p.source==='scout_mark').length;
+  if(scouted)$('trackingSupport').textContent+=' Marked by the scout on '+scouted+' frame'+(scouted===1?'':'s')+'. Dashed markers between taps are estimates.';
   const recovered=selected.points.filter(p=>p.source==='bidirectional_gap').length;
   if(recovered) $('trackingSupport').textContent+=' Recovered frames with dashed markers · '+recovered+'. Check identity through the gap before approval.';
   if(selected.group>=0){
@@ -659,7 +662,7 @@ function select(i,play,follow=false){
     $('trackingSupport').textContent+=' Interval '+(selected.group+1)+' · '+status;
   }
   $('interval').textContent='Sequence '+(i+1)+' / '+clips.length+' · '+clock(selected.start)+' – '+clock(selected.end);
-  $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;
+  $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;$('describe').value=selected.described||'';
   update();
 }
 let drafting=false, revision=0;
@@ -676,6 +679,8 @@ function batchCandidates(){
 function draftControls(){
   const eligible=access.drafts===true;
   $('suggest').hidden=$('compose').hidden=!eligible;
+  $('describeLabel').hidden=$('describeGo').hidden=!eligible;
+  $('describeGo').disabled=drafting||!selected.verified||['Approved','Rejected'].includes(selected.state)||$('describe').value.trim().length<8;
   $('suggest').disabled=drafting||!selected.verified||selected.state==='Approved'||
     selected.text.trim()!==''||selected.points.length<3;
   const pending=batchCandidates().length;
@@ -689,7 +694,7 @@ function draftControls(){
     selected.state==='Rejected'?'Sequence excluded. Select another sequence to review.':
     !selected.verified?'Check the yellow marker for this sequence, then tick the box below to unlock written analysis.':
     selected.text.trim()?'Check the observation and approve it to include it in the report.':
-    selected.points.length<3?'Too few tracked frames for Claude. Add an observation manually.':
+    selected.points.length<3?'Too few tracked frames for Claude to find the play itself. Use Mark him here on a few more frames, or describe the play in one line and Claude will write it up.':
     'Choose Analyze sequence with Claude to draft a written observation. Usage charges apply.';
 }
 async function claude(mode,fields){
@@ -721,7 +726,7 @@ async function capture(clip){
     canvas.width=Math.round(src.videoWidth*scale);canvas.height=Math.round(src.videoHeight*scale);
     const ctx=canvas.getContext('2d'), frames=[], n=Math.min(6,clip.points.length);
     for(let i=0;i<n;i++){
-      const pt=clip.points[Math.round(i*(clip.points.length-1)/(n-1))];
+      const pt=clip.points[n<2?0:Math.round(i*(clip.points.length-1)/(n-1))];
       const seek=waitFor('seeked');
       src.currentTime=(pt.frame+.5)/clip.fps;
       await seek;
@@ -737,13 +742,14 @@ async function capture(clip){
     src.removeAttribute('src');src.load();URL.revokeObjectURL(url);
   }
 }
-async function draftClip(clip,current){
+async function draftClip(clip,current,described=''){
     const frames=await capture(clip);
     if(!current())return false;
     const result=await claude('moment',{frames,context:{
       clip:'Source video',start:clip.start.toFixed(3),end:clip.end.toFixed(3),
       evidence:{identity:'Scout verified',samples:clip.points.length,fps:clip.fps,
         ...support(clip),clock:clip.clockState,time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
+      ...(described?{note:described,described:true}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
@@ -752,6 +758,7 @@ async function draftClip(clip,current){
     clip.detail=[result.suggested_tag,result.suggested_category,result.confidence,result.identity_check,
       ...(Array.isArray(result.cannot_assess)?result.cannot_assess:[])].filter(Boolean).join(' · ');
     clip.state='Claude draft · review required';
+    if(described)clip.detail='Written from the scout’s description · '+clip.detail;
     if(selected===clip)$('note').value=clip.text;
     return true;
 }
@@ -823,6 +830,7 @@ function update(){
   $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
   $('editSequence').disabled=selected.state==='Rejected';
+  $('markMode').disabled=!file;
   $('approve').disabled=!selected.verified||!selected.text.trim();
   $('print').disabled=!clips.some(c=>c.state==='Approved');
   $('report').replaceChildren();
@@ -851,6 +859,63 @@ $('save').onclick=async()=>{
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$('decision').textContent=e.message;}
 };
+let marking=false;
+function setMarking(on){
+  marking=!!on&&!!selected&&!!file;
+  $('markPad').hidden=!marking;
+  $('screen').classList.toggle('marking',marking);
+  $('markMode').textContent=marking?'Done marking':'Mark him here';
+  $('markHelp').textContent=marking?'Pause on a frame and tap him. The video steps ahead half a second after each tap. Tap at least three frames for Claude.':'';
+  if(marking)video.pause();
+}
+$('markMode').onclick=()=>setMarking(!marking);
+video.addEventListener('play',()=>{if(marking)setMarking(false);});
+function addMark(t,x,y){
+  const fps=selected.fps;
+  const last=Math.max(0,Math.ceil((video.duration||t)*fps)-1);
+  const frame=Math.min(last,Math.max(0,Math.floor(t*fps+1e-3)));
+  const point={frame,t:frame/fps,x:+x.toFixed(4),y:+y.toFixed(4),read:false,source:'scout_mark',track_id:'scout'};
+  let clip=clips.find(c=>c.scout&&point.t>=c.start-.75&&point.t<=c.end+.75)||
+    clips.find(c=>point.t>=c.start&&point.t<c.end);
+  if(!clip){
+    clip={group:-1,fps,start:point.t,end:(frame+1)/fps,points:[],title:'Scout-marked sequence',text:'',
+      verified:false,state:'Pending',scout:true};
+    clips.push(clip);
+  }
+  const at=clip.points.findIndex(p=>p.frame>=frame);
+  if(at>=0&&clip.points[at].frame===frame)clip.points[at]=point;
+  else if(at<0)clip.points.push(point);
+  else clip.points.splice(at,0,point);
+  clip.start=Math.min(clip.start,point.t);
+  clip.end=Math.max(clip.end,(frame+1)/fps);
+  clip.state='Pending';clip.detail='';
+  clips.sort((a,b)=>a.start-b.start);
+  $('clips').replaceChildren(...clips.map((c,i)=>button(clock(c.start),()=>select(i,true))));
+  changed();
+  select(clips.indexOf(clip),false,false,true);
+  $('decision').textContent='Marked at '+clock(point.t)+'. '+clip.points.filter(p=>p.source==='scout_mark').length+' tapped frame(s) in this sequence.';
+  video.currentTime=Math.min(Math.max(0,video.duration-.05),t+.5);
+}
+$('markPad').onclick=e=>{
+  if(!selected||!marking)return;
+  const box=video.getBoundingClientRect();
+  const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
+  if(x<0||x>1||y<0||y>1)return;
+  addMark(video.currentTime,x,y);
+};
+$('describe').oninput=()=>{if(selected)selected.described=$('describe').value;draftControls();};
+$('describeGo').onclick=async()=>{
+  if(drafting||$('describeGo').disabled||!access.drafts)return;
+  video.pause();
+  if(!confirm('Send up to six marked frames and your one-line description to Claude? Usage charges apply.'))return;
+  const clip=selected,version=revision,text=$('describe').value.trim();
+  drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
+  try{
+    if(!await draftClip(clip,()=>version===revision&&selected===clip,text))return;
+    update();
+  }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
+  finally{drafting=false;draftControls();}
+};
 function overlay(){
   if(!selected)return;
   const t=video.currentTime,marker=$('marker');
@@ -866,11 +931,13 @@ function overlay(){
   const a=i<0?points.at(-1):points[i-1],b=points[i];
   marker.hidden=true;
   if(selected.state==='Rejected'||!a||t>=selected.end)return;
-  if(t>=a.t+1/selected.fps)return;
-  const f=b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
+  // Taps by the scout show only on the tapped frame, or dashed between two taps under 0.75 s apart.
+  const bridge=b&&a.source==='scout_mark'&&b.source==='scout_mark'&&b.t-a.t<=.75;
+  if(!bridge&&t>=a.t+1/selected.fps)return;
+  const f=bridge?(t-a.t)/(b.t-a.t):b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
-  marker.style.borderStyle=a.source==='bidirectional_gap'?'dashed':'';
+  marker.style.borderStyle=a.source==='bidirectional_gap'||(bridge&&t>=a.t+1/selected.fps)?'dashed':'';
   marker.hidden=false;
 }
 video.onseeked=overlay;
