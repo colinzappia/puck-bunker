@@ -693,7 +693,7 @@ function review(r,reel=false){
   window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
   $('scouting').classList.remove('paused');
-  $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Tracking complete. Select a timestamp to review one sequence. Gaps mean the player could not be verified.';
+  $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Tracking complete. Dashed markers show estimates. The marker hides when tracking is uncertain and returns when the player is located again.';
   $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
   $('summary').textContent=clips.length+(clips.length===1?' sequence':' sequences')+' · Gaps are unmarked. Save your report before leaving this page.';
   if(r!==archive && r.frames/r.fps<=30.1){
@@ -706,7 +706,7 @@ function review(r,reel=false){
       end=frame+1;
     }
     $('summary').textContent=clips.length+' tracked '+(clips.length===1?'sequence':'sequences')+
-      ' · Marker shown for '+marked+' of '+total+' seconds.'+
+      ' · Tracking data for '+marked+' of '+total+' seconds.'+
       (gaps.length?' No marker for at least a second at '+gaps.join(', ')+'.':'')+
       ' Save your report before leaving.';
   }
@@ -747,8 +747,8 @@ function select(i,play,follow=false,keep=false){
   $('next').disabled=i===clips.length-1;
   selected=clips[i];
   if(!follow){
-    continuous=false;
-    $('fullClip').textContent='Play full clip';
+    continuous=!keep&&!$('fullClip').hidden;
+    $('fullClip').textContent=continuous?'Replay full clip':'Play full clip';
     video.pause();if(!keep)video.currentTime=selected.start;
   }
   $('marker').hidden=true;
@@ -1178,6 +1178,22 @@ $('describeGo').onclick=async()=>{
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}
 };
+// Display only. Never add inferred samples to the evidence, OCR or reports.
+function shortMarkerGap(points,right,fps){
+  const before=points[right-2],a=points[right-1],b=points[right],after=points[right+1];
+  if(!before||!after||a.track_id==null||b.frame-a.frame<2||
+     (b.frame-a.frame)/fps>.21)return false;
+  if([before,a,b,after].some(p=>p.track_id!==a.track_id||
+     (p.source&&!['detector','bidirectional_flow'].includes(p.source))))return false;
+  const left=a.frame-before.frame,rightSpan=after.frame-b.frame;
+  if(left<=0||rightSpan<=0||Math.max(left,rightSpan)/fps>.21)return false;
+  // Require the two independent motion estimates to agree in screen space.
+  const span=b.frame-a.frame;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  if(Math.hypot(dx,dy)>.08)return false;
+  const error=(p,q,n)=>Math.hypot(dx-(q.x-p.x)*span/n,dy-(q.y-p.y)*span/n);
+  return error(before,a,left)<=.018&&error(b,after,rightSpan)<=.018;
+}
 function overlay(mediaTime=video.currentTime){
   if(!selected)return;
   // MP4 timestamps may land a few microseconds either side of a frame boundary.
@@ -1202,11 +1218,13 @@ function overlay(mediaTime=video.currentTime){
   if(selected.state==='Rejected'||!a||t>=selected.end)return;
   // Taps by the scout show only on the tapped frame, or dashed between two taps under 0.75 s apart.
   const bridge=b&&a.source==='scout_mark'&&b.source==='scout_mark'&&b.t-a.t<=.75;
-  if(!bridge&&t>=(a.frame+1)/selected.fps)return;
-  const f=bridge?(t-a.t)/(b.t-a.t):b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
+  const missing=t>=(a.frame+1)/selected.fps;
+  const estimate=missing&&b&&shortMarkerGap(points,lo,selected.fps);
+  if(missing&&!bridge&&!estimate)return;
+  const f=(bridge||estimate)?(t-a.t)/(b.t-a.t):b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
-  marker.style.borderStyle=a.source==='bidirectional_gap'||(bridge&&t>=a.t+1/selected.fps)?'dashed':'';
+  marker.style.borderStyle=estimate||a.source==='bidirectional_gap'||(bridge&&missing)?'dashed':'';
   marker.hidden=false;
 }
 // Use the frame the browser presents, even when decoding drops frames.
