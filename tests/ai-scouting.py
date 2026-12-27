@@ -126,7 +126,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             fps=30,
                             frames=60,
                             points=[
-                                dict(frame=i, track_id=1+i//30, x=0.5, y=0.5)
+                                dict(frame=i, track_id=1+i//30, x=0.5, y=0.5,
+                                     source="bidirectional_gap" if i < 5 else "consensus")
                                 for i in range(60 if mode=="batch" else 30)
                             ],
                         )
@@ -161,8 +162,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.locator("#clips button").count() > 0
                 assert page.is_disabled("#approve")
                 if mode=="batch":
+                    assert "dashed markers · 5" in page.inner_text("#trackingSupport")
                     page.check("#verified")
                     page.locator("#clips button").nth(1).click()
+                    assert "dashed markers" not in page.inner_text("#trackingSupport")
                     page.check("#verified")
                     assert "(2)" in page.inner_text("#draftBatch")
                     page.click("#draftBatch")

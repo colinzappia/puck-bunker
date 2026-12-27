@@ -319,6 +319,8 @@ function select(i,play){
   $('trackingSupport').textContent='Tracking evidence · '+measured.markedFrames+' marked frames and '+
     measured.unmarkedFrames+' unmarked in this interval. '+
     (measured.numberReadFrames.length?'Number reads at '+measured.numberReadFrames.map(f=>(f/selected.fps).toFixed(2)+'s').join(', ')+'.':'No number read supplied in this interval.');
+  const recovered=selected.points.filter(p=>p.source==='bidirectional_gap').length;
+  if(recovered) $('trackingSupport').textContent+=' Recovered frames with dashed markers · '+recovered+'. Check identity through the gap before approval.';
   if(selected.group>=0){
     const status=selected.clockState==='clock_stopped'?'Clock appears stopped. Check for a stoppage or replay.':
       selected.clockState==='clock_running'?'Game clock moving.':'Clock unconfirmed.';
@@ -521,6 +523,7 @@ function overlay(){
   const f=b && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
+  marker.style.borderStyle=a.source==='bidirectional_gap'?'dashed':'';
   marker.hidden=false;
 }
 video.onseeked=overlay;

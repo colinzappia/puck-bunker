@@ -43,6 +43,9 @@ def handle(job, device="cuda"):
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
+        for point, public in zip(result["points"], output["analysis"]["points"]):
+            if point.get("source") == "bidirectional_gap":
+                public["source"] = "bidirectional_gap"
         if data.get("reel") and result["points"]:
             render(video, result, directory / "raw", context=True)
             reel = directory / "review.mp4"

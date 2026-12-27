@@ -164,3 +164,15 @@ Run `python benchmark.py --black-number 12 --pair tracking.json labels.json`
 for independently labeled footage. Include the exact source_key and colour
 "black" in the labels alongside the exhaustive visibility boxes and manual
 identity decisions required by verify.py. The default benchmark remains white 19.
+
+Short tracking gaps of up to 74 missing frames get a second pass using optical
+flow on grayscale combined with a gold mask. Both directions must reach the
+opposite endpoint and agree throughout. A blocked frame, detected cut, conflicting
+track, conflicting jersey or lost uniform evidence vetoes recovery. Recovered
+points have source `bidirectional_gap`. They do not count as new number reads.
+
+For a development spot check, run `python sample_check.py tracking.json samples.json`.
+Copy source_key, frames, number, colour and fps from the matching video result.
+In samples, map source frame strings to normalized upper-body rectangles
+[left, top, right, bottom], null for confirmed absence, or "unresolved".
+Unsampled frames are ignored. Use the exhaustive benchmark for acceptance.

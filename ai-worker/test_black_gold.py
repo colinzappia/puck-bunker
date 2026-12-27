@@ -124,3 +124,37 @@ class BlackGold(unittest.TestCase):
         del clock[108]
         groups = review_groups(windows, clock, [])
         self.assertEqual([g["possible_shift"] for g in groups], [1, 2])
+
+    def test_recovery_requires_two_agreeing_paths_and_team_evidence(self):
+        from black_gold import bridge_path
+        gray = {i: np.zeros((80, 80), np.uint8) for i in range(4)}
+        masks = {i: np.full_like(im, 255) for i, im in gray.items()}
+        p = (40, 40, 14)
+        other = (60, 60, 14)
+        with patch("black_gold.follow", side_effect=lambda a, b, *pos: pos):
+            def run(end=p, conflicts=None, votes=None):
+                return bridge_path(gray, masks, p, end, conflicts or {}, votes or {})
+            self.assertEqual(run(), {1: p, 2: p})
+            self.assertFalse(run(other))
+            self.assertFalse(run(conflicts={2: [p]}))
+            self.assertFalse(run(votes={1: {4: other}}))
+            self.assertFalse(run(votes={1: {4: p, 5: other}}))
+            masks[2].fill(0)
+            self.assertFalse(run())
+
+    def test_recovery_never_crosses_cut_ambiguity_or_long_gap(self):
+        from black_gold import recover_gaps
+        positions = {i: (40, 40, 14) for i in (1, 12, 20, 96)}
+        self.assertEqual(recover_gaps(None, positions, {12}, {15}, {}, {}), {})
+
+    def test_samples_distinguish_unresolved_from_absence(self):
+        from sample_check import compare
+        meta = dict(source_key="a", frames=6, number="12", colour="black", fps=30)
+        result = dict(meta, points=[dict(frame=i, x=.4, y=.4) for i in (0, 1, 2, 3, 5)])
+        ref = dict(meta, samples={"0": [0, 0, .5, .5], "1": [.6, .6, 1, 1],
+                                  "2": None, "3": "unresolved", "4": [0, 0, 1, 1]})
+        groups = compare(result, ref)["samples"]
+        self.assertEqual(groups, dict(inside=[0], outside=[1], marked_absence=[2],
+                                      unresolved=[3], missed=[4], correct_absence=[]))
+        with self.assertRaises(ValueError):
+            compare(result, dict(ref, colour="white"))

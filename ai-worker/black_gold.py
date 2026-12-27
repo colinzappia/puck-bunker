@@ -257,6 +257,62 @@ def refine(video, data, number, ocr, device):
     return dict(data, observations=observations)
 
 
+def bridge_path(gray, masks, left, right, conflicts, votes):
+    """Both endpoints must independently traverse the entire gap."""
+    a, b = min(gray), max(gray)
+    images = {
+        i: c.GaussianBlur(c.addWeighted(gray[i], .55, masks[i], .45, 0), (7, 7), 0)
+        for i in gray
+    }
+    paths = []
+    for start, end, step, pos in ((a, b, 1, left), (b, a, -1, right)):
+        path = {start: pos}
+        for i in range(start + step, end + step, step):
+            pos = follow(images[i - step], images[i], *pos)
+            if pos is None or any(nearby(pos, p) for p in conflicts.get(i, ())):
+                return {}
+            x, y, h = map(int, pos)
+            radius = int(1.25 * h)
+            area = np.s_[max(0, y-radius):y+radius, max(0, x-radius):x+radius]
+            if masks[i][area].mean() < 10 or (gray[i][area] < 86).mean() < .18:
+                return {}
+            path[i] = pos
+        paths.append(path)
+    forward, reverse = paths
+    if not all(nearby(forward[i], reverse[i]) for i in gray):
+        return {}
+    result = {}
+    for i in range(a + 1, b):
+        # Multiple votes in an unresolved frame already failed consensus.
+        prior = votes.get(i, {})
+        position = tuple((x + y) / 2 for x, y in zip(forward[i], reverse[i]))
+        if len(prior) > 1 or any(not nearby(position, p) for p in prior.values()):
+            return {}
+        result[i] = position
+    return result
+
+
+def recover_gaps(cap, positions, cuts, blocked, conflicts, votes):
+    frames = sorted(positions)
+    recovered = {}
+    for a, b in zip(frames, frames[1:]):
+        if not 2 <= b - a <= 75 or any(i in cuts or i in blocked for i in range(a + 1, b + 1)):
+            continue
+        if not cap.set(1, a):
+            raise ValueError("Gap seek failed")
+        gray, masks = {}, {}
+        for i in range(a, b + 1):
+            ok, img = cap.read()
+            if not ok or int(cap.get(1)) != i + 1:
+                raise ValueError("Gap frame alignment failed")
+            img = c.resize(img, (1280, 720))
+            gray[i] = c.cvtColor(img, c.COLOR_BGR2GRAY)
+            masks[i] = c.inRange(c.cvtColor(img, c.COLOR_BGR2HSV),
+                                 (5, 72, 81), (36, 255, 255))
+        recovered.update(bridge_path(gray, masks, positions[a], positions[b], conflicts, votes))
+    return recovered
+
+
 def track(video, data, number, progress=None):
     anchors, blocked, conflicts = seeds(data["observations"], number)
     horizon = 150
@@ -323,9 +379,11 @@ def track(video, data, number, progress=None):
                             break
                         votes[i][f] = pos
             del masks, gray
+        positions = consensus(votes)
+        recovered = recover_gaps(cap, positions, cuts, blocked, conflicts, votes)
+        positions.update(recovered)
     finally:
         cap.release()
-    positions = consensus(votes)
     points = []
     segment = 0
     for i in sorted(positions):
@@ -333,7 +391,11 @@ def track(video, data, number, progress=None):
         if (
             i - 1 not in positions
             or i in cuts
-            or not set(votes[i]).intersection(votes[i - 1])
+            or (
+                i not in recovered
+                and i - 1 not in recovered
+                and not set(votes[i]).intersection(votes[i - 1])
+            )
             or not nearby(positions[i], positions[i - 1])
         ):
             segment += 1
@@ -347,6 +409,7 @@ def track(video, data, number, progress=None):
         points.append(
             dict(
                 frame=i,
+                source="bidirectional_gap" if i in recovered else "consensus",
                 t=i / data["fps"],
                 track_id=segment,
                 x=x / 1280,
