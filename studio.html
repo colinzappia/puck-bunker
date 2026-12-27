@@ -15,34 +15,48 @@
 <body>
 <header><nav><img src="puck-bunker-logo.png" width="54" height="54" alt=""><strong>PUCK BUNKER</strong><span class="tag">ADMIN</span><button id="tools" type="button" hidden>Editing Tools</button><a href="admin.html">Admin home</a></nav></header>
 <main id="scouting">
-<div class="eyebrow">Hockey operations &nbsp; / &nbsp; Video review</div>
+<div class="eyebrow">Hockey operations &nbsp; / &nbsp; AI player analysis</div>
 <h1>Scouting Studio</h1>
 <p id="notice" role="status">Checking admin access…</p>
 <section id="workspace" hidden>
 <form id="setup">
-<article><h2 id="fileTitle"><b>01</b> Choose footage</h2>
+<article><h2 id="fileTitle"><b>01</b> Add video</h2>
 <label id="drop"><input type="file" id="file" accept="video/*,.mkv,.mov,.mp4,.m4v,.webm">
-<svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="42" height="32" rx="5"/><path d="M20 17v14l12-7zM10 8v32M38 8v32"/></svg>
-<strong id="filename">Choose a video or drop it here</strong><small id="meta">MP4 · Up to 2 GB</small></label>
+<svg viewBox="0 0 244 116" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="4" y="4" width="236" height="108" rx="38"/>
+<path d="M84 4v108M160 4v108" stroke="#7597bc" stroke-width="3"/>
+<path d="M122 4v108M20 12v92M224 12v92" stroke="#b56259"/>
+<g stroke="#b56259"><circle cx="51" cy="32" r="16"/><circle cx="51" cy="84" r="16"/><circle cx="193" cy="32" r="16"/><circle cx="193" cy="84" r="16"/></g>
+<circle cx="122" cy="58" r="22" fill="#272522"/><path d="M122 69V47m-9 9 9-9 9 9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<strong id="filename">Choose video</strong><small id="meta">or drop an MP4 here</small></label>
 <video controls playsinline preload="metadata" id="video" hidden></video>
 </article>
-<article id="playerFields"><h2><b>02</b> Select a player</h2>
+<article id="playerFields"><h2><b>02</b> Identify player</h2>
 
 <label>Player name (optional)<input id="player" maxlength="80" placeholder="First and last name"></label>
 <div class="pair"><label>Jersey number<input id="number" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required placeholder="00"></label>
 <label>Jersey colour<select id="colour"><option>White</option></select></label></div>
 <small id="colourHint">Tracking currently supports white jerseys.</small>
+</article>
+<article id="analysis"><h2><b>03</b> AI analysis</h2>
+<div id="availability" role="status">Checking availability…</div>
+<p id="explain">Track the selected player, review highlighted sequences and approve observations for your report.</p>
 <details id="options"><summary>Video options</summary>
 <label id="option" hidden><input type="checkbox" id="reel" checked> Include downloadable player reel</label></details>
 <div id="actions">
-<button id="start" class="primary" disabled>Start analysis →</button>
-<div id="status" role="status" aria-live="polite">Choose footage to begin.</div>
+<button id="start" class="primary" aria-describedby="availability status" disabled>Analyze Player →</button>
+<div id="status" role="status" aria-live="polite">Add video to begin.</div>
 <progress id="progress" max="100" hidden></progress>
 <button type="button" id="cancel" hidden>Cancel</button>
 <button type="button" id="retry" hidden>Retry</button></div>
-<button id="editFile" type="button" hidden>Open in Editing Tools →</button>
+
 </article></form>
-<div id="library" hidden><strong>Saved reviews</strong> <span>Ottawa · White #12</span><span id="oshawa" hidden>Oshawa · Black #12</span><small>Choose the original MP4 to open a review without uploading.</small></div>
+<section id="library" hidden>
+<div><h2>Saved reviews</h2><small>Select a game, then choose its original MP4. The video stays on your device.</small></div>
+<button id="ottawa" type="button"><strong>Ottawa · White #12</strong><small>First period · Choose MP4</small></button>
+<button id="oshawa" type="button"><strong>Oshawa · Black #12</strong><small>First period · Choose MP4</small></button>
+</section>
 <div id="history" hidden><h2>Recent analyses</h2><div id="jobs"></div></div>
 <section id="results" hidden>
 <div class="bar"><h2 id="title"></h2><button id="editSequence">Edit sequence</button><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>

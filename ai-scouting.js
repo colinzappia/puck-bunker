@@ -39,9 +39,9 @@ async function init(){
   try{
     access=await (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"mode":"engine_access"}'})).json();
     if(access.admin!==true) throw Error('Admin access required.');
-    $('workspace').hidden=false;
+
     $('tools').hidden=false;
-    if(new URLSearchParams(location.search).get('engine')==='v2') openTools(false);
+
   }catch(e){
     $('notice').textContent=e.message+' You can also sign in to use Editing Tools.';
     $('tools').hidden=false;
@@ -78,31 +78,39 @@ async function init(){
   $('option').hidden=!online;
   if(access.serverless)$('meta').textContent='MP4 · Up to 30 seconds and 3 MB';
   if(!online){
-    $('library').hidden=false;
-    $('oshawa').hidden=!access.oshawa;
+
     for(const team of ['Black','Maroon','Red','Blue','Green','Yellow','Other']){
       if(!Array.from($('colour').options).some(o=>o.value===team)) $('colour').add(new Option(team,team));
     }
     $('meta').textContent='Video stays on your device';
     $('options').hidden=true;
   }
-  $('notice').textContent=access.serverless?'Choose an MP4 up to 30 seconds and 3 MB. Keep this tab open while it processes.':online?'Choose a video, enter the jersey number and select the team colour. Your video uploads privately when you start.':
-    'Choose a game to review or edit. New automatic tracking is paused. Saved reviews are available below.';
+  $('library').hidden=!access.archive&&!access.oshawa;
+  $('ottawa').hidden=!access.archive;
+  $('oshawa').hidden=!access.oshawa;
+  $('notice').textContent=access.serverless?'MP4 clips up to 30 seconds and 3 MB. Keep this tab open during analysis.':
+    'Choose a video and identify the player by jersey number and colour.';
+  $('scouting').classList.toggle('paused',!online);
+  $('workspace').hidden=false;
   ready();
 }
 function ready(){
   const match=savedMatch();
-  $('start').hidden=!online&&!match;
-  $('editFile').hidden=!file||!!active;
-  $('editFile').textContent=match?'Edit video without review':'Open in Editing Tools →';
-  $('editFile').classList.toggle('primary',!match&&!online);
+  const state=$('availability');
+  state.textContent=match?'Saved review available':online?'AI tracking available':'AI tracking paused';
+  state.classList.toggle('available',match||online);
+  $('explain').textContent=match?'Open the tracked sequences and review the observations. No upload needed.':
+    online?'Track this player, review highlighted sequences and approve notes for your report.':
+    'New clips can’t be analyzed until the video processor is enabled. You can still open saved reviews or use Editing Tools.';
   $('options').hidden=!online||match;
   $('option').hidden=!online||match;
   $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
 
-  $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze player →';
+  $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze Player →';
   $('start').disabled=!!active||!digest||!$('number').validity.valid||(!online&&!match);
-  if(active||!digest)return;
+  if(active)return;
+  if(!file)return tell(online?'Choose a video to begin.':'');
+  if(!digest)return;
   if(!online)return tell(match?'Saved review found. Your video stays on this device.':'No saved review for this player. Use Editing Tools to track and clip the video.');
   if(online&&!$('number').validity.valid)return tell('Enter the jersey number to continue.');
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
@@ -119,14 +127,15 @@ function ready(){
   }
   tell(match?'Saved analysis found. No upload needed.':online?'Ready for private upload.':'No saved analysis for this file and player. New processing is offline.');
 }
-async function choose(next){
+async function choose(next,requestedReview=false){
   if(active||!next)return;
   $('file').value='';
+  tell('');
   const generation=++version;
   file=digest=archive=null;
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();
   $('drop').classList.remove('ready');video.hidden=true;
-  $('filename').textContent=next.name;$('meta').textContent='Choose another MP4';ready();
+  $('filename').textContent=next.name;$('meta').textContent='Choose another video';ready();
   if(!next.size||!(/^video\//.test(next.type)||/\.(mp4|webm|mov|m4v|mkv)$/i.test(next.name)))return tell('Choose a video file.');
   file=next;
   ready();
@@ -141,7 +150,7 @@ async function choose(next){
   };
   video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
   video.src=URL.createObjectURL(next);video.hidden=false;$('drop').classList.add('ready');
-  if(!online && !saved)return tell('No saved analysis for this game. Enter player details and open Editing Tools.');
+  if(!online && !saved)return tell('No saved review matches this file.');
   tell('Checking for a saved analysis on this device…');
   try{
     const key=await sourceKey(next);
@@ -157,21 +166,45 @@ async function choose(next){
         const team=archive.colour==='black'?'Black':'White';
         if(team==='Black' && !$('colour').querySelector('[value="Black"]'))
           $('colour').add(new Option('Black · saved game','Black'));
-        if(!online||!$('number').value){
+        if(!online||!$('number').value||requestedReview){
           $('number').value=archive.number;
           $('colour').value=team;
         }
       }
     }
+    if(requestedReview && !archive){
+      return tell('This file does not match the saved game. Choose the original MP4.');
+    }
     digest=key;ready();
+    if(requestedReview && savedMatch())$('start').focus();
   }catch{tell('Could not read this file. Select it again.');}
 }
 $('file').onchange=e=>choose(e.target.files[0]);
+for(const id of ['ottawa','oshawa']){
+  $(id).onclick=()=>{
+    if(active)return;
+    const picker=document.createElement('input');
+    picker.type='file';picker.accept='.mp4,video/mp4';
+    picker.onchange=()=>{
+      const chosen=picker.files[0];
+      if(!chosen)return;
+      const expected=id==='ottawa'?access.archive:access.oshawa;
+      if(chosen.size!==expected.bytes){
+        tell('Choose the original MP4 for '+$(id).querySelector('strong').textContent+'.');
+        $('status').scrollIntoView({block:'nearest'});
+        return;
+      }
+      choose(chosen,true);
+    };
+    picker.click();
+  };
+}
 $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files[0]);};
 $('colour').onchange=$('number').oninput=ready;
 function busy(value){
   active=value;
+  $('ottawa').disabled=$('oshawa').disabled=value;
   for(const id of ['number','colour','player','file','reel'])$(id).disabled=value;
   $('progress').hidden=!value;
   ready();
@@ -340,6 +373,7 @@ function review(r,reel=false){
   $('setup').hidden=$('history').hidden=$('library').hidden=true;
   window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
+  $('scouting').classList.remove('paused');
   $('notice').textContent=r===archive?'Saved game · Check the yellow marker, then verify the player and review each observation.':'Check the yellow player marker before recording observations.';
   $('title').textContent=($('player').value.trim()||'Player')+' · '+$('colour').value+' #'+r.number;
   $('summary').textContent=clips.length+(clips.length===1?' sequence':' sequences')+' · Gaps are unmarked. Save your report before leaving this page.';
@@ -592,7 +626,7 @@ async function openTools(withVideo,sequence=null){
   if(!editorReady){
     editorReady=new Promise((resolve,reject)=>{
       frame.onload=()=>frame.contentWindow.studioReady ? resolve(frame.contentWindow.studioReady) : reject(Error('Editor unavailable. Please reload.'));
-      frame.src='studio-editor.html'+(new URLSearchParams(location.search).get('engine')==='v2'?'?engine=v2':'');
+      frame.src='studio-editor.html';
     });
   }
   try{
@@ -632,6 +666,6 @@ $('tools').onclick=()=>{
   $('tools').textContent='Editing Tools';
   if(selected)$('screen').scrollIntoView({block:'center'});
 };
-$('editFile').onclick=()=>openTools(true);
+
 $('editSequence').onclick=()=>openTools(true,selected);
 init();

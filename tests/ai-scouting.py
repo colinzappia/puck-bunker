@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
         def respond(route):
             url = route.request.url
-            name = url.split("/")[-1]
+            name = url.split("/")[-1].split("?")[0]
             if "supabase-js" in url:
                 return route.fulfill(
                     content_type="application/javascript",
@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             route.fulfill(status=404, body="")
 
         page.route("**/*", respond)
-        page.goto("https://test.local/studio.html")
+        page.goto("https://test.local/studio.html"+("?engine=v2" if mode=="offline" else ""))
         page.wait_for_function("notice.textContent!=='Checking admin access…'")
         if mode == "denied":
             assert page.is_hidden("#workspace")
@@ -155,17 +155,26 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.evaluate("document.body.scrollWidth<=innerWidth")
             else:
                 page.fill("#number", "12")
-            page.set_input_files(
-                "#file", Path(sys.argv[1]) if mode == "saved" else sample
-            )
+            if mode=="saved":
+                source=Path(sys.argv[1])
+                with page.expect_file_chooser() as dialog:
+                    page.click("#oshawa" if source.stat().st_size==852728953 else "#ottawa")
+                dialog.value.set_files(source)
+            else:
+                page.set_input_files("#file",sample)
             if mode == "offline":
                 page.wait_for_function(
                     "document.querySelector('#status').textContent.includes('No saved')"
                 )
                 assert page.is_disabled("#start")
+                assert page.is_visible("#start")
+                assert page.inner_text("#start").startswith("Analyze Player")
+                assert page.inner_text("#availability")=="AI tracking paused"
+                assert page.is_hidden("#editing")
+                assert page.locator("#editor").get_attribute("src") is None
                 page.fill("#number","17")
                 page.fill("#player","Sample Player")
-                page.click("#editFile")
+                page.click("#tools")
                 editor=page.frame_locator("#editor")
                 editor.locator("#appRoot").wait_for(state="visible")
                 editor.locator("#v").wait_for(state="attached")
