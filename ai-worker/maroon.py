@@ -94,9 +94,32 @@ def select(rows, pans, cuts, anchors, number, identities=None):
     return selected
 
 
+def two_digit_anchors(rows, pans, cuts, number):
+    """Offline candidates only. Repeated OCR can still repeat the same mistake."""
+    anchors = {}
+    for start, end in zip([0,*cuts], [*cuts,len(rows)]):
+        tracks = link_players(rows[start:end], pans[start:end])
+        hits = defaultdict(list)
+        for i, ids in enumerate(tracks,start):
+            candidates = [(k,reads[number]) for k,(_,cloth,light,reads) in enumerate(rows[i])
+                          if cloth>=.42 and light<=.32 and reads.get(number,0)>=.88
+                          and not any(w!=number and s>=.85 for w,s in reads.items())]
+            if len(candidates)==1:
+                k,score = candidates[0]
+                hits[ids[k]].append((i,k,score))
+        for group in hits.values():
+            for j,(i,k,score) in enumerate(group):
+                window = [hit for hit in group[j:] if hit[0]-i<=5]
+                if len(window)>=3 and window[-1][0]-i>=3:
+                    for frame,index,value in window:
+                        anchors[frame,index] = [value]
+    return anchors
+
+
 def analyze(video, weights, ocr, number, adjacent=None, device='cpu', progress=None):
-    if number not in ('0','6','8','9'):
-        raise ValueError('Experimental loop detector requires one of 0, 6, 8, 9')
+    double = len(number)==2 and number.isascii() and number.isdigit()
+    if not double and number not in ('0','6','8','9'):
+        raise ValueError('Use two digits or one of 0, 6, 8, 9')
     cv2.setNumThreads(2)
     detector, reader = Detector(weights,device), Numbers(ocr,device)
     cap = cv2.VideoCapture(str(video))
@@ -138,7 +161,7 @@ def analyze(video, weights, ocr, number, adjacent=None, device='cpu', progress=N
                 crop = frame[y:v,x:u]
                 score, light = uniform(crop)
                 broad = reader(255-crop) if score>.2 else {}
-                if score>=.25 and v-y>=50:
+                if not double and score>=.25 and v-y>=50:
                     first = reads(crop,reader.reader,number)
                     if first:
                         pending.append((len(row),box,first,crop))
@@ -157,6 +180,8 @@ def analyze(video, weights, ocr, number, adjacent=None, device='cpu', progress=N
             raise ValueError('No video frames')
     finally:
         cap.release()
+    if double:
+        anchors = two_digit_anchors(rows,pans,cuts,number)
     identities = {}
     selected = select(rows,pans,cuts,anchors,number,identities)
     segment = 0
@@ -165,7 +190,7 @@ def analyze(video, weights, ocr, number, adjacent=None, device='cpu', progress=N
         if identities.get(i-1) != identities[i]:
             segment += 1
         tracks[i] = segment
-    return dict(method='maroon_loop_pilot',number=number,team='maroon',source=source_key(video),
+    return dict(method='maroon_double_pilot' if double else 'maroon_loop_pilot',number=number,team='maroon',source=source_key(video),
                 fps=fps/stride,samples=len(rows),missing_neighbors=missing,
                 status='candidate_review_required' if selected else 'unresolved',
                 cuts=cuts, frames=total, width=frame.shape[1], height=frame.shape[0],
