@@ -1861,12 +1861,12 @@ function citedSummary(d,forHtml) {
   if (S.summary.snapshot!==evidenceSnapshot(d.approved))
     return '<p class="nm">Observations changed. Regenerate the summary before export.</p>';
   let html='';
-  for (const [kind,title] of [['summary','Summary'],['strength','Strengths'],['concern','Concerns']]) {
+  for (const [kind,title] of [['summary','Summary'],['strength','Strengths'],['concern','Concerns'],['development','Development opportunities']]) {
     const list=S.summary.claims.filter(c=>c.kind===kind);
     if (!list.length) continue;
     html+='<h2>'+title+'</h2>';
     for (const claim of list) {
-      html+='<p>'+esc(claim.text)+' '+claim.refs.map(id=>{
+      html+='<p>'+(claim.area&&claim.area!=='Overall'?'<b>'+esc(claim.area)+'</b> — ':'')+esc(claim.text)+' '+claim.refs.map(id=>{
         const m=d.approved[id-1];
         if (!m) return '';
         const label=esc('[obs '+id+' · '+clipName(m.clip)+' · '+m.start.toFixed(2)+'–'+m.end.toFixed(2)+' s]');
@@ -1944,7 +1944,7 @@ function showSummaryEditor() {
   const s = S.summary; if (!s) { $('aiSumBox').innerHTML = ''; return; }
   if (s.claims) {
     $('aiSumBox').innerHTML='<div class="aibox"><b>Review each claim against its observations</b>'+
-      s.claims.map((c,i)=>'<div class="f"><label>'+esc(c.kind)+' · obs '+esc(c.refs.join(', '))+
+      s.claims.map((c,i)=>'<div class="f"><label>'+esc(c.kind)+(c.area&&c.area!=='Overall'?' · '+esc(c.area):'')+' · obs '+esc(c.refs.join(', '))+
         '</label><textarea data-claim="'+i+'">'+esc(c.text)+'</textarea></div>').join('')+
       '<button class="btn danger sm" id="sumDel">Remove summary</button></div>';
     $('aiSumBox').querySelectorAll('[data-claim]').forEach(el=>el.oninput=()=>{

@@ -36,3 +36,13 @@ class Maroon(unittest.TestCase):
     def test_ambiguity(self):
         rows = [[skater(),skater(200)]]*3
         self.assertFalse(select(rows,[[0,0]]*3,[],{(0,0):True,(2,1):True},'9'))
+
+    def test_double_digits(self):
+        from maroon import two_digit_anchors
+        rows = [[skater(reads={'12':.96})] for _ in range(4)]
+        pans = [[0,0]]*4
+        self.assertEqual(len(two_digit_anchors(rows,pans,[],'12')),4)
+        self.assertFalse(two_digit_anchors(rows,pans,[2],'12'))
+        self.assertFalse(two_digit_anchors(rows,pans,[],'17'))
+        rows[-1][0][1] = .3
+        self.assertFalse(two_digit_anchors(rows,pans,[],'12'))
