@@ -34,7 +34,13 @@ function button(label,run){
   const b=document.createElement('button');
   b.textContent=label;b.type='button';b.onclick=run;return b;
 }
-const colour=()=>$('colour').value.toLowerCase();
+const colour=()=>$('colour').value.trim().toLowerCase();
+// White, black and maroon have their own checked readers. Any other colour is reviewed by hand (nothing is uploaded).
+const kind=()=>{const c=colour();return c==='white'||c==='black'||c==='maroon'?c:'other';};
+function addColour(name){
+  const list=$('colourList');
+  if(!Array.from(list.options).some(o=>o.value.toLowerCase()===name.toLowerCase()))list.append(new Option(name,name));
+}
 const savedMatch=()=>colour()===(archive?.colour||'white') && archive?.number===$('number').value;
 async function init(){
   try{
@@ -54,13 +60,13 @@ async function init(){
     $('file').multiple=!!access.serverless;
     const maroon=access.serverless ? access.maroon===true : history.maroon===true;
     if (maroon || history.jobs.some(row=>row.colour==='maroon')) {
-      $('colour').add(new Option('Maroon','Maroon'));
-      $('colourHint').textContent=maroon?'Maroon pilot · 30 fps only · #0, #6, #8 or #9.':'Maroon is available for past jobs only.';
+      addColour('Maroon');
+      $('colourHint').textContent=maroon?'Maroon pilot · 30 fps only · #0, #6, #8, #9 or any two digits.':'Maroon is available for past jobs only.';
     }
     access.maroon=maroon;
     access.blackGold=access.serverless ? access.blackGold===true : history.blackGold===true;
     if(access.blackGold || history.jobs.some(row=>row.colour==='black')){
-      $('colour').add(new Option('Black with gold digits','Black'));
+      addColour('Black');
       $('colourHint').textContent+=(access.blackGold?' Black and gold · two digits, 16:9, 30 fps.':' Black is available for past jobs only.');
     }
     if(online && history.blockBytes===16777216 && Number.isSafeInteger(history.maxBytes)){
@@ -82,7 +88,7 @@ async function init(){
   if(!online){
 
     for(const team of ['Black','Maroon','Red','Blue','Green','Yellow','Other']){
-      if(!Array.from($('colour').options).some(o=>o.value===team)) $('colour').add(new Option(team,team));
+      addColour(team);
     }
     $('meta').textContent='Video stays on your device';
     $('options').hidden=true;
@@ -100,7 +106,13 @@ function sampleWhite(){
   return colour()==='white'&&$('sampleWhite').checked;
 }
 function ready(){
+  $('aboutLabel').hidden=batch.length>0;
   $('sampleOption').hidden=!access?.serverless||colour()!=='white'||!(batch.some(i=>i.original.size>3000000)||needsCopy());
+  if(batch.length&&kind()==='other'){
+    $('start').textContent='Review clip manually →';$('start').disabled=true;
+    $('explain').textContent='Several clips need a colour with a tracking reader. For other colours, choose one clip at a time.';
+    return tell('Choose one clip at a time for '+(colour()||'this colour')+', or change the colour.');
+  }
   if(batch.length){
     $('options').hidden=$('option').hidden=false;
     $('availability').textContent='AI tracking available';
@@ -111,6 +123,19 @@ function ready(){
     if(!active)tell('Same player for every MP4 · Up to 30 seconds each. Larger clips are compressed locally.');
     return;
   }
+  if(kind()==='other'&&!savedMatch()){
+    $('options').hidden=$('option').hidden=true;$('prepare').hidden=true;
+    $('availability').textContent='Manual review · no tracking for this colour';
+    $('availability').classList.remove('available');
+    $('explain').textContent='Tracking is only built for white, black with gold and maroon jerseys. For '+(colour()||'other colours')+', Studio opens the clip so you can tap him on the frames that matter and have Claude write them up. Nothing is uploaded and no GPU credit is used.';
+    $('colourHint').textContent='Any colour name works. Tracking for it is not available yet.';
+    $('start').textContent='Review clip manually →';
+    $('start').disabled=!!active||!file||!colour();
+    if(active)return;
+    if(!file)return tell('Choose a video to begin.');
+    if(!colour())return tell('Type the jersey colour.');
+    return tell('Ready for manual review. The clip stays on this device.');
+  }
   const match=savedMatch();
   const state=$('availability');
   state.textContent=match?'Saved review available':online?'AI tracking available':'AI tracking paused';
@@ -120,7 +145,7 @@ function ready(){
     'New clips can’t be analyzed until the video processor is enabled. You can still open saved reviews or use Editing Tools.';
   $('options').hidden=!online||match;
   $('option').hidden=!online||match;
-  $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8 or #9 at 30 fps.':'Use the number shown on the jersey.';
+  $('colourHint').textContent=!online?'Use the colour worn in this game.':colour()==='black'?'Black with gold numbers · Two digits, 16:9, 30 fps.':colour()==='maroon'?'Maroon · #0, #6, #8, #9 or any two digits at 30 fps.':'Use the number shown on the jersey.';
 
   $('start').textContent=match?'Review '+$('colour').value+' #'+archive.number+' →':'Analyze Player →';
   $('start').disabled=!!active;
@@ -139,8 +164,8 @@ function ready(){
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
     return tell('Black and gold tracking requires a supported worker and two jersey digits.');
   }
-  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value))){
-    return tell('Select a supported maroon number or choose White.');
+  if(colour()==='maroon' && (!access.maroon || !/^([0689]|[0-9]{2})$/.test($('number').value))){
+    return tell('Maroon tracking supports #0, #6, #8, #9 and any two-digit number.');
   }
   if(access.serverless && !match && (file.size>3000000||video.duration>30)){
     return tell('Select an MP4 up to 30 seconds and 3 MB for new analysis.');
@@ -191,8 +216,7 @@ async function choose(next,requestedReview=false){
       if(bytes){
         archive=JSON.parse(new TextDecoder().decode(bytes));
         const team=archive.colour==='black'?'Black':'White';
-        if(team==='Black' && !$('colour').querySelector('[value="Black"]'))
-          $('colour').add(new Option('Black · saved game','Black'));
+        if(team==='Black')addColour('Black');
         if(!online||!$('number').value||requestedReview){
           $('number').value=archive.number;
           $('colour').value=team;
@@ -228,6 +252,13 @@ function drawBatch(){
   $('queueList').replaceChildren(...batch.map(item=>{
     const row=document.createElement('p');
     row.textContent=item.original.name+' · '+item.status+' ';
+    if(!running){
+      const box=document.createElement('input');
+      box.maxLength=300;box.placeholder='What happens in this clip? (optional)';box.value=item.about||'';
+      box.setAttribute('aria-label','What happens in '+item.original.name);
+      box.oninput=()=>{item.about=box.value;};
+      row.append(box,' ');
+    }
     if(!running&&item.analysis&&item!==viewing)
       row.append(button('Open review',()=>openItem(item)));
     return row;
@@ -237,11 +268,9 @@ function openItem(item){
   if(drafting||active)return;
   if(viewing){
     viewing.notes=clips;
-    viewing.claims=Array.from($('claims').childNodes);
-    viewing.reportStatus=$('reportStatus').textContent;
     viewing.index=clips.indexOf(selected);
   }
-  changed();viewing=item;
+  revision++;viewing=item;
   $('batchStatus').textContent='';
   file=item.copy;digest=item.key;gpuReel=item.reel;
   video.pause();URL.revokeObjectURL(video.src);
@@ -250,11 +279,6 @@ function openItem(item){
   review(item.analysis,!!gpuReel);
   $('title').textContent+=' · '+item.original.name;
   if(item.index>0)select(item.index,false);
-  if(item.claims?.length){
-    $('claims').replaceChildren(...item.claims);
-    $('claims').hidden=false;
-    $('reportStatus').textContent=item.reportStatus;
-  }
   drawBatch();
 }
 async function prepareItem(original){
@@ -317,6 +341,8 @@ async function runBatch(){
           throw Error('Invalid tracking result');
         if(!r.points.length){item.status=noMatch();continue;}
         if(row.reel)item.reel=decodeReel(row.reel);
+        item.notes=buildClips(r);
+        if(!item.notes)throw Error('Invalid tracking result');
         item.analysis=r;item.status='Ready';
       }catch(e){
         item.status=e.message;
@@ -364,7 +390,7 @@ for(const id of ['ottawa','oshawa']){
 }
 $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
-$('colour').onchange=$('number').oninput=ready;
+$('colour').onchange=$('colour').oninput=$('number').oninput=ready;
 function busy(value){
   active=value;
   $('length').disabled=value;
@@ -458,7 +484,7 @@ async function transferBlocks(signal){
 }
 
 function needsCopy(){
-  return Boolean(access?.serverless && file && !checkingArchive && !fileError && !archive && video.readyState>=1 &&
+  return Boolean(access?.serverless && kind()!=='other' && file && !checkingArchive && !fileError && !archive && video.readyState>=1 &&
     Number.isFinite(video.duration) && (file.size>3000000||video.duration>30));
 }
 function showRange(){
@@ -505,12 +531,16 @@ $('setup').onsubmit=async e=>{
     if(!digest)return explain($('status').textContent||'The video is still loading. Please try again shortly.');
   }
   if(!$('number').validity.valid)return explain('Enter one or two jersey digits in step 2, without the # sign.');
+  if(kind()==='other'&&!savedMatch()){
+    if(batch.length)return explain('Choose one clip at a time for this colour.');
+    return openManual();
+  }
   if(savedMatch()){job=null;return review(archive);}
   if(!online)return explain('New tracking is paused. Open a saved review or use Editing Tools.');
   if(colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value)))
     return explain('Black jerseys with gold numbers require two digits.');
-  if(colour()==='maroon' && (!access.maroon || !/^[0689]$/.test($('number').value)))
-    return explain('Maroon tracking supports numbers 0, 6, 8 and 9.');
+  if(colour()==='maroon' && (!access.maroon || !/^([0689]|[0-9]{2})$/.test($('number').value)))
+    return explain('Maroon tracking supports #0, #6, #8, #9 and any two-digit number.');
   if(access.serverless)return submitClip();
   $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
@@ -561,33 +591,54 @@ for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   try{await request('/engine/jobs/'+job+'/'+action,{method:'POST'});poll();}
   catch(e){busy(false);tell(e.message);}
 };
-function review(r,reel=false){
-  if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
-     !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number and colour.');
+function openManual(){
+  if(!colour())return explain('Type the jersey colour.');
+  if(!file||!digest||!Number.isFinite(video.duration))return explain('The video is still loading. Please try again shortly.');
+  job=null;gpuReel=null;viewing=null;
+  const fps=30;
+  review({source_key:digest,size:file.size,number:$('number').value,colour:colour(),fps,
+    frames:Math.max(1,Math.round(video.duration*fps)),points:[],manual:true});
+}
+function syncPanel(){
+  const panel=document.querySelector('.review article');
+  if(panel)panel.inert=!selected;
+  $('markMode').disabled=!file;
+}
+function buildClips(r){
   const intervals=Array.isArray(r.review_intervals)?r.review_intervals:[];
   const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
-  clips=[];
+  const out=[];
   let prev;
   for(const point of r.points){
     if(!Number.isInteger(point.frame)||point.frame<0||point.frame>=r.frames||
        (prev&&point.frame<=prev.frame)||![point.x,point.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
-      return tell('Invalid tracking data.');
+      return null;
     const t=point.frame/r.fps;
     const curated=r===archive && Number.isInteger(point.review);
     if(!prev || (curated ? point.review!==prev.review :
-      point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-clips.at(-1).start>=8)){
-      const draft=r===archive?r.notes?.[curated?point.review:clips.length]:null;
+      point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-out.at(-1).start>=8)){
+      const draft=r===archive?r.notes?.[curated?point.review:out.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
-      clips.push({group,clockState,possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+      out.push({group,clockState,possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
     if(curated && intervals.some(g=>g.clock==='clock_stopped' && g.start_frame<=point.frame && point.frame<=g.end_frame))
-      clips.at(-1).clockState='clock_stopped';
-    clips.at(-1).points.push({...point,t,read:reads.has(point.frame)});
-    clips.at(-1).end=(point.frame+1)/r.fps;
+      out.at(-1).clockState='clock_stopped';
+    out.at(-1).points.push({...point,t,read:reads.has(point.frame)});
+    out.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
-  if(!clips.length)return tell(noMatch());
+  return out;
+}
+let lastR;
+function review(r,reel=false){
+  if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
+     !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number and colour.');
+  lastR=r;selected=null;
+  const built=buildClips(r);
+  if(!built)return tell('Invalid tracking data.');
+  clips=built;
+  if(!clips.length&&!r.manual)return tell(noMatch());
   if(viewing?.notes)clips=viewing.notes;
   $('setup').hidden=$('history').hidden=$('library').hidden=true;
   window.scrollTo(0,0);
@@ -613,12 +664,18 @@ function review(r,reel=false){
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
-  $('fullClip').hidden=r===archive||r.frames/r.fps>30.1;
+  $('fullClip').hidden=r===archive||r.manual||r.frames/r.fps>30.1;
   select(0,false);
   if(!$('fullClip').hidden)fullPlayback(false);
+  if(r.manual){
+    $('summary').textContent='No automatic tracking for '+colour()+' jerseys. Choose Mark him here, then tap him on the frames you want Claude to look at, at least three per play.';
+    $('interval').textContent='No sequences yet';$('topic').textContent='Mark him to start a sequence';
+  }
+  syncPanel();drawOverview();
 }
 function support(clip){
   const points=clip.points;
+  if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,numberReadFrames:[]};
   const span=points.at(-1).frame-points[0].frame+1;
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
     scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
@@ -672,22 +729,39 @@ function changed(){
   $('claims').hidden=true;
   $('reportStatus').textContent='';
 }
+function sources(){
+  if(!batch.length)return [{name:file?.name||'Source video',clips:clips||[],item:null}];
+  return batch.filter(i=>i.analysis).map(i=>({name:i.original.name,clips:i===viewing?clips:(i.notes||[]),item:i}));
+}
+function approvedAll(){
+  const out=[];
+  for(const s of sources())for(const clip of s.clips)if(clip.state==='Approved')out.push({clip,name:s.name,item:s.item});
+  return out;
+}
+function aboutNow(){return viewing?viewing.about||'':$('about').value.trim();}
+function nameNow(){return viewing?viewing.original.name:file?.name||'Source video';}
 function batchCandidates(){
-  return clips.filter(c=>c.verified && c.state==='Pending' && !c.text.trim() &&
-    c.points.length>=3 && c.clockState!=='clock_stopped');
+  const out=[];
+  for(const s of sources())for(const c of s.clips)
+    if(c.verified && c.state==='Pending' && !c.text.trim() && c.points.length>=3 && c.clockState!=='clock_stopped')
+      out.push({clip:c,source:s.item?s.item.copy:file,name:s.name,about:s.item?s.item.about||'':$('about').value.trim()});
+  return out;
 }
 function draftControls(){
   const eligible=access.drafts===true;
   $('suggest').hidden=$('compose').hidden=!eligible;
   $('describeLabel').hidden=$('describeGo').hidden=!eligible;
+  const wrote=selected.text.trim()!=='';
+  $('lookRight').textContent=wrote?'Marker and note look right — approve':'Marker looks right';
+  $('lookRight').disabled=drafting||['Approved','Rejected'].includes(selected.state)||(!wrote&&selected.verified);
   $('describeGo').disabled=drafting||!selected.verified||['Approved','Rejected'].includes(selected.state)||$('describe').value.trim().length<8;
   $('suggest').disabled=drafting||!selected.verified||selected.state==='Approved'||
     selected.text.trim()!==''||selected.points.length<3;
   const pending=batchCandidates().length;
-  $('draftBatch').hidden=!eligible || clips.length<2;
+  $('draftBatch').hidden=!eligible || sources().reduce((n,s)=>n+s.clips.length,0)<2;
   $('draftBatch').disabled=drafting || !pending;
-  $('draftBatch').textContent='Draft verified sequences ('+pending+')';
-  const count=clips.filter(c=>c.state==='Approved').length;
+  $('draftBatch').textContent='Draft all verified sequences ('+pending+')';
+  const count=approvedAll().length;
   $('compose').disabled=drafting||!count||count>80;
   $('reviewGuide').textContent=!eligible?'Claude writing is unavailable. Verify the marker and add your own observation.':
     selected.state==='Approved'?'Observation approved. Choose Draft report with Claude below when you’re ready.':
@@ -704,9 +778,9 @@ async function claude(mode,fields){
   if(!row.ok||!row.result)throw Error('No usable draft returned.');
   return row.result;
 }
-async function capture(clip){
+async function capture(clip,source=file){
   const src=document.createElement('video'), canvas=document.createElement('canvas');
-  const url=URL.createObjectURL(file);
+  const url=URL.createObjectURL(source);
   src.muted=true;src.preload='auto';
   function waitFor(event){
     return new Promise((resolve,reject)=>{
@@ -742,14 +816,15 @@ async function capture(clip){
     src.removeAttribute('src');src.load();URL.revokeObjectURL(url);
   }
 }
-async function draftClip(clip,current,described=''){
-    const frames=await capture(clip);
+async function draftClip(clip,current,{described='',about='',source=file,name='Source video'}={}){
+    const frames=await capture(clip,source);
     if(!current())return false;
     const result=await claude('moment',{frames,context:{
-      clip:'Source video',start:clip.start.toFixed(3),end:clip.end.toFixed(3),
+      clip:name,start:clip.start.toFixed(3),end:clip.end.toFixed(3),
       evidence:{identity:'Scout verified',samples:clip.points.length,fps:clip.fps,
         ...support(clip),clock:clip.clockState,time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
       ...(described?{note:described,described:true}:{}),
+      ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
@@ -766,15 +841,15 @@ $('draftBatch').onclick=async()=>{
   const queue=batchCandidates();
   if(!access.drafts||drafting||!queue.length)return;
   video.pause();
-  if(!confirm('Send up to six frames per sequence for '+queue.length+' Claude requests? Usage charges apply. Suspected stopped clocks are skipped.'))return;
+  if(!confirm('Send up to six frames per sequence for '+queue.length+' Claude requests? Usage charges apply. Only sequences you ticked as the right player are sent. Suspected stopped clocks are skipped.'))return;
   const version=revision;
   const status=$('batchStatus');
   drafting=true;draftControls();
   let done=0;
   try{
-    for(const clip of queue){
+    for(const entry of queue){
       status.textContent='Drafting '+(done+1)+' of '+queue.length;
-      if(version!==revision || !await draftClip(clip,()=>version===revision)){
+      if(version!==revision || !await draftClip(entry.clip,()=>version===revision,{about:entry.about,source:entry.source,name:entry.name})){
         status.textContent='Paused after an edit. '+done+' drafts saved for review.';return;
       }
       done++;update();
@@ -790,20 +865,21 @@ $('suggest').onclick=async()=>{
   const clip=selected, version=revision;
   drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
   try{
-    if(!await draftClip(clip,()=>version===revision&&selected===clip))return;
+    if(!await draftClip(clip,()=>version===revision&&selected===clip,{about:aboutNow(),name:nameNow()}))return;
     update();
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}
 };
 $('compose').onclick=async()=>{
   if(drafting||$('compose').disabled||!access.drafts)return;
-  const approved=clips.filter(c=>c.state==='Approved');
-  if(!confirm('Send '+approved.length+' approved observations and their timestamps to Claude for a draft report? Usage charges apply.'))return;
+  const approved=approvedAll();
+  const names=new Set(approved.map(e=>e.name));
+  if(!confirm('Send '+approved.length+' approved observations from '+names.size+' clip'+(names.size===1?'':'s')+' and their timestamps to Claude for a draft report? Usage charges apply.'))return;
   const version=revision;
   drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
   try{
-    const draft=await claude('evidence_report',{scope:'Single source video. Scout-verified intervals only.',
-      moments:approved.map(c=>({clip:'Source video',start:c.start,end:c.end,text:c.text}))});
+    const draft=await claude('evidence_report',{scope:(names.size>1?names.size+' source videos':'Single source video')+'. Scout-verified intervals only.',
+      moments:approved.map(e=>({clip:e.name,start:e.clip.start,end:e.clip.end,text:e.clip.text}))});
     if(version!==revision)return;
     const fragment=document.createDocumentFragment();
     for(const claim of draft.claims){
@@ -811,11 +887,9 @@ $('compose').onclick=async()=>{
       p.append(claim.kind.toUpperCase()+(claim.area&&claim.area!=='Overall'?' · '+claim.area:'')+' · '+claim.text+' ');
       if(!claim.refs.length)throw Error('Missing source reference.');
       for(const ref of claim.refs){
-        const clip=approved[ref-1];
-        if(!Number.isInteger(ref)||!clip)throw Error('Invalid source reference.');
-        p.append(button(clock(clip.start)+' – '+clock(clip.end),()=>{
-          select(clips.indexOf(clip),true);video.scrollIntoView({block:'center'});
-        }));
+        const entry=approved[ref-1];
+        if(!Number.isInteger(ref)||!entry)throw Error('Invalid source reference.');
+        p.append(button((names.size>1?entry.name+' · ':'')+clock(entry.clip.start)+' – '+clock(entry.clip.end),()=>goTo(entry,true)));
       }
       fragment.append(p);
     }
@@ -830,20 +904,77 @@ function update(){
   $('detail').textContent=selected.detail||'';
   $('decision').textContent=selected.state;
   $('editSequence').disabled=selected.state==='Rejected';
-  $('markMode').disabled=!file;
+  syncPanel();
   $('approve').disabled=!selected.verified||!selected.text.trim();
-  $('print').disabled=!clips.some(c=>c.state==='Approved');
+  const all=approvedAll();
+  $('print').disabled=!all.length;
   $('report').replaceChildren();
   clips.forEach((clip,i)=>{
     const b=$('clips').children[i];
+    if(!b)return;
     b.setAttribute('aria-current',String(clip===selected));
     b.textContent=clock(clip.start)+(clip.state==='Approved'?' ✓':clip.state==='Rejected'?' ×':'');
-    if(clip.state!=='Approved')return;
-    const p=document.createElement('p');
-    p.append(button(clock(clip.start)+' – '+clock(clip.end),()=>{select(i,true);video.scrollIntoView({block:'center'});}), '  '+clip.text);
-    $('report').append(p);
   });
+  const many=new Set(all.map(e=>e.name)).size>1;
+  for(const e of all){
+    const p=document.createElement('p');
+    p.append(button((many?e.name+' · ':'')+clock(e.clip.start)+' – '+clock(e.clip.end),()=>goTo(e,true)),'  '+e.clip.text);
+    $('report').append(p);
+  }
+  drawOverview();
   if($('print').disabled)$('report').textContent='Approved observations and video timestamps will appear here.';
+}
+function goTo(entry,play){
+  if(entry.item&&entry.item!==viewing)openItem(entry.item);
+  const i=clips.indexOf(entry.clip);
+  if(i<0)return;
+  select(i,play);video.scrollIntoView({block:'center'});
+}
+function nextTodo(){
+  const list=[];
+  for(const s of sources())for(const clip of s.clips)list.push({clip,item:s.item});
+  const here=list.findIndex(e=>e.clip===selected);
+  for(let k=1;k<=list.length;k++){
+    const e=list[(here+k)%list.length];
+    if(e.clip.state!=='Approved'&&e.clip.state!=='Rejected')return goTo(e,true);
+  }
+  $('decision').textContent='Every sequence is approved or excluded. Draft the report below.';
+}
+$('nextTodo').onclick=()=>{video.pause();nextTodo();};
+$('lookRight').onclick=()=>{
+  video.pause();
+  if(!selected||['Approved','Rejected'].includes(selected.state))return;
+  const wrote=selected.text.trim()!=='';
+  changed();selected.verified=true;$('verified').checked=true;
+  if(!wrote){update();return;}
+  selected.state='Approved';update();nextTodo();
+};
+function gapsOf(points,frames,fps){
+  const out=[];let end=0;
+  for(const f of [...points.map(p=>p.frame).sort((a,b)=>a-b),frames]){
+    if(f-end>=fps)out.push({start:end/fps,end:f/fps});
+    end=f+1;
+  }
+  return out;
+}
+function markGap(item,start){
+  if(item&&item!==viewing)openItem(item);
+  video.currentTime=start;
+  setMarking(true);
+}
+function drawOverview(){
+  const rows=[];
+  for(const s of sources()){
+    const r=s.item?s.item.analysis:lastR;
+    if(!r||r===archive||r.frames/r.fps>30.1)continue;
+    const gaps=gapsOf(s.clips.flatMap(c=>c.points),r.frames,r.fps);
+    const row=document.createElement('p');
+    row.append(s.name+' · '+s.clips.length+' sequence'+(s.clips.length===1?'':'s')+' · '+
+      s.clips.filter(c=>c.state==='Approved').length+' approved'+(gaps.length?' · No marker: ':' · no gaps over 1 s'));
+    for(const g of gaps)row.append(button('Mark '+g.start.toFixed(1)+'–'+g.end.toFixed(1)+'s',()=>markGap(s.item,g.start)),' ');
+    rows.push(row);
+  }
+  $('overview').replaceChildren(...rows);
 }
 $('verified').onchange=$('note').oninput=()=>{
   video.pause();changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
@@ -861,7 +992,7 @@ $('save').onclick=async()=>{
 };
 let marking=false;
 function setMarking(on){
-  marking=!!on&&!!selected&&!!file;
+  marking=!!on&&!!file;
   $('markPad').hidden=!marking;
   $('screen').classList.toggle('marking',marking);
   $('markMode').textContent=marking?'Done marking':'Mark him here';
@@ -871,7 +1002,7 @@ function setMarking(on){
 $('markMode').onclick=()=>setMarking(!marking);
 video.addEventListener('play',()=>{if(marking)setMarking(false);});
 function addMark(t,x,y){
-  const fps=selected.fps;
+  const fps=lastR.fps;
   const last=Math.max(0,Math.ceil((video.duration||t)*fps)-1);
   const frame=Math.min(last,Math.max(0,Math.floor(t*fps+1e-3)));
   const point={frame,t:frame/fps,x:+x.toFixed(4),y:+y.toFixed(4),read:false,source:'scout_mark',track_id:'scout'};
@@ -897,13 +1028,13 @@ function addMark(t,x,y){
   video.currentTime=Math.min(Math.max(0,video.duration-.05),t+.5);
 }
 $('markPad').onclick=e=>{
-  if(!selected||!marking)return;
+  if(!marking)return;
   const box=video.getBoundingClientRect();
   const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;
   if(x<0||x>1||y<0||y>1)return;
   addMark(video.currentTime,x,y);
 };
-$('describe').oninput=()=>{if(selected)selected.described=$('describe').value;draftControls();};
+$('describe').oninput=()=>{if(selected){selected.described=$('describe').value;draftControls();}};
 $('describeGo').onclick=async()=>{
   if(drafting||$('describeGo').disabled||!access.drafts)return;
   video.pause();
@@ -911,7 +1042,7 @@ $('describeGo').onclick=async()=>{
   const clip=selected,version=revision,text=$('describe').value.trim();
   drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
   try{
-    if(!await draftClip(clip,()=>version===revision&&selected===clip,text))return;
+    if(!await draftClip(clip,()=>version===revision&&selected===clip,{described:text,about:aboutNow(),name:nameNow()}))return;
     update();
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}

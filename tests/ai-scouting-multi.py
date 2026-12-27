@@ -1,0 +1,117 @@
+"""Offline test: several clips in one review (context lines, overview and gaps, next to review, looks right,
+draft all, one combined report). Mocked network only, no paid calls."""
+
+import base64, hashlib, os, subprocess, tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    clips = []
+    for i, src in enumerate(("testsrc", "smptebars")):
+        p = Path(tmp) / f"clip{i}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"{src}=s=320x240:r=30:d=4",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(p)], check=True)
+        clips.append(p)
+    browser = pw.chromium.launch(executable_path=next(p for p in ("/usr/bin/chromium", "/usr/bin/google-chrome") if os.path.exists(p)))
+    page = browser.new_page()
+    page.set_default_timeout(45000)
+    errors, uploads, moments, reports = [], [], [], []
+    page.on("dialog", lambda d: d.accept())
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def respond(route):
+        url = route.request.url
+        name = url.split("/")[-1].split("?")[0]
+        if "supabase-js" in url:
+            return route.fulfill(content_type="application/javascript",
+                body="window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'test'}}})}})}")
+        if name in ("studio.html", "ai-scouting.js", "ai-scouting.css", "puck-bunker-logo.png", "studio-clip.js"):
+            return route.fulfill(path=name)
+        if name == "studio-analyze":
+            payload = route.request.post_data_json
+            if payload["mode"] == "queue_start":
+                uploads.append(base64.b64decode(payload["video"]))
+                return route.fulfill(json={"job": str(len(uploads))})
+            if payload["mode"] == "queue_status":
+                raw = uploads[-1]
+                key = hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
+                # Both clips are tracked for the first 1.5 seconds only.
+                return route.fulfill(json={"status": "COMPLETED", "analysis": dict(
+                    source_key=key, size=len(raw), number="22", fps=30, frames=120,
+                    points=[dict(frame=i, track_id=1, x=0.5, y=0.5) for i in range(45)])})
+            if payload["mode"] == "moment":
+                moments.append(payload)
+                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
+            if payload["mode"] == "evidence_report":
+                reports.append(payload)
+                return route.fulfill(json={"ok": True, "result": {"claims": [
+                    {"kind": "summary", "area": "Overall", "text": "One summary.", "refs": [1, 2]}]}})
+            return route.fulfill(json={"admin": True, "drafts": True, "serverless": True, "dedicatedWorker": False,
+                "archive": {"bytes": 849367349, "number": "12", "sealed": "x"},
+                "oshawa": {"bytes": 852728953, "number": "12", "sealed": "x"}})
+        route.fulfill(status=404, body="")
+
+    page.route("**/*", respond)
+    page.goto("https://test.local/studio.html")
+    page.wait_for_function("notice.textContent!=='Checking admin access…'")
+    page.fill("#number", "22")
+    page.set_input_files("#file", [dict(name=f"{n}.mp4", mimeType="video/mp4", buffer=c.read_bytes()) for n, c in zip("ab", clips)])
+    assert page.is_hidden("#aboutLabel")
+    page.fill("#queueList p:nth-of-type(1) input", "Starts behind the net, scores at the end")
+    page.click("#start")
+    page.click('#confirmAnalysis button[value="send"]')
+    page.wait_for_selector("#results")
+    page.wait_for_function("batch.every(i=>i.status==='Ready')")
+
+    # Overview lists both clips with their gaps.
+    overview = page.inner_text("#overview")
+    assert "a.mp4" in overview and "b.mp4" in overview and "No marker" in overview, overview
+    assert page.locator("#overview button").count() == 2
+
+    # A gap button opens that clip at the gap with marking on.
+    page.locator("#overview button").nth(1).click()
+    page.wait_for_function("viewing===batch[1] && marking")
+    assert abs(page.evaluate("video.currentTime") - 1.5) < 0.1
+    page.click("#markMode")
+
+    # Next to review walks across clips. Verify, draft all, approve with one click each.
+    page.evaluate("goTo({clip:batch[0].notes[0],item:batch[0]},false)")
+    page.wait_for_function("viewing===batch[0]")
+    assert page.inner_text("#lookRight") == "Marker looks right"
+    page.click("#lookRight")
+    assert page.is_checked("#verified")
+    page.click("#nextTodo")
+    page.wait_for_function("viewing===batch[1]")
+    page.click("#lookRight")
+    assert "(2)" in page.inner_text("#draftBatch"), page.inner_text("#draftBatch")
+    page.click("#draftBatch")
+    page.wait_for_function("document.querySelector('#batchStatus').textContent.startsWith('2 drafts ready')")
+    assert len(moments) == 2
+    by_clip = {m["context"]["clip"]: m["context"] for m in moments}
+    assert by_clip["a.mp4"]["about"] == "Starts behind the net, scores at the end"
+    assert "about" not in by_clip["b.mp4"]
+    assert page.input_value("#note") == "Draft for b.mp4."
+    assert page.inner_text("#lookRight").startswith("Marker and note look right")
+    page.click("#lookRight")  # approves b, then moves on to the next undecided sequence (a)
+    page.wait_for_function("viewing===batch[0]")
+    assert page.input_value("#note") == "Draft for a.mp4."
+    page.click("#lookRight")  # approves a; nothing left
+    assert "Every sequence is approved" in page.inner_text("#decision")
+
+    # One report across both clips.
+    assert page.inner_text("#report").count("Draft for") == 2
+    page.click("#compose")
+    page.wait_for_selector("#claims button")
+    r = reports[-1]
+    assert r["scope"].startswith("2 source videos"), r["scope"]
+    assert sorted(m["clip"] for m in r["moments"]) == ["a.mp4", "b.mp4"]
+    assert page.locator("#claims button").count() == 2
+    # The report survives switching clips, and its buttons open the right clip.
+    page.locator("#claims button").nth(1).click()
+    page.wait_for_function("viewing!==null")
+    assert page.is_visible("#claims") and "One summary." in page.inner_text("#claims")
+    # A change clears the stale report.
+    page.click("#reject")
+    assert page.is_hidden("#claims")
+    assert not errors, errors
+    print("multi-clip workflow passed")

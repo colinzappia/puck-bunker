@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert page.is_hidden("#prepare")
                 assert not uploads
             if mode=="queue" and maroon:
-                page.select_option("#colour","Maroon")
+                page.fill("#colour","Maroon")
                 page.fill("#number","9")
             elif mode in ("saved","offline"):
                 page.wait_for_selector("#library")

@@ -116,7 +116,7 @@ def check_colour(colour, number):
         return
     if colour == 'white':
         return
-    if colour != 'maroon' or number not in ('0','6','8','9') or not maroon_enabled():
+    if colour != 'maroon' or not (len(number)==2 or number in ('0','6','8','9')) or not maroon_enabled():
         raise HTTPException(422, 'Unsupported jersey colour or number')
 
 

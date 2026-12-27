@@ -26,7 +26,7 @@ def handle(job, device="cuda"):
     if not isinstance(number, str) or not (number.isascii() and number.isdigit() and 1 <= len(number) <= 2):
         raise ValueError("Invalid number")
     colour = data.get("colour", "white")
-    if colour != "white" and not (colour=="black" and len(number)==2) and not (colour == "maroon" and number in ("0","6","8","9")):
+    if colour != "white" and not (colour=="black" and len(number)==2) and not (colour == "maroon" and (len(number)==2 or number in ("0","6","8","9"))):
         raise ValueError("Unsupported jersey")
     if len(data["video"]) > 4000000:
         raise ValueError("Video exceeds inline upload limit")

@@ -123,7 +123,7 @@ async function queueAction(body,user,res) {
   if(start) {
     const colour=body.colour===undefined?'white':body.colour;
     const black=colour==='black' && process.env.STUDIO_SERVERLESS_BLACK_GOLD==='1' && /^[0-9]{2}$/.test(body.number);
-    if(colour!=='white' && !black && !(colour==='maroon' && process.env.STUDIO_SERVERLESS_MAROON==='1' && /^[0689]$/.test(body.number)))
+    if(colour!=='white' && !black && !(colour==='maroon' && process.env.STUDIO_SERVERLESS_MAROON==='1' && /^([0689]|[0-9]{2})$/.test(body.number)))
       return send(res,400,{error:"Unsupported jersey colour or number."});
     if(!/^[0-9]{1,2}$/.test(body.number) || typeof body.number!=="string" ||
        typeof body.video!=="string" || body.video.length>4000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.video) ||
@@ -212,6 +212,7 @@ module.exports = async (req, res) => {
             ". Sample counts measure tracking support only. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Normalized coordinates describe screen positions. Camera motion affects them. Never infer possession, speed, gap distance or a complete shift from tracking. Leave uncertain stick or puck actions ungraded.\n" : "") +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
           "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n" +
+          (ctx.about ? "What the scout says happens in this clip (background only; describe a result only if these frames show it): " + clean(ctx.about, 300) + "\n" : "") +
           (ctx.described === true ? "The scout's note is their own one-line description of this play, written from watching the video. Write the observation from that description in the Puck Bunker house style. Keep to what the scout stated. Use the frames only to confirm what they show; where the frames do not show something the scout described, say so in identity_check or cannot_assess instead of repeating it as fact. Do not add actions, outcomes, numbers or grades the scout did not state.\n" : "") + "\n" +
           "The frames below run in order. A gold marker (a downward-pointing triangle just above his helmet, or a circle) marks the skater the scout is following. Some frames are close-up crops of that skater.",
       });
