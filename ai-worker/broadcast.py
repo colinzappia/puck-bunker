@@ -91,7 +91,7 @@ class Numbers:
         return output
 
 
-def camera(prev, frame):
+def camera(prev, frame, *, affine=False):
     """Robust pan estimate from background corners, excluding score overlays."""
     h,w = frame.shape
     mask = np.zeros_like(prev)
@@ -106,6 +106,10 @@ def camera(prev, frame):
     matrix,inliers = cv2.estimateAffinePartial2D(points[ok],dst[ok],ransacReprojThreshold=5)
     if matrix is None or inliers.sum()<max(8,.1*ok.sum()):
         return None
+    if affine:
+        if not np.isfinite(matrix).all() or not .8<=np.linalg.norm(matrix[:,0])<=1.25:
+            return None
+        return matrix.tolist()
     return (matrix@np.array([w/2,h/2,1])-[w/2,h/2]).tolist()
 
 
@@ -200,7 +204,105 @@ def attach_number(row, number, x, y, score):
         reads[number] = max(score, reads.get(number, 0))
 
 
-def support(rows, pans, number, fps, eligible=None):
+def appearance(frame, box):
+    """Colour distribution of jersey and pants, not a unique identity."""
+    x,y,u,v = box
+    crop = frame[y:v,x:u]
+    h,w = crop.shape[:2]
+    bands = []
+    for top,bottom in ((.15,.43),(.48,.68)):
+        band = crop[int(top*h):int(bottom*h),int(.25*w):int(.75*w)]
+        hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+        # Split neutral fabric by brightness, coloured trim by hue.
+        hue,sat,val = cv2.split(hsv)
+        codes = np.where((sat<55)|(val<50),val//64,4+hue//30)
+        hist = np.bincount(codes.ravel(),minlength=10)
+        bands.extend((hist/hist.sum()).round(4).tolist())
+    return bands
+
+
+def local_motion(matrix, pos, direction, fallback):
+    if matrix is None:
+        return np.asarray(fallback if fallback is not None else [0,0])*direction
+    transform = np.asarray(matrix,dtype=float)
+    if direction<0:
+        transform = cv2.invertAffineTransform(transform)
+    return transform[:,:2]@pos+transform[:,2]-pos
+
+
+def identity_guard(matches, reads, rows, pans, transforms, features, number, fps, blocked=()):
+    """Reacquire only between two verified runs. Never fill an unseen position.
+
+    Check a short break in both directions. A rival skater close to the
+    projected path vetoes the link even if that skater has no legible number.
+    """
+    result = dict(matches)
+    anchors = {i for i in reads if i in matches and rows[i][matches[i]][3].get(number,0)>=.79}
+    def entry(i):
+        return rows[i][matches[i]]
+    def projected(i, j, pos):
+        step = 1 if j>i else -1
+        for f in range(i,j,step):
+            t = max(f,f+step)
+            if transforms[t] is None and pans[t] is None:
+                return None
+            pos = pos+local_motion(transforms[t],pos,step,pans[t])
+        return pos
+    def conflict(row):
+        return any(w!=number and p>=.9 for w,p in row[3].items())
+    def nearby(i, step):
+        count = 0
+        for n in range(round(1.5*fps)+1):
+            t = i+step*n
+            if t not in matches or conflict(entry(t)):
+                break
+            count += int(t in anchors)
+        return count>=2
+    ordered = sorted(matches)
+    for left,right in zip(ordered,ordered[1:]):
+        gap = right-left
+        if gap<2 or gap>.6*fps or not nearby(left,-1) or not nearby(right,1):
+            continue
+        if any(t in blocked for t in range(left,right+1)):
+            continue
+        a,b = entry(left)[0],entry(right)[0]
+        size = min(height(a),height(b))
+        if max(height(a),height(b))>1.35*size:
+            continue
+        end = projected(left,right,center(a))
+        if end is None or np.linalg.norm(end-center(b))>1.4*size:
+            continue
+        fa,fb = [np.asarray(features[t][matches[t]]) for t in (left,right)]
+        if np.abs(fa-fb).sum()>1.15:
+            continue
+        additions = {}
+        for t in range(left+1,right):
+            weight = (t-left)/gap
+            expected = (1-weight)*projected(left,t,center(a))+weight*projected(right,t,center(b))
+            close = [k for k,(box,white,dark,_) in enumerate(rows[t])
+                     if .55*size<height(box)<1.65*size and
+                     np.linalg.norm(center(box)-expected)<.65*size]
+            if len(close)>1:
+                additions.clear()
+                break
+            if not close:
+                additions.clear()
+                break
+            k = close[0]
+            row = rows[t][k]
+            box,white,dark,_ = row
+            feat = np.asarray(features[t][k])
+            if (white<.17 or dark>.65 or conflict(row)
+                    or np.linalg.norm(center(box)-expected)>.28*size
+                    or max(np.abs(feat-fa).sum(),np.abs(feat-fb).sum())>1.1):
+                additions.clear()
+                break
+            additions[t] = k
+        result.update(additions)
+    return dict(sorted(result.items()))
+
+
+def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
     def teammate(i,k):
@@ -241,7 +343,10 @@ def support(rows, pans, number, fps, eligible=None):
             if gap>max(2,round(.8*fps)) or i in blocked or abs(i-start)>fps*17:
                 break
             shift = pans[max(i,i-direction)]
-            if shift is not None:
+            if transforms is not None:
+                t = max(i,i-direction)
+                pan += local_motion(transforms[t],pos+pan,direction,shift)
+            elif shift is not None:
                 pan += np.array(shift)*direction
             expected = pos + velocity*gap + pan
             if gap>1:
@@ -263,6 +368,11 @@ def support(rows, pans, number, fps, eligible=None):
                 if len(paths)>3 and gap==1:
                     dist += .4*abs(candidate[1]-box[1]-pan[1])/h
                 cost = dist+.36*abs(math.log(height(candidate)/typical))+.35*max(.4-white,0)
+                if features is not None:
+                    diff = np.abs(np.asarray(features[last][paths[last]])-features[i][k]).sum()
+                    if diff>1.55 and seeds.get(i)!=k:
+                        continue
+                    cost += .09*diff
                 if cost<.92+.23*(gap-1):
                     choices.append((cost,k))
             choices.sort()
@@ -311,6 +421,9 @@ def support(rows, pans, number, fps, eligible=None):
         k, count = Counter(choices).most_common(1)[0]
         if count>=2 and count>=.8*len(choices):
             consensus[i] = k
+    if transforms is not None:
+        guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
+        return guarded, sorted(accepted)
     # Recover a single skipped sample only when one actual detection agrees
     # with both surrounding positions and their scale. Never invent a box.
     for i in sorted(set(consensus).intersection(j-2 for j in consensus)):
@@ -365,7 +478,7 @@ def observe(frame, detect, read):
     return dedup(row)
 
 
-def scan(video, detector, reader, device='cpu', progress=None, cache=None):
+def scan(video, detector, reader, device='cpu', progress=None, cache=None, *, continuity=False):
     """Checkpoint raw evidence before any number association or track linking."""
     import json
     from game import write_json
@@ -374,13 +487,14 @@ def scan(video, detector, reader, device='cpu', progress=None, cache=None):
     cap = cv2.VideoCapture(str(video))
     from panel_reads import enhance
     rows,pans,cuts,panels = [],[],[],[]
+    transforms,features = [],[]
     prev = None
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if not 4<=fps<=120 or not cap.isOpened():
             raise ValueError('Expected constant rate video at 4–120 fps')
-        stride = max(1,int(fps/5))
+        stride = max(1,round(fps/10)) if continuity else max(1,int(fps/5))
         if total <= 0 and cache is not None:
             raise ValueError('Checkpointing requires an indexed MP4')
         block = max(1, round(fps * 60 / stride))
@@ -416,17 +530,29 @@ def scan(video, detector, reader, device='cpu', progress=None, cache=None):
                 h,w = frame.shape[:2]
                 gray = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
             if saved is not None:
-                row, panel, pan, cut = saved[i % block]
+                row, panel, pan, cut, *extra = saved[i % block]
+                if continuity:
+                    matrix, descriptors = extra
             else:
                 cut = prev is not None and bool(cv2.absdiff(
                     cv2.resize(prev,(64,36)),cv2.resize(gray,(64,36))).mean()>42)
-                pan = camera(prev,gray) if prev is not None else [0,0]
+                if continuity:
+                    matrix = camera(prev,gray,affine=True) if prev is not None and not cut else None
+                    pan = (local_motion(matrix,np.array([w/2,h/2]),1,None).tolist()
+                           if matrix is not None else None)
+                else:
+                    pan = camera(prev,gray) if prev is not None else [0,0]
                 row = observe(frame,detect,read)
+                if continuity:
+                    descriptors = [appearance(frame,box) for box,_,_,_ in row]
                 panel = enhance(frame,row,read.reader)
                 if cache is not None:
-                    pending.append([row,panel,pan,cut])
+                    pending.append([row,panel,pan,cut]+([matrix,descriptors] if continuity else []))
                     if len(pending) == block or i+1 == samples:
                         write_json(path,dict(start=i+1-len(pending),items=pending))
+            if continuity:
+                transforms.append(matrix)
+                features.append(descriptors)
             if cut:
                 cuts.append(i)
             pans.append(pan)
@@ -444,7 +570,10 @@ def scan(video, detector, reader, device='cpu', progress=None, cache=None):
     finally:
         cap.release()
     ids = confirm_panels(rows, pans, cuts, panels)
-    return dict(rows=rows,pans=pans,cuts=cuts,tracklets=ids,width=w,height=h,frames=count,fps=fps,stride=stride)
+    result = dict(rows=rows,pans=pans,cuts=cuts,tracklets=ids,width=w,height=h,frames=count,fps=fps,stride=stride)
+    if continuity:
+        result.update(transforms=transforms,features=features)
+    return result
 
 
 def resolve(video, observations, number):
@@ -459,7 +588,8 @@ def resolve(video, observations, number):
     bounds = [0,*observations['cuts'],len(rows)]
     segment = 0
     for start,end in zip(bounds,bounds[1:]):
-        matches,reads = support(rows[start:end],pans[start:end],number,fps/stride)
+        extra = {key:observations[key][start:end] for key in ('transforms','features') if key in observations}
+        matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
         anchors.extend((start+i)*stride for i in reads)
         previous = None
         for j,k in matches.items():
@@ -489,7 +619,7 @@ def resolve(video, observations, number):
     return result
 
 
-def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None):
+def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None,continuity=False):
     """Run locally or inside an isolated job attempt, without manual seeds."""
     import hashlib
     from pathlib import Path
@@ -505,13 +635,13 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
     fingerprints = [source,source_key(weights),source_key(ocr),None]
     cache = None
     if cache_root is not None:
-        key = repr((fingerprints,code.hexdigest(),device,cv2.__version__))
+        key = repr((fingerprints,code.hexdigest(),device,cv2.__version__,continuity))
         cache = cache_root / hashlib.sha256(key.encode()).hexdigest()
-    observations = scan(video,weights,ocr,device,progress,cache)
+    observations = scan(video,weights,ocr,device,progress,cache,continuity=continuity)
     result = resolve(video,observations,number)
     if result['source_key']!=source:
         raise ValueError('Source changed during processing')
-    manifest = dict(method=result['method'],video=video.name,number=number,code=code.hexdigest(),
+    manifest = dict(continuity=continuity,method=result['method'],video=video.name,number=number,code=code.hexdigest(),
                     stride=observations['stride'],device=device,
                     fingerprints=fingerprints)
     write_json(folder/'manifest.json',manifest)
@@ -528,6 +658,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('video',type=Path)
     parser.add_argument('folder',type=Path)
+    parser.add_argument('--continuity',action='store_true',help='Experimental 10 Hz tracking with local camera motion and appearance checks')
     parser.add_argument('--number',required=True)
     parser.add_argument('--weights',type=Path,required=True)
     parser.add_argument('--ocr',type=Path,required=True)
