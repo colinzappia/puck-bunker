@@ -1178,9 +1178,12 @@ $('describeGo').onclick=async()=>{
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}
 };
-function overlay(){
+function overlay(mediaTime=video.currentTime){
   if(!selected)return;
-  const t=video.currentTime,marker=$('marker');
+  // MP4 timestamps may land a few microseconds either side of a frame boundary.
+  const frame=mediaTime*selected.fps;
+  const t=Math.abs(frame-Math.round(frame))<.001?Math.round(frame)/selected.fps:mediaTime;
+  const marker=$('marker');
   if(continuous){
     if(t<selected.start||t>=selected.end){
       const next=clips.findIndex(c=>t>=c.start&&t<c.end);
@@ -1189,22 +1192,50 @@ function overlay(){
     }
   }else if(!video.paused&&t>=selected.end)video.pause();
   const points=selected.points;
-  const i=points.findIndex(p=>p.t>t);
-  const a=i<0?points.at(-1):points[i-1],b=points[i];
+  let lo=0,hi=points.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(points[mid].t<=t)lo=mid+1;else hi=mid;
+  }
+  const a=points[lo-1],b=points[lo];
   marker.hidden=true;
   if(selected.state==='Rejected'||!a||t>=selected.end)return;
   // Taps by the scout show only on the tapped frame, or dashed between two taps under 0.75 s apart.
   const bridge=b&&a.source==='scout_mark'&&b.source==='scout_mark'&&b.t-a.t<=.75;
-  if(!bridge&&t>=a.t+1/selected.fps)return;
+  if(!bridge&&t>=(a.frame+1)/selected.fps)return;
   const f=bridge?(t-a.t)/(b.t-a.t):b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
   marker.style.borderStyle=a.source==='bidirectional_gap'||(bridge&&t>=a.t+1/selected.fps)?'dashed':'';
   marker.hidden=false;
 }
-video.onseeked=overlay;
-video.onplay=()=>{if(!continuous && selected && video.currentTime>=selected.end) video.currentTime=selected.start;function tick(){overlay();if(!video.paused)requestAnimationFrame(tick);}tick();};
-
+// Use the frame the browser presents, even when decoding drops frames.
+let overlayEpoch=0;
+function syncOverlay(){
+  const epoch=++overlayEpoch;
+  const tick=(_,metadata)=>{
+    if(epoch!==overlayEpoch||video.seeking)return;
+    overlay(metadata?.mediaTime??video.currentTime);
+    if(!video.paused&&epoch===overlayEpoch)schedule();
+  };
+  function schedule(){
+    if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick);
+    else requestAnimationFrame(tick);
+  }
+  if(!video.seeking)schedule();
+}
+video.onseeking=video.onemptied=()=>{
+  overlayEpoch++;
+  $('marker').hidden=true;
+};
+video.onseeked=()=>{
+  overlay();
+  if(!video.paused)syncOverlay();
+};
+video.onplay=()=>{
+  if(!continuous&&selected&&video.currentTime>=selected.end)video.currentTime=selected.start;
+  syncOverlay();
+};
 
 let editorReady;
 async function openTools(withVideo,sequence=null){
