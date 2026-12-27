@@ -88,7 +88,7 @@ async function init(){
   $('library').hidden=!access.archive&&!access.oshawa;
   $('ottawa').hidden=!access.archive;
   $('oshawa').hidden=!access.oshawa;
-  $('notice').textContent=access.serverless?'MP4 clips up to 30 seconds and 3 MB. Keep this tab open during analysis.':
+  $('notice').textContent=access.serverless?'MP4 clips up to 30 seconds and 3 MB. New analyses use prepaid Runpod credit. Saved reviews are free.':
     'Choose a video and identify the player by jersey number and colour.';
   $('scouting').classList.toggle('paused',!online);
   $('workspace').hidden=false;
@@ -150,6 +150,8 @@ async function choose(next,requestedReview=false){
   };
   video.onerror=()=>{if(generation===version){version++;file=digest=null;ready();tell('This browser cannot play the video. Choose another MP4.');}};
   video.src=URL.createObjectURL(next);video.hidden=false;$('drop').classList.add('ready');
+  if(access.serverless && !saved && next.size>3000000)
+    return tell('Choose an MP4 up to 3 MB. You can trim a longer clip in Editing Tools.');
   if(!online && !saved)return tell('No saved review matches this file.');
   tell('Checking for a saved analysis on this device…');
   try{
@@ -219,10 +221,10 @@ async function submitClip(){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
     return;
   }
-  if(!confirm('Send this clip to the private on-demand GPU queue? Processing incurs usage charges.'))return;
+  if(!confirm('Analyze '+$('colour').value+' #'+$('number').value+' using prepaid Runpod credit? This sends the clip privately to Runpod. Keep this tab open until processing finishes.'))return;
   busy(true);
   $('progress').removeAttribute('value');
-  tell('Submitting short clip…');
+  tell('Sending your clip privately…');
   try{
     const encoded=await new Promise((resolve,reject)=>{
       const reader=new FileReader();
@@ -241,7 +243,7 @@ async function checkClip(ticket){
     const row=await queue('queue_status',{job:ticket});
     if(ticket!==gpuJob)return;
     if(['IN_QUEUE','IN_PROGRESS'].includes(row.status)){
-      tell(row.status==='IN_QUEUE'?'Waiting for a GPU to start…':'Tracking players and reading jerseys…');
+      tell(row.status==='IN_QUEUE'?'Starting the video processor. This can take a few minutes. Keep this tab open.':'Tracking players and reading jerseys…');
       timer=setTimeout(()=>checkClip(ticket),5000);
       return;
     }

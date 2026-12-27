@@ -187,6 +187,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     page.wait_for_function("!document.querySelector('#start').disabled")
                     assert page.input_value("#number")=="12"
                     assert page.input_value("#colour")==("Black" if Path(sys.argv[1]).stat().st_size==852728953 else "White")
+                if mode=="queue":
+                    assert "prepaid Runpod credit" in page.inner_text("#notice")
+                    page.wait_for_function("!document.querySelector('#start').disabled")
                 page.click("#start")
                 page.wait_for_selector("#results")
                 if mode=="saved" and Path(sys.argv[1]).stat().st_size==852728953:
@@ -229,6 +232,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert page.is_disabled("#compose")
                 else:
                     assert page.is_hidden("#suggest")
+                if mode=="queue" and json.loads(Path(sys.argv[3]).read_text()).get("reel"):
+                    with page.expect_download() as dl:
+                        page.click("#save")
+                    assert dl.value.path().read_bytes()==base64.b64decode(json.loads(Path(sys.argv[3]).read_text())["reel"])
                 page.check("#verified")
                 if mode == "resume":
                     page.click("#suggest")
