@@ -25,9 +25,9 @@ async function request(path,options={}) {
     path='https://engine.puckbunker.com'+path.slice('/engine'.length);
   const response=await fetch(path,{...options,redirect:'error',cache:'no-store',
     headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}});
-  if(!response.ok) throw Error(response.status===413?'This video exceeds the upload limit.':
+  if(!response.ok) throw Object.assign(Error(response.status===413?'This video exceeds the upload limit.':
     [401,403].includes(response.status)?'Admin access required. Sign in through Admin.':
-    'Request failed ('+response.status+'). Try again.');
+    'Request failed ('+response.status+'). Try again.'),{status:response.status});
   return response;
 }
 function button(label,run){
@@ -292,6 +292,8 @@ function drawBatch(){
       box.oninput=()=>{item.about=box.value;};
       row.append(box,' ');
     }
+    if(!running&&item.ticket)
+      row.append(button('Check existing job',()=>recoverSubmission(item)));
     if(!running&&item.analysis&&item!==viewing)
       row.append(button('Open review',()=>openItem(item)));
     return row;
@@ -336,6 +338,42 @@ function noMatch(){
   return 'No confirmed matches for '+$('colour').value+' #'+$('number').value+
     '. The tracker could not verify identity. No report generated. Try a shorter section with a clear back view or use Editing Tools.';
 }
+function finishSubmission(item,row){
+  item.ticket=null;
+  if(row.status!=='COMPLETED'){item.status='Processing ended · '+row.status;return;}
+  const r=row.analysis;
+  if(r?.source_key!==item.key||r.size!==item.copy.size||r.number!==$('number').value||
+     (r.colour??'white')!==colour()||!Array.isArray(r.points)||!Number.isFinite(r.fps)||r.fps<=0||
+     !r.points.every((p,j)=>Number.isInteger(p.frame)&&p.frame>=0&&p.frame<r.frames&&
+       (!j||p.frame>r.points[j-1].frame)&&[p.x,p.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1)))
+    throw Error('Invalid tracking result');
+  if(!r.points.length){item.status=noMatch();return;}
+  if(row.reel)item.reel=decodeReel(row.reel);
+  item.notes=buildClips(r);
+  if(!item.notes)throw Error('Invalid tracking result');
+  item.analysis=r;item.status='Ready';
+}
+async function recoverSubmission(item){
+  if(active||drafting||!batch.includes(item)||!item.ticket)return;
+  if(item.target.number!==$('number').value||item.target.colour!==colour()){
+    item.status='Restore '+item.target.colour+' #'+item.target.number+' to check this job.';
+    drawBatch();return;
+  }
+  busy(true);
+  try{
+    const row=await pollSubmission(item.ticket,()=>batch.includes(item),message=>{
+      item.status=message;drawBatch();
+    });
+    if(!row)return;
+    if(['IN_QUEUE','IN_PROGRESS'].includes(row.status))item.status='Still processing. Check again shortly.';
+    else finishSubmission(item,row);
+  }catch(e){item.status=e.message;}
+  finally{
+    busy(false);
+    drawBatch();
+    if(!viewing&&item.analysis)openItem(item);
+  }
+}
 async function runBatch(){
   const seen=new Set(), originals=new Set();
   running=true;stopBatch=false;busy(true);
@@ -358,28 +396,22 @@ async function runBatch(){
         const encoded=await encodeClip(item.copy);
         item.status='Processing';drawBatch();sent=true;
         const {job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
+        item.ticket=job;
+        item.target={number:$('number').value,colour:colour()};
         let row;
         do{
-          row=await queue('queue_status',{job});
+          row=await pollSubmission(job,()=>running,message=>{
+            item.status=message;drawBatch();
+          });
+          item.status='Processing';drawBatch();
           if(!['IN_QUEUE','IN_PROGRESS'].includes(row.status))break;
           await new Promise(resolve=>setTimeout(resolve,5000));
         }while(true);
         sent=false;
-        if(row.status!=='COMPLETED'){item.status='Processing ended · '+row.status;continue;}
-        const r=row.analysis;
-        if(r?.source_key!==item.key||r.size!==item.copy.size||r.number!==$('number').value||
-           (r.colour??'white')!==colour()||!Array.isArray(r.points)||!Number.isFinite(r.fps)||r.fps<=0||
-           !r.points.every((p,j)=>Number.isInteger(p.frame)&&p.frame>=0&&p.frame<r.frames&&
-             (!j||p.frame>r.points[j-1].frame)&&[p.x,p.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1)))
-          throw Error('Invalid tracking result');
-        if(!r.points.length){item.status=noMatch();continue;}
-        if(row.reel)item.reel=decodeReel(row.reel);
-        item.notes=buildClips(r);
-        if(!item.notes)throw Error('Invalid tracking result');
-        item.analysis=r;item.status='Ready';
+        finishSubmission(item,row);
       }catch(e){
         item.status=e.message;
-        if(sent){stopBatch=true;item.status+=' Submission uncertain. Check Runpod before retrying.';}
+        if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':' Submission uncertain. Check Runpod before retrying.';}
       }finally{$('progress').value=i+1;drawBatch();}
     }
   }finally{
@@ -387,7 +419,7 @@ async function runBatch(){
     $('progress').max=100;busy(false);
     const first=batch.find(x=>x.analysis);
     if(first){openItem(first);if(!stopBatch)await writeFirstPass();}
-    else{drawBatch();tell('No reviews available. Check the results above and select new clips.');$('start').disabled=true;}
+    else{drawBatch();tell(batch.some(i=>i.ticket)?'Check the existing job above before starting another analysis.':'No reviews available. Check the results above and select new clips.');$('start').disabled=true;}
   }
 }
 function encodeClip(input){
@@ -432,9 +464,26 @@ function busy(value){
   $('progress').hidden=!value;
   ready();
 }
-async function queue(mode, fields){
+// Never retry job creation. A lost response could mean a paid job has started.
+async function pollSubmission(ticket,current,notify){
+  if(typeof ticket!=='string'||!ticket.trim())throw Error('Missing job reference.');
+  for(let attempt=0;attempt<4;attempt++){
+    if(!current())return;
+    try{
+      return await queue('queue_status',{job:ticket},AbortSignal.timeout?.(30000));
+    }catch(error){
+      const temporary=error instanceof TypeError||error.name==='TimeoutError'||
+        [408,429,500,502,503,504].includes(error.status);
+      if(!temporary||attempt===3)throw error;
+      if(!current())return;
+      notify('Reconnecting to the same job · '+(attempt+1)+' of 3');
+      await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+    }
+  }
+}
+async function queue(mode, fields, signal){
   return (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({mode,...fields})})).json();
+    signal,body:JSON.stringify({mode,...fields})})).json();
 }
 let gpuJob, gpuReel, autoConsent=false;
 async function submitClip(){
@@ -471,7 +520,7 @@ async function submitClip(){
 }
 async function checkClip(ticket){
   try{
-    const row=await queue('queue_status',{job:ticket});
+    const row=await pollSubmission(ticket,()=>ticket===gpuJob,tell);
     if(ticket!==gpuJob)return;
     if(['IN_QUEUE','IN_PROGRESS'].includes(row.status)){
       tell(row.status==='IN_QUEUE'?'Starting the video processor. This can take a few minutes. Keep this tab open.':'Tracking players and reading jerseys…');

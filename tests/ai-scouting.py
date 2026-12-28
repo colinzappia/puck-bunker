@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.set_default_timeout(45000)
         errors = []
         uploads = []
+        checks = []
         page.on("dialog", lambda dialog: dialog.accept())
         sample = Path(sys.argv[2]) if mode == "queue" else small
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -65,6 +66,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     uploads.append(base64.b64decode(payload["video"]))
                     return route.fulfill(json={"job":str(len(uploads))})
                 if mode=="multi" and payload["mode"]=="queue_status":
+                    checks.append(payload["job"])
+                    if len(checks)==1 or (payload["job"]=="3" and checks.count("3")<=4):
+                        return route.fulfill(status=503,body="Temporary failure")
                     import hashlib
                     raw=uploads[-1]
                     key=hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
@@ -177,6 +181,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert "4 paid jobs" in page.inner_text("#confirmTarget") and not uploads
                 page.click('button[value="send"]')
                 page.wait_for_selector("#results")
+                page.get_by_role("button",name="Check existing job").click()
+                page.get_by_role("button",name="Open review").wait_for()
+                assert checks==["1","1","2","3","3","3","3","3"], checks
                 assert len(uploads)==3 and len(uploads[-1])<3000000
                 compressed=Path(tmp)/"white.mp4"
                 compressed.write_bytes(uploads[-1])
