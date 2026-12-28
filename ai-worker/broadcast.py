@@ -367,6 +367,56 @@ def shadow_read(rows, tracks, i, k, number, fps):
                    for m,(candidate,_,_,r) in enumerate(rows[i]))
 
 
+def later_team_support(rows, tracks, number, fps):
+    """A new track may reveal its colours after two dim jersey reads.
+
+    Only return actual detections from the uninterrupted, isolated run.
+    Never walk backwards into an earlier track or beyond the colour check.
+    """
+    if len(number)!=2 or fps<8:
+        return {}, []
+    runs = []
+    for start,row in enumerate(rows[:-1]):
+        for k,(_,white,_,words) in enumerate(row):
+            if white>=.03 or words.get(number,0)<.9:
+                continue
+            tid = tracks[start][k]
+            if start>=2 and tid in tracks[start-2]:
+                continue
+            path = {}
+            strong = 0
+            previous = None
+            for i in range(start,min(len(rows),start+round(.6*fps)+1)):
+                if tid not in tracks[i]:
+                    break
+                j = tracks[i].index(tid)
+                box,w,d,reads = rows[i][j]
+                if w<-.06 or d>.8 or any(len(word)>=2 and word!=number and score>=.8
+                                         for word,score in reads.items()):
+                    break
+                if any(m!=j and (r.get(number,0)>=.79 or
+                       np.linalg.norm(center(other)-center(box))<.65*height(box))
+                       for m,(other,_,_,r) in enumerate(rows[i])):
+                    break
+                if previous is not None and (not .75<height(box)/height(previous)<1.3 or
+                        np.linalg.norm(center(box)-center(previous))>.35*height(previous)):
+                    break
+                previous = box
+                path[i] = j
+                if i==start:
+                    continue
+                if i==start+1:
+                    if (w>=.03 or reads.get(number,0)<.9 or
+                            max(words[number],reads[number])<.95):
+                        break
+                    continue
+                strong = strong+1 if w>=.25 and d<=.55 else 0
+                if strong==3:
+                    runs.append((path,[start,start+1]))
+                    break
+    return runs[0] if len(runs)==1 else ({}, [])
+
+
 def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
@@ -487,6 +537,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         if count>=2 and count>=.8*len(choices):
             consensus[i] = k
     if transforms is not None:
+        if not accepted and not blocked and eligible is None:
+            return later_team_support(rows,tracks,number,fps)
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
         return suppress_merged_runs(guarded, rows, fps), sorted(accepted)
     # Recover a single skipped sample only when one actual detection agrees

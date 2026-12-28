@@ -10,6 +10,39 @@ def player(t, number=None, offset=0):
 
 
 class ContinuityTest(unittest.TestCase):
+    def test_late_colour_requires_an_isolated_new_track(self):
+        from broadcast import later_team_support
+        rows = [[player(i,'22' if i in (2,3) else None)] for i in range(9)]
+        for i in (2,3,4):
+            rows[i][0][1:3] = [.01,.74]
+        tracks = [[0],[0]]+[[1] for _ in range(7)]
+        def recover():
+            return later_team_support(rows,tracks,'22',10)
+        self.assertEqual(recover(),({i:0 for i in range(2,8)},[2,3]))
+        for i,col,value in [(3,3,{}),(4,3,{'23':.94}),(4,1,-.2),
+                            (6,1,.14),(5,2,.88),(5,0,[200,0,240,100])]:
+            old = rows[i][0][col]
+            rows[i][0][col] = value
+            self.assertEqual(recover(),({},[]))
+            rows[i][0][col] = old
+        tracks[5] = [2]
+        self.assertEqual(recover(),({},[]))
+        tracks[5] = [1]
+        rows[5].append(player(5,offset=30))
+        self.assertEqual(recover(),({},[]))
+        rows[5].pop()
+        self.assertEqual(later_team_support(rows,[[1]]*9,'22',10),({},[]))
+
+    def test_late_colour_respects_disabled_continuity_and_explicit_eligibility(self):
+        from broadcast import support
+        rows = [[player(i,'22' if i<2 else None)] for i in range(5)]
+        for i in (0,1):
+            rows[i][0][1:3] = [.01,.74]
+        args = (rows,[[0,0]]*5,'22',10)
+        self.assertEqual(support(*args),({},[]))
+        self.assertEqual(support(*args,eligible=set(),transforms=[None]*5),({},[]))
+        self.assertEqual(support(*args,transforms=[None]*5)[1],[0,1])
+
     def test_zoom_requires_two_consistent_detections_and_clear_path(self):
         from broadcast import zoom_candidate
         frame = np.full((400,400,3),200,np.uint8)
