@@ -38,6 +38,14 @@ def pipeline(folder, number, reel, colour='white'):
                          os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent),
                          cache_root=folder.parent/'scan-cache',
                          continuity=os.getenv('PB_CONTINUITY')=='1')
+        if (os.getenv('PB_RECHECK')=='1' and os.getenv('PB_CONTINUITY')=='1'
+                and len(number)==2 and result.get('ocr_frames')
+                and result['frames']<=30*result['fps']
+                and result['width']<=1920 and result['height']<=1080):
+            from jersey_recheck import review, review_windows
+            from broadcast import Numbers
+            reader = Numbers(model('PB_OCR'),os.getenv('PB_DEVICE','cpu')).reader
+            result['unconfirmed_windows'] = review_windows(review(video,folder/'analysis',reader),result)
     else:
         result = review_game(video,folder/'analysis',model('PB_YOLO'),number,
                              int(os.getenv('PB_STRIDE','3')),

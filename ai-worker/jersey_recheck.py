@@ -74,8 +74,9 @@ def review(video, directory, reader):
     if source_key(video)!=result['source_key']:
         raise ValueError('Wrong source')
     number = result['number']
-    if len(number)!=2 or data['stride']!=1:
-        raise ValueError('Use two-digit white and a detection on each sampled frame')
+    stride = data['stride']
+    if len(number)!=2 or stride<1:
+        raise ValueError('Use two-digit white')
     if data["frames"] > 30*data["fps"] or data["width"]>1920 or data["height"]>1080:
         raise ValueError("Short HD research clips only")
     anchors = set(result['ocr_frames'])
@@ -84,6 +85,10 @@ def review(video, directory, reader):
     shot = 0
     try:
         for i,row in enumerate(data['rows']):
+            if i:
+                for _ in range(stride-1):
+                    if not cap.grab():
+                        raise ValueError('Incomplete clip')
             ok,frame = cap.read()
             if not ok:
                 raise ValueError('Incomplete clip')
@@ -92,19 +97,19 @@ def review(video, directory, reader):
             for j,((x,y,u,v),white,dark,reads) in enumerate(row):
                 crop = frame[y:v,x:u]
                 key = shot,data['tracklets'][i][j]
-                if i in anchors and reads.get(number,0)>=.8:
+                if i*stride in anchors and reads.get(number,0)>=.8:
                     if len(bank)<12:
                         for pair in pairs(crop):
                             padded = np.pad(1-pair,((2,2),(3,3)),constant_values=1)
                             bank.append(cv2.GaussianBlur(padded,(5,5),1.2))
                             seeds.add(i)
                     continue
-                if len(seeds)>=2 and i>max(seeds)+data['fps']:
+                if len(seeds)>=2 and i>max(seeds)+data['fps']/stride:
                     score = similarity(crop,bank[::3]) if white>=.1 else 0.
                     tracks[key].append((i,score,white,dict(reads),crop.copy()))
     finally:
         cap.release()
-    radius = round(data['fps']*.7)
+    radius = round(data['fps']*.7/stride)
     for (shot,tid),events in tracks.items():
         strong = [i for i,s,_,_,_ in events if s>=.70]
         if len(strong)<2:
@@ -114,8 +119,8 @@ def review(video, directory, reader):
                 for word,value in panel_reads(reader,crop).items():
                     reads[word] = max(reads.get(word,0),value)
         for i,j,score in corroborate(events,number,radius):
-            yield dict(kind='review_only',frame=i,track=tid,shot=shot,
-                       supporting_frame=j,similarity=round(score,3))
+            yield dict(kind='review_only',frame=i*stride,track=tid,shot=shot,
+                       supporting_frame=j*stride,similarity=round(score,3))
 
 
 if __name__=='__main__':
@@ -125,3 +130,18 @@ if __name__=='__main__':
     parser.add_argument('ocr',type=Path)
     args = parser.parse_args()
     print(json.dumps(list(review(args.video,args.directory,Numbers(args.ocr).reader))))
+
+
+def review_windows(proposals, result):
+    marked = {p['frame'] for p in result['points']}
+    groups = {}
+    for proposal in proposals:
+        start,end = sorted((proposal['frame'],proposal['supporting_frame']))
+        if start<0 or end>=result['frames'] or any(i in marked for i in range(start,end+1)):
+            continue
+        key = proposal['shot'],proposal['track']
+        if key not in groups:
+            groups[key] = dict(start_frame=start,end_frame=end)
+        elif start<=groups[key]['end_frame']+result['fps']*.25:
+            groups[key]['end_frame'] = max(groups[key]['end_frame'],end)
+    return sorted(groups.values(),key=lambda item:item['start_frame'])[:5]

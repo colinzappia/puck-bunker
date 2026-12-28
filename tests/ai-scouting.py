@@ -144,6 +144,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             number="12",
                             fps=30,
                             frames=60,
+                            unconfirmed_windows=[dict(start_frame=40,end_frame=48),
+                                                 dict(start_frame=1,end_frame=10)],
                             points=[
                                 dict(frame=i, track_id=1+i//30, x=0.5, y=0.5,
                                      source="bidirectional_gap" if i < 5 else "consensus")
@@ -323,6 +325,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#approve")
                 assert "Test note" in page.inner_text("#report")
                 if mode == "resume":
+                    assert page.locator("#unconfirmed button").count()==1
+                    page.click("#unconfirmed button")
+                    page.wait_for_selector("#possiblePlay[open]")
+                    assert page.eval_on_selector("#possibleVideo","v=>v.playbackRate")==.5
+                    page.click("#possiblePlay button")
+                    assert "Test note" in page.inner_text("#report")
                     page.click("#compose")
                     page.wait_for_selector("#claims button")
                     assert "Fixture summary" in page.inner_text("#claims")

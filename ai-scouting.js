@@ -679,6 +679,40 @@ function buildClips(r){
   }
   return out;
 }
+function showUnconfirmed(result){
+  const list=$('unconfirmed');
+  list.hidden=true;
+  list.replaceChildren();
+  if(!Array.isArray(result.unconfirmed_windows))return;
+  const marked=new Set(result.points.map(p=>p.frame));
+  for(const window of result.unconfirmed_windows.slice(0,5)){
+    const {start_frame:a,end_frame:b}=window||{};
+    if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a||b>=result.frames||
+       b-a>Math.min(300,result.fps*3))continue;
+    let overlap=false;
+    for(let i=a;i<=b;i++)if(marked.has(i))overlap=true;
+    if(overlap)continue;
+    const range=(a/result.fps).toFixed(1)+'–'+(b/result.fps).toFixed(1)+'s';
+    list.append(button('Review possible match · '+range,()=>{
+      video.pause();
+      const player=$('possibleVideo'),dialog=$('possiblePlay');
+      $('possibleTime').textContent=colour()+' #'+result.number+' · '+range+' · Half speed';
+      player.src=video.src;
+      player.currentTime=Math.max(0,a/result.fps-1.5);
+      player.playbackRate=.5;
+      player.ontimeupdate=()=>{if(player.currentTime>(b+1)/result.fps+1.5)player.pause();};
+      dialog.onclose=()=>{
+        player.pause();
+        player.ontimeupdate=null;
+        player.removeAttribute('src');
+        player.load();
+      };
+      dialog.showModal();
+      player.play().catch(()=>{});
+    }));
+    list.hidden=false;
+  }
+}
 let lastR;
 function review(r,reel=false){
   if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
@@ -710,6 +744,7 @@ function review(r,reel=false){
       (gaps.length?' No marker for at least a second at '+gaps.join(', ')+'.':'')+
       ' Save your report before leaving.';
   }
+  showUnconfirmed(r);
   $('save').hidden=!reel;
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));

@@ -72,7 +72,15 @@
 <button id="stopDrafts" hidden>Stop writing</button>
 <div id="firstPass"></div>
 <div id="overview"></div>
-<div class="review"><div><div id="screen"><i id="marker" hidden></i><div id="markPad" hidden></div></div><div class="bar" id="steps"><button id="previous">← Previous</button><button id="fullClip" hidden>Play full clip</button><button id="next">Next →</button></div><div class="bar" id="markBar"><button id="markMode" disabled>Mark him here</button><small id="markHelp" role="status"></small></div><div id="clips"></div></div>
+<div class="review"><div><div id="screen"><i id="marker" hidden></i><div id="markPad" hidden></div></div><div class="bar" id="steps"><button id="previous">← Previous</button><button id="fullClip" hidden>Play full clip</button><button id="next">Next →</button></div><div class="bar" id="markBar"><button id="markMode" disabled>Mark him here</button><small id="markHelp" role="status"></small></div><div id="clips"></div>
+<div id="unconfirmed" hidden></div>
+<dialog id="possiblePlay" aria-labelledby="possibleTitle">
+<h3 id="possibleTitle">Possible match</h3>
+<p id="possibleTime"></p>
+<video id="possibleVideo" controls playsinline muted style="width:min(74vw,760px);max-height:55vh"></video>
+<p>Jersey identity is uncertain. This replay stays out of the report.</p>
+<form method="dialog"><button autofocus>Back to review</button></form>
+</dialog></div>
 <article><div class="eyebrow" id="interval"></div><h2 id="topic">Review sequence</h2>
 <details><summary>Tracking details</summary><p id="trackingSupport"></p></details>
 <p id="reviewGuide" role="status"></p>
