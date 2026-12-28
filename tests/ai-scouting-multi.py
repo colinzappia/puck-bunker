@@ -144,6 +144,24 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#video').paused && !document.querySelector('#video').seeking")
     expected=(moments[0]["frames"][-1]["frame"]+.5)/moments[0]["context"]["evidence"]["fps"]
     assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
+    # Replay the timing of the white 22 return with three recovered detections.
+    page.evaluate("""async () => {
+      const points=Array.from({length:19},(_,frame)=>({frame,track_id:1,x:.5,y:.5,
+        source:[4,12,15].includes(frame)?'zoom_detector':'detector'}));
+      const result={points,frames:19,fps:10,ocr_frames:[7,8]};
+      batch=[];
+      clips=buildClips(result);
+      selected=clips[0];
+      autoConsent=true;
+      await writeFirstPass();
+    }""")
+    assert "0.15 seconds" in page.inner_text("#reviewGuide")
+    assert "No Claude request sent" in page.inner_text("#autoStatus")
+    assert len(moments)==2
+    assert page.evaluate("""() => {
+        const points=selected.points.map(p=>({...p,read:[7,8,12].includes(p.frame)}));
+        return !autoCandidates([{...selected,points}]).length;
+    }""")
     print("automatic review passed")
 
     # Refresh after receiving a ticket. Re-selecting the exact input must only poll.

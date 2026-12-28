@@ -249,6 +249,7 @@ function ready(){
 }
 async function choose(next,requestedReview=false){
   if(active||!next)return;
+  $('autoStatus').textContent='';
   batch=[];viewing=null;$('queueList').replaceChildren();
   $('file').value='';
   tell('');
@@ -310,6 +311,7 @@ let batch=[], viewing, stopBatch=false, running=false;
 function chooseFiles(files){
   if(active||!files.length)return;
   const list=Array.from(files);
+  $('autoStatus').textContent='';
   batch=[];viewing=null;
   $('queueList').replaceChildren();
   if(list.length===1)return choose(list[0]);
@@ -1015,6 +1017,9 @@ function draftControls(){
     selected.state==='Approved'?'Observation approved. Choose Draft report with Claude below when you’re ready.':
     selected.state==='Rejected'?'Sequence excluded. Select another sequence to review.':
     selected.automatic&&selected.text?'Draft based on automated tracking. Check the marker and observation, then approve, correct or reject.':
+    !selected.verified&&selected.withheld==='identity'?'Draft withheld because Claude could not confidently identify the player. Check the marker before requesting another draft.':
+    !selected.verified&&selected.withheld==='citations'?'Draft withheld because Claude did not cite usable frames. Check the marker before requesting another draft.':
+    !selected.verified&&selected.skipped?'No automatic draft. '+selected.skipped+' Check the marker to request a draft yourself.':
     !selected.verified?'Check the yellow marker for this sequence, then tick the box below to unlock written analysis.':
     selected.text.trim()?'Check the observation and approve it to include it in the report.':
     selected.points.length<3?'Too few tracked frames for Claude to find the play itself. Use Mark him here on a few more frames, or describe the play in one line and Claude will write it up.':
@@ -1084,23 +1089,35 @@ async function capture(clip,source=file,automatic=false){
 }
 // Require two direct, separated reads on one continuous track. These are
 // candidates for a draft, never a substitute for a scout's approval.
+function draftBarrier(c){
+  if(c.text||c.state!=='Pending')return 'This sequence already has notes or a review decision.';
+  if(c.clockState==='clock_stopped')return 'The game clock was stopped.';
+  if(c.end-c.start<1)return 'Studio needs at least one second of tracking.';
+  const first=c.points[0];
+  if(first?.track_id==null||c.points.some((p,i)=>p.track_id!==first.track_id||
+     p.source==='scout_mark'||(i&&p.frame-c.points[i-1].frame>Math.max(1,.25*c.fps))))
+    return 'Studio could not follow one continuous track.';
+  const reads=c.points.filter(p=>p.read&&!['bidirectional_gap','bidirectional_flow','zoom_detector'].includes(p.source));
+  if(reads.length<2)return 'Studio needs two jersey reads on the same track.';
+  if((reads.at(-1).frame-reads[0].frame)/c.fps<.15)
+    return 'The jersey reads were too close together. Studio needs at least 0.15 seconds between reads.';
+  return '';
+}
 function autoCandidates(list){
-  return list.filter(c=>{
-    if(c.text || c.state!=='Pending'||c.clockState==='clock_stopped'||c.end-c.start<1)return false;
-    const first=c.points[0];
-    if(first.track_id==null||c.points.some((p,i)=>p.track_id!==first.track_id||
-       p.source==='scout_mark'||(i&&p.frame-c.points[i-1].frame>Math.max(1,.25*c.fps))))return false;
-    const reads=c.points.filter(p=>p.read&&p.source!=='bidirectional_gap');
-    return reads.length>=2 && reads.at(-1).t-reads[0].t>=.15;
-  }).sort((a,b)=>support(b).numberReadFrames.length-support(a).numberReadFrames.length||
+  return list.filter(c=>!draftBarrier(c)).sort((a,b)=>support(b).numberReadFrames.length-support(a).numberReadFrames.length||
     (b.end-b.start)-(a.end-a.start)).slice(0,3);
 }
 async function writeFirstPass(){
   if(!autoConsent||!access.drafts||!selected||drafting)return;
   autoConsent=false;
-  const queue=sources().flatMap(s=>autoCandidates(s.clips).map(clip=>({
-    clip,source:s.item?s.item.copy:file,name:s.name,automatic:true
-  })));
+  const queue=sources().flatMap(s=>{
+    const chosen=new Set(autoCandidates(s.clips));
+    for(const clip of s.clips){
+      clip.skipped=chosen.has(clip)?'':draftBarrier(clip)||'Studio selected three other sequences for this video.';
+    }
+    return [...chosen].map(clip=>({clip,source:s.item?s.item.copy:file,name:s.name,automatic:true}));
+  });
+  draftControls();
   const status=$('autoStatus');
   if(!queue.length){
     status.textContent='No sequence had enough consistent jersey evidence for an automatic draft. No Claude request sent.';
