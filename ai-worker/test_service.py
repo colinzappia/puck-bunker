@@ -57,7 +57,7 @@ class Engine(unittest.TestCase):
         with patch.dict(os.environ,PB_MAROON='0'):
             self.assertEqual(submit('&number=9&colour=maroon').status_code,422)
         with patch.dict(os.environ,PB_MAROON='1',PB_YOLOX='model',PB_OCR='ocr'):
-            self.assertEqual(submit('&number=19&colour=maroon').status_code,422)
+            self.assertEqual(submit('&number=1&colour=maroon').status_code,422)
             self.assertEqual(submit('&number=9&colour=blue').status_code,422)
             a = submit('&number=9').json()['id']
             self.assertEqual(a,submit('&number=9&colour=white').json()['id'])
@@ -66,6 +66,7 @@ class Engine(unittest.TestCase):
             self.assertEqual(claim()['colour'],'white')
             self.assertEqual(claim()['colour'],'maroon')
             self.assertEqual(self.client.get('/jobs').json()['jobs'][0]['colour'],'maroon')
+            self.assertEqual(submit('&number=19&colour=maroon').status_code,200)
 
     def test_reel_context(self):
         from reel import review_ranges

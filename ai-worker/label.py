@@ -12,7 +12,8 @@ from verify import prediction_digest
 
 
 def prepare(video, result, output):
-    if result.get('source_key') and source_key(video)!=result['source_key']:
+    source = source_key(video)
+    if result.get('source_key') and source!=result['source_key']:
         raise ValueError('Source content mismatch')
     if (video.name!=result['video'] or video.stat().st_size!=result['size']
             or result['method'] not in ('white_blue_v1','broadcast_white_v2')):
@@ -36,6 +37,7 @@ def prepare(video, result, output):
     finally:
         cap.release()
     meta = {k:result[k] for k in ('video','number','fps','frames','stride')}
+    meta['source_key'] = source
     meta['prediction_sha256'] = prediction_digest(result)
     meta['predictions'] = {p['frame']:[p['x'],p['y']] for p in result['points']}
     encoded = json.dumps(meta,allow_nan=False).replace('<',r'\u003c')

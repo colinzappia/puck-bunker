@@ -1,0 +1,61 @@
+"""Offline browser regression for reusing visibility without copying identity decisions."""
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ai-worker'))
+from combine import source_key
+from label import prepare
+from verify import audit, prediction_digest
+
+with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+    root = Path(temp)
+    video = root/'example.mp4'
+    writer = cv2.VideoWriter(str(video),cv2.VideoWriter_fourcc(*'mp4v'),10,(96,64))
+    for i in range(3):
+        writer.write(np.full((64,96,3),i*30,np.uint8))
+    writer.release()
+    meta = dict(video=video.name,frames=3,fps=10,number='19',stride=1,source_key=source_key(video))
+    result = dict(meta,method='broadcast_white_v2',width=96,height=64,size=video.stat().st_size,
+                  points=[dict(frame=1,x=.5,y=.5)])
+    prepare(video,result,root/'bundle')
+    source = dict(meta,locked=True,manual=True,identities={'1':'opponent'},
+                  targets={'0':None,'1':[.2,.1,.7,.8],'2':None},prediction_sha256='older')
+    browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
+    page = browser.new_page()
+    alerts = []
+    def dialog(d):
+        alerts.append(d.message)
+        d.accept()
+    page.on('dialog',dialog)
+    page.route('**/*',lambda r:r.fulfill(path=root/'bundle'/r.request.url.split('/')[-1]))
+    page.goto('https://test.local/review.html')
+    def attach(**changes):
+        page.set_input_files('#visibility',dict(name='first.json',mimeType='application/json',
+                              buffer=json.dumps(dict(source,**changes)).encode()))
+    for change in [dict(source_key='wrong'),dict(number='22'),dict(targets={'1':None}),
+                   dict(locked=False),dict(targets={'0':None,'1':[1,1,0,0],'2':None})]:
+        attach(**change)
+        page.wait_for_function("document.querySelector('#visibility').value===''")
+        assert not page.evaluate('locked')
+    assert len(alerts)==5
+    attach()
+    page.wait_for_function('locked && ready')
+    assert page.evaluate('identities')=={}
+    assert page.is_disabled('#finish')
+    page.get_by_role('button',name='target',exact=True).click()
+    page.fill('#name','Synthetic test only')
+    with page.expect_download() as download:
+        page.click('#finish')
+    review=json.loads(download.value.path().read_text())
+    assert review['source_key']==meta['source_key']
+    assert review['prediction_sha256']==prediction_digest(result)
+    assert audit(result,review)['correct']==1
+    browser.close()
+    print('Visibility reuse, source checks and fresh identity review passed')

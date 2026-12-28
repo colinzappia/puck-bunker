@@ -39,7 +39,9 @@ def evaluate(keys,runs,labels):
                 or manifest['video']!=result['video'] or result['method'] not in ('white_blue_v1','broadcast_white_v2')
                 or result['method']!=manifest.get('method','white_blue_v1')):
             raise ValueError('Source or run mismatch for '+i)
-        settings = dict(method=result['method'],device=manifest.get('device'),code=manifest['code'],stride=manifest['stride'],models=fingerprints[1:])
+        settings = dict(method=result['method'],device=manifest.get('device'),
+                        continuity=manifest.get('continuity',False),code=manifest['code'],
+                        stride=manifest['stride'],models=fingerprints[1:])
         if config is not None and settings!=config:
             raise ValueError('Mixed configurations at '+i)
         config = settings

@@ -17,6 +17,8 @@ def summarize(pairs, *, black_number=None):
         key = result.get('source_key') or result.get('sha256')
         if not key or key in sources:
             raise ValueError('Each reviewed video needs a unique source fingerprint')
+        if labels.get('source_key')!=key:
+            raise ValueError('Visibility labels must identify the reviewed source')
         if black_number is not None:
             if (result['stride'] != 1 or result['method'] != 'black_gold_v1'
                     or result['number'] != black_number or result.get('colour') != 'black'

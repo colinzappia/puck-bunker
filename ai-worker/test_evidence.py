@@ -70,7 +70,7 @@ class Corpus(TestCase):
         common=dict(video=name,frames=n,fps=50,number='19')
         result=dict(common,source_key=name,method='white_blue_v1',stride=1,
                     points=[dict(frame=i,x=.5,y=.5) for i in range(hits)])
-        labels=dict(common,reviewer='synthetic',manual=True,
+        labels=dict(common,source_key=name,reviewer='synthetic',manual=True,
                     prediction_sha256=prediction_digest(result),
                     targets={str(i):[0,0,1,1] for i in range(n)},
                     identities={str(i):'target' for i in range(hits)})
@@ -85,6 +85,8 @@ class Corpus(TestCase):
         self.assertEqual(pooled['precision'],1)
         with self.assertRaises(ValueError):
             summarize([a,a])
+        with self.assertRaises(ValueError):
+            summarize([(a[0],dict(a[1],source_key='wrong'))])
         b[0]['stride']=2
         with self.assertRaises(ValueError):
             summarize([a,b])
@@ -105,7 +107,7 @@ class Corpus(TestCase):
             for i in IDS:
                 result, labels = self.pair(i,2,1)
                 result.update(source_key=keys[i],method='white_blue_v1')
-                labels.update(prediction_sha256=prediction_digest(result))
+                labels.update(source_key=keys[i],prediction_sha256=prediction_digest(result))
                 manifest = dict(fingerprints=[keys[i],'yolo',None,None],number='19',
                                 video=result['video'],stride=3,code='fixture')
                 folder = root/i

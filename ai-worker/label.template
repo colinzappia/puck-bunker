@@ -16,6 +16,7 @@ canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-actio
 <button id="finish" disabled>Lock visibility labels</button>
 <p><button id="save">Save progress</button>
 <label>Resume <input type="file" id="load" accept=".json"></label>
+<label id="reuse">Reuse locked visibility <input type="file" id="visibility" accept=".json"></label>
 <label>Reviewer <input id="name" autocomplete="off"></label></p>
 <script>
 const {predictions,...meta}=__DATA__;
@@ -46,6 +47,7 @@ function show(){
   el('status').textContent=' · White #'+meta.number+' · '+(f==null?'No highlights':'Frame '+f+' · '+(f/meta.fps).toFixed(3)+' s')+' · '+Object.keys(data()).length+'/'+list().length+' reviewed · '+(value===null?'absent':Array.isArray(value)?'visible':value||'');
   el('instructions').textContent=locked?'Identify the skater under the yellow circle. Use uncertain when identity cannot be resolved.':'Draw a rectangle around white #'+meta.number+' whenever visible, including partial views. Skip unresolved frames for later review.';
   el('finish').textContent=locked?'Verify and export':'Lock visibility labels';
+  el('reuse').hidden=locked||!meta.source_key||Object.keys(targets).length>0;
   el('finish').disabled=!list().every(i=>Object.hasOwn(data(),i));
   el('back').disabled=index===0;el('next').disabled=index+1>=list().length;
   el('choices').replaceChildren();
@@ -105,12 +107,29 @@ el('finish').onclick=()=>{
   }else if(confirm('Confirm you manually verified visibility and every highlight against the source.'))save(true);
 };
 el('save').onclick=()=>save(false);
+function validTarget(box){
+  return box===null||(Array.isArray(box)&&box.length===4&&
+    box.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&box[0]<box[2]&&box[1]<box[3]);
+}
+el('visibility').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    if(locked||Object.keys(targets).length||!meta.source_key||d.locked!==true||
+       !['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
+       !d.targets||Object.keys(d.targets).length!==all.length||
+       !all.every(i=>validTarget(d.targets[i])))throw Error();
+    // Only the visibility pass is shared. The model-specific decisions start blank.
+    targets=d.targets;identities={};locked=true;index=0;show();
+  }catch{alert('Choose complete, locked visibility labels from this source and jersey.')}
+  e.target.value='';
+};
 el('load').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
-    if(d.prediction_sha256!==meta.prediction_sha256||typeof d.locked!=='boolean'||(locked&&!d.locked)||
+    if((d.source_key&&d.source_key!==meta.source_key)||d.prediction_sha256!==meta.prediction_sha256||typeof d.locked!=='boolean'||(locked&&!d.locked)||
        !Number.isInteger(d.index)||d.index<0||d.index>=Math.max(1,(d.locked?highlights:all).length)||
-       !d.targets||!d.identities||(d.locked&&!all.every(i=>Object.hasOwn(d.targets,i))))throw Error();
+       !d.targets||!d.identities||!Object.values(d.targets).every(validTarget)||
+       (d.locked&&!all.every(i=>Object.hasOwn(d.targets,i))))throw Error();
     targets=d.targets;identities=d.locked?d.identities:{};locked=d.locked;index=d.index;el('name').value=d.reviewer;show();
   }catch{alert('Invalid progress file or different review run.')}
 };
