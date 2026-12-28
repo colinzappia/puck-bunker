@@ -14,6 +14,33 @@ from rink import trajectory
 
 
 class Engine(unittest.TestCase):
+    @patch('service.BLOCK',16)
+    @patch.dict(os.environ,PB_UPLOAD_RESERVE_BYTES='100')
+    def test_space_check_preserves_partial_upload_and_completed_probe(self):
+        from types import SimpleNamespace
+        from combine import source_key
+        app.dependency_overrides[owner] = lambda:'A'
+        data = b'1234ftyp'+bytes(20)
+        src = root()/'fixture.mp4'
+        src.write_bytes(data)
+        url = '/jobs/upload?number=19&size=28&digest='+source_key(src)+'&offset='
+        def send(offset,body=b''):
+            return self.client.post(url+str(offset),content=body)
+        with patch('service.shutil.disk_usage',return_value=SimpleNamespace(free=127)):
+            self.assertEqual(send(0).status_code,507)
+            self.assertEqual(self.client.post('/jobs?number=19',content=data).status_code,507)
+        self.assertEqual(send(0,data[:16]).json(),{'offset':16})
+        with patch('service.shutil.disk_usage',return_value=SimpleNamespace(free=111)):
+            self.assertEqual(send(16,data[16:]).status_code,507)
+            self.assertIsNone(claim())
+        self.assertEqual(send(0).json(),{'offset':16})
+        job = send(16,data[16:]).json()
+        with patch('service.shutil.disk_usage',return_value=SimpleNamespace(free=0)):
+            self.assertEqual(send(0).json(),job)
+            self.assertEqual(self.client.get('/jobs/'+job['id']).status_code,200)
+        self.assertEqual(claim()['id'],job['id'])
+        self.assertIsNone(claim())
+
     @patch('service.BLOCK', 16)
     def test_resume(self):
         from combine import source_key

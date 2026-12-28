@@ -229,6 +229,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
     # A failed private job must be retried explicitly. Simulate the server
     # committing the retry but losing its response. Refresh must only probe.
+    low_space = [True]
     private = {}
     writes, retries = [], []
     def private_route(route):
@@ -243,6 +244,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         if url.path=='/engine/jobs':
             return route.fulfill(json=dict(enabled=True,jobs=[],blockBytes=16777216,maxBytes=2**31))
         if url.path.endswith('/upload'):
+            if low_space:
+                return route.fulfill(status=507,body='Storage full')
             params=parse_qs(url.query)
             digest=params['digest'][0]
             key=digest[:32]
@@ -264,14 +267,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             return route.fulfill(json=dict(state='failed',attempt=1,seconds=3,cost=.01))
         return route.fulfill(json=dict(state='done',attempt=2 if key in retries else 1,seconds=6,cost=.02))
     page.route('**/*',private_route)
-    def private_batch():
+    def private_batch(full=False):
         page.reload()
         page.wait_for_selector('#workspace')
         page.fill('#number','22')
         page.set_input_files('#file',clips)
         page.click('#start')
         page.click('#confirmAnalysis button[value="send"]')
-        page.wait_for_selector('#results')
+        if full:
+            page.wait_for_function("!running && batch[0].status.includes('low on storage')")
+        else:
+            page.wait_for_selector('#results')
+    private_batch(full=True)
+    assert not writes and not retries
+    assert page.evaluate("batch[1].status==='Skipped'")
+    low_space.clear()
     private_batch()
     assert len(writes)==2 and not retries
     page.fill('#note','Keep this edit')

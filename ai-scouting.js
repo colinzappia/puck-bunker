@@ -56,6 +56,7 @@ async function request(path,options={}) {
   const response=await fetch(path,{...options,redirect:'error',cache:'no-store',
     headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}});
   if(!response.ok) throw Object.assign(Error(response.status===413?'This video exceeds the upload limit.':
+    response.status===507?'The private video processor is low on storage. Once space is available, select the same files and options to resume.':
     [401,403].includes(response.status)?'Admin access required. Sign in through Admin.':
     'Request failed ('+response.status+'). Try again.'),{status:response.status});
   return response;
@@ -533,6 +534,7 @@ async function runBatch(){
         finishSubmission(item,row);
       }catch(e){
         item.status=e.message;
+        if(e.status===507){stopBatch=true;continue;}
         if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':access.blockBytes?' Check recent analyses before retrying.':' Submission uncertain. Check Runpod before retrying.';}
       }finally{$('progress').value=i+1;drawBatch();}
     }

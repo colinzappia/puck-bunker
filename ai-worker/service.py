@@ -1,5 +1,7 @@
 """Private single-host Studio API. Mount behind TLS at /engine."""
 import os
+import errno
+import shutil
 import time
 import uuid
 import sqlite3
@@ -8,7 +10,7 @@ from contextlib import closing, contextmanager
 
 import httpx
 from fastapi import FastAPI, Depends, HTTPException, Request, Header, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -99,12 +101,24 @@ def history(user=Depends(owner)):
 
 @app.middleware("http")
 async def private_response(request, call_next):
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except OSError as error:
+        if error.errno not in (errno.ENOSPC,errno.EDQUOT):
+            raise
+        response = JSONResponse({'detail':'Private storage full'},status_code=507)
     response.headers['Cache-Control'] = 'private, no-store'
     return response
 
 
 BLOCK = 16 * 1024**2
+
+
+def check_space(folder, remaining):
+    """Leave space for SQLite and progress updates. This is not a reservation."""
+    reserve = int(os.getenv('PB_UPLOAD_RESERVE_BYTES',64*1024**2))
+    if reserve<0 or shutil.disk_usage(folder).free<remaining+reserve:
+        raise HTTPException(507,'Insufficient private storage')
 
 
 def maroon_enabled():
@@ -150,6 +164,7 @@ def append_block(user, digest, number, reel, size, offset, data, colour='white')
             current -= current % BLOCK
             with video.open('r+b') as out:
                 out.truncate(current)
+        check_space(folder,size-current)
         if data and offset == current:
             if len(data) != min(BLOCK,size-current) or (not offset and data[4:8]!=b'ftyp'):
                 raise HTTPException(400)
@@ -208,6 +223,7 @@ async def submit(request: Request, number: str = Query(pattern='^[0-9]{1,2}$'),
             async for block in request.stream():
                 if out.tell()+len(block) > int(os.getenv('PB_MAX_BYTES', 2**31)):
                     raise HTTPException(413)
+                check_space(path,len(block))
                 out.write(block)
         with video.open('rb') as src:
             if src.read(12)[4:8] != b'ftyp':
