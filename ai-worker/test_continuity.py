@@ -10,6 +10,40 @@ def player(t, number=None, offset=0):
 
 
 class ContinuityTest(unittest.TestCase):
+    def test_confirmed_track_stops_on_rival_or_missing_link(self):
+        from broadcast import later_team_support
+        rows = [[player(i,'22' if i<2 else None)] for i in range(16)]
+        for i in range(2):
+            rows[i][0][1:3] = [.01,.74]
+        tracks = [[1] for _ in rows]
+        def frames():
+            return list(later_team_support(rows,tracks,'22',10)[0])
+        self.assertEqual(frames(),list(range(11)))
+        rows[6][0][0][3] = 80
+        self.assertEqual(frames(),[0,1,2,3,4,5,7,8,9,10])
+        tracks[7] = [2]
+        self.assertEqual(frames(),list(range(6)))
+        tracks[7] = [1]
+        rows[6].append(player(6,offset=20))
+        self.assertEqual(frames(),list(range(6)))
+        rows[5][0][3] = {'23':.95}
+        self.assertEqual(frames(),list(range(5)))
+
+    def test_dim_crop_needs_aligned_torso_and_positive_second_view(self):
+        from unittest.mock import patch
+        from broadcast import zoom_candidate
+        frame = np.zeros((400,400,3),np.uint8)
+        box = [170,150,230,250]
+        def detect(crop):
+            x = len(crop)//2
+            return [[x-30,x-50,x+30,x+50]]
+        def check(x,score):
+            with patch('broadcast.uniform',side_effect=[(-.04,.7),(score,.6)]):
+                return zoom_candidate(frame,detect,box,box,[[[x,150,x+20,210],.3,.4,{}]],'22')
+        self.assertEqual(check(190,.06),(box,.06,.6))
+        self.assertIsNone(check(190,.01))
+        self.assertIsNone(check(221,.06))
+
     def test_late_colour_requires_an_isolated_new_track(self):
         from broadcast import later_team_support
         rows = [[player(i,'22' if i in (2,3) else None)] for i in range(9)]
@@ -18,7 +52,7 @@ class ContinuityTest(unittest.TestCase):
         tracks = [[0],[0]]+[[1] for _ in range(7)]
         def recover():
             return later_team_support(rows,tracks,'22',10)
-        self.assertEqual(recover(),({i:0 for i in range(2,8)},[2,3]))
+        self.assertEqual(recover(),({i:0 for i in range(2,9)},[2,3]))
         for i,col,value in [(3,3,{}),(4,3,{'23':.94}),(4,1,-.2),
                             (6,1,.14),(5,2,.88),(5,0,[200,0,240,100])]:
             old = rows[i][0][col]

@@ -371,7 +371,7 @@ def later_team_support(rows, tracks, number, fps):
     """A new track may reveal its colours after two dim jersey reads.
 
     Only return actual detections from the uninterrupted, isolated run.
-    Never walk backwards into an earlier track or beyond the colour check.
+    Never walk backwards into an earlier track. Stop at the first conflict.
     """
     if len(number)!=2 or fps<8:
         return {}, []
@@ -386,7 +386,13 @@ def later_team_support(rows, tracks, number, fps):
             path = {}
             strong = 0
             previous = None
-            for i in range(start,min(len(rows),start+round(.6*fps)+1)):
+            confirmed = None
+            partial = False
+            for i in range(start,min(len(rows),start+round(1.2*fps)+1)):
+                if confirmed is None and i-start>round(.6*fps):
+                    break
+                if confirmed is not None and i-confirmed>round(.6*fps):
+                    break
                 if tid not in tracks[i]:
                     break
                 j = tracks[i].index(tid)
@@ -398,6 +404,17 @@ def later_team_support(rows, tracks, number, fps):
                        np.linalg.norm(center(other)-center(box))<.65*height(box))
                        for m,(other,_,_,r) in enumerate(rows[i])):
                     break
+                if confirmed is not None:
+                    if w<.03 or d>.72:
+                        break
+                    # A single truncated torso is colour evidence only. Leave
+                    # its position for the two-scale check between full boxes.
+                    if (not partial and .45<height(box)/height(previous)<.75
+                            and w>=.18 and d<=.6 and
+                            abs(box[1]-previous[1])<.15*height(previous)
+                            and abs(center(box)[0]-center(previous)[0])<.35*height(previous)):
+                        partial = True
+                        continue
                 if previous is not None and (not .75<height(box)/height(previous)<1.3 or
                         np.linalg.norm(center(box)-center(previous))>.35*height(previous)):
                     break
@@ -410,10 +427,13 @@ def later_team_support(rows, tracks, number, fps):
                             max(words[number],reads[number])<.95):
                         break
                     continue
+                if confirmed is not None:
+                    continue
                 strong = strong+1 if w>=.25 and d<=.55 else 0
                 if strong==3:
-                    runs.append((path,[start,start+1]))
-                    break
+                    confirmed = i
+            if confirmed is not None:
+                runs.append((path,[start,start+1]))
     return runs[0] if len(runs)==1 else ({}, [])
 
 
@@ -711,6 +731,7 @@ def zoom_candidate(frame, detect, left, right, row, number):
             for _,white,dark,reads in nearby):
         return None
     found = []
+    torso_votes = 0
     for factor in (2.5,3.5):
         side = int(size*factor)
         l,t = np.clip(expected.astype(int)-side//2,0,[w-side,h-side])
@@ -727,8 +748,9 @@ def zoom_candidate(frame, detect, left, right, row, number):
                       and x<center(b)[0]<u and y<center(b)[1]<y+.55*height(box)
                       and abs(b[1]-y)<.12*size for b,score,shade,_ in nearby)
         if (distance(box)>.18 or not .75*size<height(box)<1.25*size
-                or white<(.03 if partial else .105) or dark>.72):
+                or white<(-.06 if partial else .105) or dark>.72):
             return None
+        torso_votes += int(partial)
         found.append((box,white,dark))
     # Compare at jersey height so a change in skate extension does not
     # move the identity check. Still bound the whole-body disagreement.
@@ -738,7 +760,12 @@ def zoom_candidate(frame, detect, left, right, row, number):
     if (np.linalg.norm(torso(a)-torso(b))>.12*size
             or np.linalg.norm(center(a)-center(b))>.15*size):
         return None
-    return min(found,key=lambda item:distance(item[0]))
+    # If a partial torso supports the colour, still require a positive
+    # white score on at least one full crop and use only that box.
+    eligible = [item for item in found if item[1]>=.03]
+    if not eligible or (len(eligible)==1 and torso_votes!=2):
+        return None
+    return min(eligible,key=lambda item:distance(item[0]))
 
 
 def zoom_gaps(video, observations, matches, start, end, number, detector):
