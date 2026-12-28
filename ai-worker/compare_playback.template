@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Puck Bunker · Tracking comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101216;color:#f7f5ed;font:16px/1.45 system-ui}
+main{max-width:1040px;margin:auto;padding:2vw}header{letter-spacing:2px;font-size:12px;color:#ffd075}h1{margin:.4em 0;font-size:clamp(20px,4vw,34px)}
+section{position:relative}video{display:block;width:100%}i{position:absolute;width:6%;aspect-ratio:1;border:3px solid #ffcc63;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+#old{border:2px dashed #69e8ff;width:8%}button,label{font:inherit;font-weight:600;padding:.55em .85em;border-radius:6px;border:1px solid #484e58;background:#23262d;color:white;cursor:pointer}
+#play{color:#18191c;background:#ffd075}nav,aside{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:.7em 0}label:nth-child(1){color:#69e8ff}label:nth-child(2){color:#ffcc63}
+input[type=range]{width:100%;accent-color:#ffd075}output{font-variant-numeric:tabular-nums}p{color:#c5cbd5;margin:.6em 0}canvas{display:block;width:100%;height:26px}
+</style><main><header>PUCK BUNKER &nbsp; / &nbsp; PRIVATE REVIEW</header>
+<h1>Tracking comparison · #<span id="number"></span></h1>
+<aside><label><input type="checkbox" id="a" checked> Baseline <span id="countA"></span></label>
+<label><input type="checkbox" id="b" checked> Experimental <span id="countB"></span></label></aside>
+<section><video muted playsinline preload="auto" src="data:video/mp4;base64,__VIDEO__"></video><i id="old" hidden></i><i id="trial" hidden></i></section>
+<canvas width="1100" height="26" aria-label="Marked frames in blue above and gold below"></canvas>
+<input type="range" aria-label="Video frame" id="seek" min="0" step="1" value="0">
+<nav><button id="play">Play</button><button id="prev">−1 frame</button><button id="next">+1 frame</button><button id="change">Next difference</button><output id="time"></output></nav>
+<p>Blue dashes show the baseline. Gold shows the experiment. Blank sections have no position. Counts measure marked frames, not correct identifications.</p>
+<p id="info"></p></main>
+<script>
+const data=__DATA__, video=document.querySelector('video'), el=id=>document.getElementById(id);
+const {tracks,fps,frames}=data,seek=el('seek'),pens=['#69e8ff','#ffcc63'];
+seek.max=frames-1;el('number').textContent=data.number;
+el('info').textContent=frames+' frames · '+fps.toFixed(1)+' fps · Silent analysis copy. Next difference jumps to a change in marker presence or a separation over 3% of frame width.';
+let frame=0;
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+function show(f){
+ frame=Math.max(0,Math.min(frames-1,f));seek.value=frame;
+ el('time').textContent=(frame/fps).toFixed(2)+' s · Frame '+frame;
+ ctx.clearRect(0,0,canvas.width,26);
+ tracks.forEach((track,j)=>{
+  const p=track[frame],marker=el(j?'trial':'old');
+  marker.hidden=!p||!el(j?'b':'a').checked;
+  if(p){marker.style.left=p[0]*100+'%';marker.style.top=p[1]*100+'%';}
+  ctx.fillStyle=pens[j];
+  track.forEach((pt,i)=>{if(pt)ctx.fillRect(i*canvas.width/frames,j*14,canvas.width/frames,12);});
+ });
+ ctx.fillStyle='white';ctx.fillRect(frame*canvas.width/frames,0,2,26);
+}
+tracks.forEach((t,j)=>{el(j?'countB':'countA').textContent=t.filter(Boolean).length+' / '+frames;});
+function jump(f){video.pause();show(f);video.currentTime=(frame+.5)/fps;}
+seek.oninput=()=>jump(+seek.value);
+el('prev').onclick=()=>jump(frame-1);el('next').onclick=()=>jump(frame+1);
+el('a').onchange=el('b').onchange=()=>show(frame);
+el('play').onclick=()=>video.paused?video.play():video.pause();
+function differs(i){
+ const a=tracks[0][i],b=tracks[1][i];
+ return a&&b?Math.hypot(a[0]-b[0],(a[1]-b[1])*video.videoHeight/video.videoWidth)>.03:!!a!==!!b;
+}
+el('change').onclick=()=>{
+ for(let j=1;j<=frames;j++){
+  const i=(frame+j)%frames;
+  if(differs(i)&&(!i||!differs(i-1)))return jump(i);
+ }
+ el('time').textContent='No differences above threshold';
+};
+video.onplay=()=>el('play').textContent='Pause';
+video.onpause=()=>el('play').textContent='Play';
+function tick(_,meta){
+ if(!video.paused&&!video.seeking)show(Math.floor((meta?.mediaTime??video.currentTime)*fps+.0001));
+ schedule();
+}
+function schedule(){if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick);else requestAnimationFrame(tick);}
+show(0);schedule();
+</script></html>
