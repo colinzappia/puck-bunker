@@ -25,6 +25,7 @@ def project(landmarks, feet):
 
 def trajectory(result, calibration, blue_lines):
     """x increases toward attacking goal. Zone occupancy alone cannot show possession."""
+    cuts = set(result.get('cut_frames',[]))
     previous = None
     for p in result['points']:
         f = p['frame']
@@ -34,7 +35,7 @@ def trajectory(result, calibration, blue_lines):
             continue
         zone = 'defensive' if xy[0]<blue_lines[0] else 'offensive' if xy[0]>blue_lines[1] else 'neutral'
         row = dict(frame=f,track=p['track_id'],estimated_m=xy,zone=zone)
-        if previous and previous['frame']==f-1 and previous['track']==row['track']:
+        if previous and f not in cuts and row['track'] is not None and previous['frame']==f-1 and previous['track']==row['track']:
             row.update(displacement_m=math.dist(xy,previous['estimated_m']),
                        zone_transition=zone!=previous['zone'])
         yield row
