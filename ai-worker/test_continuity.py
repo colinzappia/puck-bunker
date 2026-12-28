@@ -10,6 +10,33 @@ def player(t, number=None, offset=0):
 
 
 class ContinuityTest(unittest.TestCase):
+    def test_zoom_requires_two_consistent_detections_and_clear_path(self):
+        from broadcast import zoom_candidate
+        frame = np.full((400,400,3),200,np.uint8)
+        box = [170,150,230,250]
+        def check(row=(),offset=0):
+            def detect(crop):
+                x = len(crop)//2
+                shift = offset if len(crop)>300 else 0
+                return [[x-30+shift,x-50,x+30+shift,x+50]]
+            return zoom_candidate(frame,detect,box,box,row,'22')
+        self.assertEqual(check()[0],box)
+        self.assertIsNone(check(offset=16))
+        self.assertIsNone(check([[box,.5,.2,{'23':.98}]]))
+        self.assertIsNone(check([[box,.5,.2,{}],[box,.1,.6,{}]]))
+        self.assertIsNone(check([[box,-.2,.9,{}]]))
+        frame.fill(0)
+        self.assertIsNone(check())
+
+    def test_zoom_cannot_cross_cut_or_recover_without_reads(self):
+        from unittest.mock import patch
+        from broadcast import zoom_gaps
+        obs = dict(rows=self.rows,fps=10,stride=1)
+        with patch('broadcast.cv2.VideoCapture') as capture:
+            self.assertEqual(zoom_gaps(None,obs,{0:0,2:0},0,2,'22',None),{})
+            self.assertEqual(zoom_gaps(None,obs,{0:0,2:0},0,3,'22',None),{})
+            capture.assert_not_called()
+
     def test_shadow_needs_two_reads_and_white_before_and_after(self):
         from broadcast import shadow_read
         rows = [[player(i,'22' if i in (1,2) else None)] for i in range(4)]

@@ -641,7 +641,89 @@ def scan(video, detector, reader, device='cpu', progress=None, cache=None, *, co
     return result
 
 
-def resolve(video, observations, number):
+def zoom_candidate(frame, detect, left, right, row, number):
+    """Require a unique full skater in two crop sizes."""
+    h,w = frame.shape[:2]
+    size = (height(left)+height(right))/2
+    expected = (center(left)+center(right))/2
+    if (size<48 or size*3.5>min(h,w) or abs(height(left)-height(right))>.3*size
+            or np.linalg.norm(center(left)-center(right))>.5*size):
+        return None
+    def distance(box):
+        return np.linalg.norm(center(box)-expected)/size
+    nearby = [r for r in row if distance(r[0])<.65 and height(r[0])>.4*size]
+    if sum(r[3].get(number,0)>=.79 for r in row)>1:
+        return None
+    if len(nearby)>1 or any(white<-.06 or dark>.8 or
+            any(word!=number and score>=.8 for word,score in reads.items())
+            for _,white,dark,reads in nearby):
+        return None
+    found = []
+    for factor in (2.5,3.5):
+        side = int(size*factor)
+        l,t = np.clip(expected.astype(int)-side//2,0,[w-side,h-side])
+        boxes = [(np.array(b)+[l,t,l,t]).tolist()
+                 for b in detect(frame[t:t+side,l:l+side])]
+        close = [b for b in boxes if distance(b)<.65 and height(b)>.4*size]
+        if len(close)!=1:
+            return None
+        box = close[0]
+        x,y,u,v = box
+        white,dark = uniform(frame[y:v,x:u])
+        # A short torso detection can corroborate colour but cannot set position.
+        partial = any(.4*size<height(b)<.7*size and score>=.18 and shade<=.6
+                      and x<center(b)[0]<u and y<center(b)[1]<y+.55*height(box)
+                      and abs(b[1]-y)<.12*size for b,score,shade,_ in nearby)
+        if (distance(box)>.18 or not .75*size<height(box)<1.25*size
+                or white<(.03 if partial else .105) or dark>.72):
+            return None
+        found.append((box,white,dark))
+    # Compare at jersey height so a change in skate extension does not
+    # move the identity check. Still bound the whole-body disagreement.
+    a,b = (item[0] for item in found)
+    def torso(box):
+        return np.array([center(box)[0],box[1]+height(box)/3])
+    if (np.linalg.norm(torso(a)-torso(b))>.12*size
+            or np.linalg.norm(center(a)-center(b))>.15*size):
+        return None
+    return min(found,key=lambda item:distance(item[0]))
+
+
+def zoom_gaps(video, observations, matches, start, end, number, detector):
+    """Check isolated gaps near repeated jersey evidence within a single shot."""
+    rows = observations['rows']
+    rate = observations['fps']/observations['stride']
+    additions = {}
+    cap = None
+    try:
+        for j in sorted(matches):
+            if j+1 in matches or j+2 not in matches or j+2>=end-start:
+                continue
+            def entry(k):
+                return rows[start+k][matches[k]]
+            if sum(entry(k)[3].get(number,0)>=.85 for k in
+                   range(max(0,j+1-round(rate)),min(end-start,j+2+round(rate)))
+                   if k in matches)<2:
+                continue
+            if cap is None:
+                cap = cv2.VideoCapture(str(video))
+            i = start+j+1
+            index = i*observations['stride']
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES,index):
+                continue
+            ok,frame = cap.read()
+            if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=index+1:
+                continue
+            candidate = zoom_candidate(frame,detector,entry(j)[0],entry(j+2)[0],rows[i],number)
+            if candidate:
+                additions[j+1] = candidate
+    finally:
+        if cap is not None:
+            cap.release()
+    return additions
+
+
+def resolve(video, observations, number, *, zoom=None):
     from combine import source_key, opportunities
     from dense import refine
     from evidence import group_windows
@@ -657,9 +739,14 @@ def resolve(video, observations, number):
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
         anchors.extend((start+i)*stride for i in reads)
         previous = None
-        for j,k in matches.items():
+        recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}
+        for j in sorted(matches.keys() | recovered.keys()):
             i = start+j
-            box,white,dark,numbers = rows[i][k]
+            if j in recovered:
+                box,white,dark = recovered[j]
+                numbers = {}
+            else:
+                box,white,dark,numbers = rows[i][matches[j]]
             # Suppress truncated detections during player crossings.
             neighbors = [height(rows[start+m][matches[m]][0])
                          for m in range(j-2,j+3) if m!=j and m in matches]
@@ -671,7 +758,7 @@ def resolve(video, observations, number):
             x,y = center(box)
             points.append(dict(frame=i*stride,t=i*stride/fps,x=float(x/w),y=float(y/h),
                                box=(np.array(box)/[w,h,w,h]).tolist(),track_id=segment,
-                               reads=numbers,uniform=[white,dark],source='detector'))
+                               reads=numbers,uniform=[white,dark],source='zoom_detector' if j in recovered else 'detector'))
     result = dict(method='broadcast_white_v2',coordinate='box_center',size=video.stat().st_size,
                   source_key=source_key(video),video=video.name,number=number,points=points,
                   fps=fps,frames=observations['frames'],stride=stride,width=w,height=h,
@@ -703,7 +790,7 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
         key = repr((fingerprints,code.hexdigest(),device,cv2.__version__,continuity))
         cache = cache_root / hashlib.sha256(key.encode()).hexdigest()
     observations = scan(video,weights,ocr,device,progress,cache,continuity=continuity)
-    result = resolve(video,observations,number)
+    result = resolve(video,observations,number,zoom=Detector(weights,device) if continuity else None)
     if result['source_key']!=source:
         raise ValueError('Source changed during processing')
     manifest = dict(continuity=continuity,method=result['method'],video=video.name,number=number,code=code.hexdigest(),
