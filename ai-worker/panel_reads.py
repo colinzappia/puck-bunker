@@ -36,9 +36,9 @@ def panel_reads(reader, crop):
     return scores
 
 
-def enhance(frame, row, reader):
+def enhance(frame, row, reader, *, shadows=False):
     scores = []
     for (x,y,u,v), white, dark, _ in row:
         scores.append(panel_reads(reader, frame[y:v,x:u])
-                      if white>=.03 and dark<=.8 else {})
+                      if white>=(-.06 if shadows else .03) and dark<=.8 else {})
     return scores

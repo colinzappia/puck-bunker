@@ -10,6 +10,37 @@ def player(t, number=None, offset=0):
 
 
 class ContinuityTest(unittest.TestCase):
+    def test_shadow_needs_two_reads_and_white_before_and_after(self):
+        from broadcast import shadow_read
+        rows = [[player(i,'22' if i in (1,2) else None)] for i in range(4)]
+        for i in (1,2):
+            rows[i][0][1:3] = [-.01,.71]
+        def accepted():
+            return shadow_read(rows,[[1],[1],[1],[1]],1,0,'22',10)
+        self.assertTrue(accepted())
+        for i,col,value in [(0,1,.03),(3,1,.01),(2,3,{}),(2,2,.9),
+                            (3,3,{'23':.91}),(1,1,-.12)]:
+            old = rows[i][0][col]
+            rows[i][0][col] = value
+            self.assertFalse(accepted())
+            rows[i][0][col] = old
+        rows[1].append(player(1,offset=25))
+        self.assertFalse(accepted())
+
+    def test_dim_panels_are_opt_in_and_cannot_validate_normal_panels(self):
+        from unittest.mock import patch
+        from panel_reads import enhance
+        from broadcast import confirm_panels
+        rows = [[player(i)] for i in range(2)]
+        rows[0][0][1] = .01
+        frame = np.zeros((140,120,3),np.uint8)
+        with patch('panel_reads.panel_reads',return_value={'22':.99}) as read:
+            self.assertEqual(enhance(frame,rows[0],None),[{}])
+            read.assert_not_called()
+            panels = [enhance(frame,row,None,shadows=True) for row in rows]
+        confirm_panels(rows,[[0,0]]*2,[],panels)
+        self.assertEqual([row[0][3] for row in rows],[{},{}])
+
     def setUp(self):
         self.rows = [[player(i,'22' if i in (0,1,5,6) else None)] for i in range(7)]
         self.matches = {i:0 for i in (0,1,5,6)}

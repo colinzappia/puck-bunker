@@ -177,11 +177,12 @@ def confirm_panels(rows, pans, cuts, panels):
                 broad.update(word for word,score in rows[i][k][3].items() if score>=.79)
                 for word,score in panels[i][k].items():
                     if score>=.85:
-                        groups[tid,word].append((i,k,score))
-        for (_,word),hits in groups.items():
+                        groups[tid,word,rows[i][k][1]<.03].append((i,k,score))
+        # Dim panels cannot corroborate a normal read.
+        for (_,word,dim),hits in groups.items():
             for j,(i,k,score) in enumerate(hits):
                 neighbors = hits[max(0,j-7):j]+hits[j+1:j+8]
-                if any(abs(i-frame)<=7 and (max(score,other)>=.95 or broad[word]>=2)
+                if any(abs(i-frame)<=7 and (max(score,other)>=.95 or (not dim and broad[word]>=2))
                        for frame,_,other in neighbors):
                     reads = rows[i][k][3]
                     reads[word] = max(reads.get(word,0),score)
@@ -336,6 +337,36 @@ def identity_guard(matches, reads, rows, pans, transforms, features, number, fps
     return dict(sorted(result.items()))
 
 
+def shadow_read(rows, tracks, i, k, number, fps):
+    """A dim number panel needs independent white-team evidence on both sides."""
+    box,white,dark,reads = rows[i][k]
+    if white<-.06 or dark>.8 or reads.get(number,0)<.85:
+        return False
+    tid = tracks[i][k]
+    bright = set()
+    repeat = False
+    radius = max(2,round(.5*fps))
+    for j in range(max(0,i-radius), min(len(rows),i+radius+1)):
+        if tid not in tracks[j]:
+            continue
+        idx = tracks[j].index(tid)
+        other,w,d,words = rows[j][idx]
+        if w<-.1 or any(len(word)>=len(number) and word!=number and score>=.8
+                        for word,score in words.items()):
+            return False
+        if j!=i and w>=.15 and d<=.65:
+            bright.add(j<i)
+        score = words.get(number,0)
+        if j!=i and w>=-.06 and d<=.8 and score>=.85 and max(score,reads[number])>=.95:
+            repeat = True
+    if len(bright)<2 or not repeat:
+        return False
+    # A combined box or a competing number makes the crop unreliable.
+    return not any(m!=k and (r.get(number,0)>=.79 or
+                   np.linalg.norm(center(candidate)-center(box))<.55*height(box))
+                   for m,(candidate,_,_,r) in enumerate(rows[i]))
+
+
 def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
@@ -343,8 +374,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         _,white,dark,_ = rows[i][k]
         if white>=.105 and dark<=.72:
             return True
-        if white<.025 or dark>.8:
-            return False
+        if white<.025 or dark>.8 or (transforms is not None and white<.03):
+            return transforms is not None and shadow_read(rows,tracks,i,k,number,fps)
         # Weak visibility needs local team evidence from the same track.
         tid = tracks[i][k]
         return sum(1 for j in range(max(0,i-4),min(len(rows),i+5))
@@ -579,7 +610,7 @@ def scan(video, detector, reader, device='cpu', progress=None, cache=None, *, co
                 row = observe(frame,detect,read)
                 if continuity:
                     descriptors = [appearance(frame,box) for box,_,_,_ in row]
-                panel = enhance(frame,row,read.reader)
+                panel = enhance(frame,row,read.reader,shadows=True) if continuity else enhance(frame,row,read.reader)
                 if cache is not None:
                     pending.append([row,panel,pan,cut]+([matrix,descriptors] if continuity else []))
                     if len(pending) == block or i+1 == samples:
