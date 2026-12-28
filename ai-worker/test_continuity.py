@@ -64,5 +64,24 @@ class ContinuityTest(unittest.TestCase):
         self.assertNotEqual(before[10:],after[10:])
 
 
+class MergedRunTest(unittest.TestCase):
+    def test_crowded_burst_only(self):
+        from broadcast import suppress_merged_runs
+        matches = {0:0,2:0,3:0,5:0}
+        rows = [[player(i)] for i in range(6)]
+        for i in (2,3):
+            rows[i][0][0] = [15,10,95,140]
+        self.assertEqual(suppress_merged_runs(matches,rows,10),matches)
+        for i in (1,4):
+            rival = player(i,offset=30)
+            rival[1:3] = [0,.65]
+            rows[i].append(rival)
+        self.assertEqual(suppress_merged_runs(matches,rows,10),{0:0,5:0})
+        self.assertEqual(suppress_merged_runs(matches,rows,5),matches)
+        rows[3] = [player(3)]
+        self.assertEqual(suppress_merged_runs(matches,rows,10),matches)
+        self.assertEqual(len(matches),4)
+
+
 if __name__ == '__main__':
     unittest.main()

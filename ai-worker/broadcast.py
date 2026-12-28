@@ -230,6 +230,40 @@ def local_motion(matrix, pos, direction, fallback):
     return transform[:,:2]@pos+transform[:,2]-pos
 
 
+def suppress_merged_runs(matches, rows, fps):
+    """Veto short isolated bursts when two nearby players collapse into one box."""
+    ordered = sorted(matches)
+    kept = dict(matches)
+    for index,left in enumerate(ordered[:-1]):
+        first = ordered[index+1]
+        if first-left!=2:
+            continue
+        last = first
+        while last+1 in matches:
+            last += 1
+        right = last+2
+        if right not in matches or last-first+1 > .3*fps:
+            continue
+        a,b = (rows[t][matches[t]][0] for t in (left,right))
+        # A nearby non-target skater must be visible on both missing samples.
+        def contested(t):
+            w = (t-left)/(right-left)
+            pos = (1-w)*center(a)+w*center(b)
+            scale = (1-w)*height(a)+w*height(b)
+            return any(white<.1 and dark>.48 and .6*scale<=height(box)<=1.8*scale
+                       and np.linalg.norm(center(box)-pos)<1.05*scale
+                       for box,white,dark,_ in rows[t])
+        if not contested(first-1) or not contested(last+1):
+            continue
+        area = lambda box: height(box)*(box[2]-box[0])
+        normal = max(area(a),area(b))
+        if all(area(rows[t][matches[t]][0])>1.65*normal
+               for t in range(first,last+1)):
+            for t in range(first,last+1):
+                del kept[t]
+    return kept
+
+
 def identity_guard(matches, reads, rows, pans, transforms, features, number, fps, blocked=()):
     """Reacquire only between two verified runs. Never fill an unseen position.
 
@@ -423,7 +457,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             consensus[i] = k
     if transforms is not None:
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
-        return guarded, sorted(accepted)
+        return suppress_merged_runs(guarded, rows, fps), sorted(accepted)
     # Recover a single skipped sample only when one actual detection agrees
     # with both surrounding positions and their scale. Never invent a box.
     for i in sorted(set(consensus).intersection(j-2 for j in consensus)):
