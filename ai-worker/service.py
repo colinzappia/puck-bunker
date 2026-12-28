@@ -35,11 +35,15 @@ def database():
             id TEXT PRIMARY KEY, owner TEXT, number TEXT, reel INTEGER,
             state TEXT, progress INTEGER DEFAULT 0, attempt INTEGER DEFAULT 0,
             started REAL, seconds REAL DEFAULT 0, cost REAL, error TEXT)""")
-        # Existing jobs predate colour selection and always used the white reader.
-        if 'colour' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
+        additions = {'colour': "TEXT NOT NULL DEFAULT 'white'", 'recorded_cost': 'REAL'}
+        def columns():
+            return {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}
+        if additions.keys()-columns():
             db.execute('BEGIN IMMEDIATE')
-            if 'colour' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
-                db.execute("ALTER TABLE jobs ADD COLUMN colour TEXT NOT NULL DEFAULT 'white'")
+            for field in additions.keys()-columns():
+                db.execute(f"ALTER TABLE jobs ADD COLUMN {field} {additions[field]}")
+                if field=='recorded_cost':
+                    db.execute("UPDATE jobs SET recorded_cost=cost")
             db.commit()
         yield db
 
@@ -88,7 +92,7 @@ def accepting():
 @app.get('/jobs')
 def history(user=Depends(owner)):
     with database() as db:
-        rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,attempt
+        rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,recorded_cost,attempt
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
     return {'blackGold':black_enabled(), 'maroon':maroon_enabled(), 'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
 

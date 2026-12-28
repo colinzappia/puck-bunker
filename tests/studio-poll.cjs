@@ -70,3 +70,11 @@ async function run(errors,cancel=false){
   assert.equal(api.pendingJob('source'),null);
   console.log('Owner, source, expiration and disabled storage checks passed');
 }
+
+const usage=new Function(src.slice(src.indexOf('function jobUsage('),src.indexOf('function drawBatch('))+';return jobUsage')();
+const job={seconds:90,attempt:2,cost:null,state:'failed'};
+assert.match(usage(job),/cost unavailable/);
+assert.match(usage({...job,recorded_cost:.025}),/partial estimate US\$0.0250 across 2 attempts/);
+assert.match(usage({...job,cost:.01,recorded_cost:.025,state:'running'}),/partial estimate US\$0.0250/);
+assert.match(usage({...job,cost:0,state:'done'}),/estimate US\$0.0000/);
+assert.equal(usage({}),"");

@@ -41,6 +41,8 @@ def recover_interrupted():
         db.execute("""UPDATE jobs SET state='failed',error='interrupted; retry required',
                    started=NULL,cost=NULL
                    WHERE state='running'""")
+        db.execute("""UPDATE jobs SET started=NULL,cost=NULL WHERE started IS NOT NULL
+                   AND state IN ('cancelled','queued')""")
 
 
 def process(row, command=None):
@@ -48,6 +50,11 @@ def process(row, command=None):
     folder = root()/key/str(attempt)
     started = time.monotonic()
     recorded = started
+    rate = hourly_rate()
+    def estimate(now):
+        if rate is None:
+            return row['recorded_cost']
+        return (row['recorded_cost'] or 0)+(now-started)*rate/3600
     error = 'worker failed'
     child = None
     try:
@@ -61,8 +68,8 @@ def process(row, command=None):
                 progress = int(stage.read_text()) if stage.exists() else 10
                 now = time.monotonic()
                 with database() as db:
-                    if not db.execute("""UPDATE jobs SET progress=?,seconds=seconds+? WHERE id=? AND attempt=?
-                            AND state='running'""",(progress,now-recorded,key,attempt)).rowcount:
+                    if not db.execute("""UPDATE jobs SET progress=?,seconds=seconds+?,recorded_cost=? WHERE id=? AND attempt=?
+                            AND state='running'""",(progress,now-recorded,estimate(now),key,attempt)).rowcount:
                         return
                 recorded = now
                 if now-started > int(os.getenv('PB_TIMEOUT',21600)):
@@ -81,13 +88,11 @@ def process(row, command=None):
                 pass
             child.wait()
         end = time.monotonic()
-        seconds = end-started
-        rate = hourly_rate()
         with database() as db:
-            db.execute("""UPDATE jobs SET seconds=seconds+?,cost=CASE WHEN ? IS NULL OR
-                (attempt>1 AND cost IS NULL) THEN NULL ELSE coalesce(cost,0)+? END,
-                started=NULL WHERE id=? AND attempt=?""",
-                (end-recorded,rate,seconds*float(rate or 0)/3600,key,attempt))
+            db.execute("""UPDATE jobs SET seconds=seconds+?,recorded_cost=?,cost=CASE WHEN ? IS NULL OR
+                (attempt>1 AND cost IS NULL) THEN NULL ELSE ? END,
+                started=NULL WHERE id=? AND attempt=? AND started IS NOT NULL""",
+                (end-recorded,estimate(end),rate,estimate(end),key,attempt))
             db.execute("""UPDATE jobs SET state=?,error=?,progress=? WHERE id=? AND attempt=?
                 AND state='running'""",('failed' if error else 'done',error,0 if error else 100,key,attempt))
 

@@ -46,6 +46,19 @@ class Engine(unittest.TestCase):
         self.client = TestClient(app)
         self.addCleanup(app.dependency_overrides.clear)
 
+    def test_recorded_cost_migration(self):
+        import sqlite3
+        from contextlib import closing
+        from service import database
+        with closing(sqlite3.connect(root()/'jobs.db')) as db, db:
+            db.execute('CREATE TABLE jobs(id TEXT PRIMARY KEY, cost REAL)')
+            db.execute("INSERT INTO jobs VALUES ('old',.42)")
+        for _ in range(2):
+            with database() as db:
+                row = db.execute("SELECT * FROM jobs WHERE id='old'").fetchone()
+                self.assertEqual(row['colour'],'white')
+                self.assertEqual(row['recorded_cost'],.42)
+
     def test_team_binding(self):
         app.dependency_overrides[owner] = lambda:'A'
         src = root()/'fixture.mp4'
@@ -130,6 +143,8 @@ with patch('pipeline.review_game',return_value=result):
         status = self.client.get(url).json()
         self.assertEqual(status['state'],'done',(folder/'worker.log').read_text())
         self.assertGreater(status['cost'],0)
+        self.assertAlmostEqual(status['cost'],status['seconds']/3600)
+        self.assertEqual(status['recorded_cost'],status['cost'])
         self.assertEqual(self.client.get(url+'/review.mp4').content[4:8],b'ftyp')
         mapping = self.client.get(url+'/sources.json').json()['frames']
         self.assertEqual([m['source_frame'] for m in mapping],[1,2,6])
@@ -177,16 +192,23 @@ with patch('pipeline.review_game',return_value=result):
         key = self.client.post('/jobs?number=19',content=b'0000ftypXXXX').json()['id']
         url = '/jobs/'+key
         self.assertEqual(claim()['attempt'],1)
+        from service import database
+        with database() as db:
+            db.execute("UPDATE jobs SET recorded_cost=.25,seconds=900 WHERE id=?",(key,))
         recover_interrupted()
         row = self.client.get(url).json()
         self.assertEqual(row['state'],'failed')
         self.assertIsNone(row['cost'])
+        self.assertEqual(row['recorded_cost'],.25)
         self.assertFalse(row['reel_available'])
         self.client.post(url+'/retry')
         job = claim()
         self.assertEqual(job['attempt'],2)
         process(job,[sys.executable,'-c','pass'])
         self.assertIsNone(self.client.get(url).json()['cost'])
+        saved = self.client.get('/jobs').json()['jobs'][0]
+        self.assertGreater(saved['recorded_cost'],.25)
+        self.assertAlmostEqual(saved['recorded_cost'],saved['seconds']/3600)
         with patch.dict(os.environ,PB_USD_HOUR='nan'):
             with self.assertRaises(ValueError):
                 hourly_rate()

@@ -140,7 +140,7 @@ async function init(){
     for(const row of history.jobs){
       if(!/^[a-f0-9]{32}$/.test(row.id))continue;
       $('history').hidden=false;
-      $('jobs').append(button((row.colour==='black'?'Black':row.colour==='maroon'?'Maroon':'White')+' #'+row.number+' · '+row.state+' · '+row.id.slice(0,6),()=>{
+      $('jobs').append(button((row.colour==='black'?'Black':row.colour==='maroon'?'Maroon':'White')+' #'+row.number+' · '+row.state+' · '+row.id.slice(0,6)+jobUsage(row),()=>{
         if(active)return;
         job=row.id;$('colour').value=row.colour==='black'?'Black':row.colour==='maroon'?'Maroon':'White';$('number').value=row.number;poll();
       }));
@@ -328,10 +328,20 @@ function chooseFiles(files){
   $('meta').textContent='Choose a different set';
   drawBatch();ready();
 }
+function jobUsage(row){
+  if(!Number.isFinite(row?.seconds)||!row.attempt)return '';
+  const partial=row.state==='running'||row.started!=null||!Number.isFinite(row.cost);
+  const usd=partial?row.recorded_cost:row.cost;
+  const estimate=Number.isFinite(usd)?
+    (partial?'partial estimate ':'estimate ')+(usd>0&&usd<.0001?'under US$0.0001':'US$'+usd.toFixed(4)):
+    'cost unavailable';
+  return ' · '+row.seconds.toFixed(1)+'s recorded · '+estimate+
+    (row.attempt>1?' across '+row.attempt+' attempts':'');
+}
 function drawBatch(){
   $('queueList').replaceChildren(...batch.map(item=>{
     const row=document.createElement('p');
-    row.textContent=item.sourceName+' · '+item.status+' ';
+    row.textContent=item.sourceName+' · '+item.status+(item.usage||'')+' ';
     if(!running){
       const box=document.createElement('input');
       box.maxLength=300;box.placeholder='What happens in this clip? (optional)';box.value=item.about||'';
@@ -410,6 +420,7 @@ async function checkBatchJob(item,current,notify){
   if(!item.privateJob)return pollSubmission(item.ticket,current,notify);
   const path='/engine/jobs/'+item.privateJob;
   const row=await (await request(path)).json();
+  item.usage=jobUsage(row);
   if(row.state==='running'||row.state==='queued'){
     notify(row.state+' · '+row.progress+'%');
     return {status:'IN_PROGRESS'};
@@ -749,16 +760,17 @@ async function poll(){
     const row=await (await request('/engine/jobs/'+job)).json();
     if(['running','queued'].includes(row.state)){
       $('cancel').hidden=false;$('progress').value=row.progress;
-      tell(row.state+' · '+row.progress+'% · '+Math.round(row.seconds)+'s recorded');
+      tell(row.state+' · '+row.progress+'%'+jobUsage(row));
       timer=setTimeout(poll,3000);return;
     }
     busy(false);
     if(row.state!=='done'){
-      $('retry').hidden=!online;tell('Analysis '+row.state+'. '+(row.error||''));return;
+      $('retry').hidden=!online;tell('Analysis '+row.state+'. '+(row.error||'')+jobUsage(row));return;
     }
     if(!digest)return tell('Select the original video, then open this job again.');
     const result=await (await request('/engine/jobs/'+job+'/studio.json')).json();
     review(result,row.reel_available);
+    if(lastR===result)$('summary').textContent+=jobUsage(row);
   }catch(e){busy(false);tell(e.message+' Reload to refresh recent analyses.');}
 }
 for(const action of ['cancel','retry'])$(action).onclick=async()=>{
