@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 moments.append(payload)
                 if payload["context"]["evidence"]["identity"].startswith("Automated"):
                     assert {4,24} <= {int(f["label"].split()[-1]) for f in payload["frames"]}
-                    return route.fulfill(json={"ok": True, "result": {"identity_supported":len(moments)==1,
+                    return route.fulfill(json={"ok": True, "result": {"identity_supported":True, "frame_refs":[1,6] if len(moments)==1 else [0,99],
                         "confidence":"high","what_he_does":"Candidate play."}})
                 return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
             if payload["mode"] == "evidence_report":
@@ -132,6 +132,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#autoStatus').textContent.startsWith('First pass complete')")
     assert len(moments)==2
     assert page.locator("#firstPass button").count()==1
+    assert "1 withheld for missing or invalid frame references" in page.inner_text("#autoStatus")
     assert page.is_disabled("#print") and not page.is_checked("#verified")
     assert not errors, errors
+    page.click("#firstPass button")
+    assert page.locator("#frameLinks button").count()==2
+    page.locator("#frameLinks button").last.click()
+    page.wait_for_function("document.querySelector('#video').paused && !document.querySelector('#video').seeking")
+    expected=(moments[0]["frames"][-1]["frame"]+.5)/moments[0]["context"]["evidence"]["fps"]
+    assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
     print("automatic review passed")

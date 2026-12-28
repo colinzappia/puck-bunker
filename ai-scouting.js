@@ -911,7 +911,7 @@ async function capture(clip,source=file,automatic=false){
       ctx.drawImage(src,0,0,canvas.width,canvas.height);
       ctx.strokeStyle='#ffd25e';ctx.lineWidth=2;
       ctx.beginPath();ctx.arc(pt.x*canvas.width,pt.y*canvas.height,canvas.width*.035,0,Math.PI*2);ctx.stroke();
-      frames.push({xy:[+pt.t.toFixed(3),+pt.x.toFixed(4),+pt.y.toFixed(4)],label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
+      frames.push({frame:pt.frame,xy:[+pt.t.toFixed(3),+pt.x.toFixed(4),+pt.y.toFixed(4)],label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
     }
     return frames;
   }finally{
@@ -943,7 +943,7 @@ async function writeFirstPass(){
     return;
   }
   const version=revision;
-  let done=0;
+  let done=0,uncertain=0,uncited=0;
   drafting=true;draftControls();
   $('stopDrafts').hidden=false;
   try{
@@ -951,11 +951,16 @@ async function writeFirstPass(){
       if(version!==revision)break;
       status.textContent='Writing scouting observations · '+(i+1)+' of '+queue.length;
       if(!await draftClip(entry.clip,()=>revision===version,entry))break;
-      if(entry.clip.automatic)done++;
+      if(entry.clip.withheld==='identity')uncertain++;
+      else if(entry.clip.withheld==='citations')uncited++;
+      else if(entry.clip.automatic)done++;
       update();
     }
     status.textContent=(revision===version?'First pass complete. ':'Stopped. ')+done+
-      ' of '+queue.length+' observations drafted. '+(done?'Check each linked play before approval.':'No usable draft returned.');
+      ' of '+queue.length+' observations drafted. '+
+      (uncertain?uncertain+' withheld for uncertain identity or low confidence. ':'')+
+      (uncited?uncited+' withheld for missing or invalid frame references. ':'')+
+      (done?'Check each linked play before approval.':'No usable draft returned.');
   }catch(e){
     status.textContent=done+' drafts saved. Writing stopped. '+e.message;
   }finally{
@@ -979,6 +984,12 @@ function showFirstPass(){
     list.append(row);
   }
 }
+function citedFrames(refs,frames){
+  if(!Array.isArray(refs)||refs.length>frames.length||
+     refs.some(i=>!Number.isInteger(i)||i<1||i>frames.length))return [];
+  const unique=[...new Set(refs)].sort((a,b)=>a-b);
+  return unique.length>=2?unique.map(i=>frames[i-1].frame):[];
+}
 async function draftClip(clip,current,{described='',about='',source=file,name='Source video',automatic=false}={}){
     const frames=await capture(clip,source,automatic);
     if(!current())return false;
@@ -990,9 +1001,16 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
       ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
-    if(automatic&&(result.identity_supported!==true||!['high','medium'].includes(result.confidence)))return true;
+    const citations=automatic?citedFrames(result.frame_refs,frames):[];
+    clip.withheld=null;
+    if(automatic){
+      if(result.identity_supported!==true||!['high','medium'].includes(result.confidence))clip.withheld='identity';
+      else if(!citations.length)clip.withheld='citations';
+      if(clip.withheld)return true;
+    }
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
-    if(automatic)clip.automatic=true;
+    clip.citations=citations;
+    clip.automatic=automatic;
     clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
       .filter(x=>typeof x==='string'&&x.trim()).join(' ').slice(0,800);
     clip.detail=[result.suggested_tag,result.suggested_category,result.confidence,result.identity_check,
@@ -1068,6 +1086,19 @@ function update(){
   showFirstPass();
   draftControls();
   $('detail').textContent=selected.detail||'';
+  const links=$('frameLinks');
+  links.replaceChildren();
+  if(selected.citations?.length&&selected.state!=='Rejected'){
+    links.append('Draft evidence ');
+    for(const frame of selected.citations){
+      const time=frame/selected.fps;
+      links.append(button(time.toFixed(3)+'s',()=>{
+        video.pause();
+        continuous=false;
+        video.currentTime=(frame+.5)/selected.fps;
+      }));
+    }
+  }
   $('decision').textContent=selected.state;
   $('editSequence').disabled=selected.state==='Rejected';
   syncPanel();
@@ -1185,7 +1216,7 @@ function addMark(t,x,y){
   else clip.points.splice(at,0,point);
   clip.start=Math.min(clip.start,point.t);
   clip.end=Math.max(clip.end,(frame+1)/fps);
-  clip.state='Pending';clip.detail='';
+  clip.state='Pending';clip.detail='';clip.citations=[];
   clips.sort((a,b)=>a.start-b.start);
   $('clips').replaceChildren(...clips.map((c,i)=>button(clock(c.start),()=>select(i,true))));
   changed();

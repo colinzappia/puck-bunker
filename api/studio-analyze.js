@@ -228,7 +228,7 @@ module.exports = async (req, res) => {
         type: "text",
         text:
           (ctx.evidence?.identity==="Automated candidate, not scout verified" ?
-            "Return the boolean identity_supported alongside the following JSON fields.\n" :
+            "Return the boolean identity_supported and frame_refs alongside the following JSON fields. frame_refs must be an array of one-based supplied Frame indices supporting the visible action. Cite every substantive observation, using at least two distinct frames for a sequence. Do not use source frame numbers or seconds as indices. If evidence is insufficient, return an empty array and identity_supported false.\n" :
             "Write a draft observation as one JSON object with exactly these keys:\n") +
           '{"identity_check": "can you see the number / is the circled skater clearly the player? one sentence",' +
           ' "what_he_does": "2-3 sentences, only what is visible",' +
