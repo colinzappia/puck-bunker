@@ -320,7 +320,10 @@ function chooseFiles(files){
   file=digest=archive=fileError=null;
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();video.hidden=true;
   $('file').value='';
-  batch=list.map(original=>({original,status:'Waiting'}));
+  // Report prompts retain only the first 100 characters of each clip name.
+  const distinguish=new Set(list.map(f=>f.name.trim().slice(0,100).toLowerCase())).size<list.length;
+  batch=list.map((original,index)=>({original,status:'Waiting',
+    sourceName:distinguish?'Clip '+(index+1)+' · '+original.name:original.name}));
   $('filename').textContent=batch.length+' clips selected';
   $('meta').textContent='Choose a different set';
   drawBatch();ready();
@@ -328,11 +331,11 @@ function chooseFiles(files){
 function drawBatch(){
   $('queueList').replaceChildren(...batch.map(item=>{
     const row=document.createElement('p');
-    row.textContent=item.original.name+' · '+item.status+' ';
+    row.textContent=item.sourceName+' · '+item.status+' ';
     if(!running){
       const box=document.createElement('input');
       box.maxLength=300;box.placeholder='What happens in this clip? (optional)';box.value=item.about||'';
-      box.setAttribute('aria-label','What happens in '+item.original.name);
+      box.setAttribute('aria-label','What happens in '+item.sourceName);
       box.oninput=()=>{item.about=box.value;};
       row.append(box,' ');
     }
@@ -357,7 +360,7 @@ function openItem(item){
   video.src=URL.createObjectURL(file);video.hidden=false;
   job=item.privateJob||null;
   review(item.analysis,!!gpuReel||!!item.privateReel);
-  $('title').textContent+=' · '+item.original.name;
+  $('title').textContent+=' · '+item.sourceName;
   if(item.index>0)select(item.index,false);
   drawBatch();
 }
@@ -988,7 +991,11 @@ function changed(){
 }
 function sources(){
   if(!batch.length)return [{name:file?.name||'Source video',clips:clips||[],item:null}];
-  return batch.filter(i=>i.analysis).map(i=>({name:i.original.name,clips:i===viewing?clips:(i.notes||[]),item:i}));
+  return batch.filter(i=>i.analysis).map(i=>({name:i.sourceName,clips:i===viewing?clips:(i.notes||[]),item:i}));
+}
+function reportTime(seconds){
+  const ms=Math.round(seconds*1000);
+  return clock(ms/1000)+(ms%1000?'.'+String(ms%1000).padStart(3,'0'):'');
 }
 function approvedAll(){
   const out=[];
@@ -996,7 +1003,7 @@ function approvedAll(){
   return out;
 }
 function aboutNow(){return viewing?viewing.about||'':$('about').value.trim();}
-function nameNow(){return viewing?viewing.original.name:file?.name||'Source video';}
+function nameNow(){return viewing?viewing.sourceName:file?.name||'Source video';}
 function batchCandidates(){
   const out=[];
   for(const s of sources())for(const c of s.clips)
@@ -1263,7 +1270,7 @@ $('compose').onclick=async()=>{
       for(const ref of claim.refs){
         const entry=approved[ref-1];
         if(!Number.isInteger(ref)||!entry)throw Error('Invalid source reference.');
-        p.append(button((names.size>1?entry.name+' · ':'')+clock(entry.clip.start)+' – '+clock(entry.clip.end),()=>goTo(entry,true)));
+        p.append(button((names.size>1?entry.name+' · ':'')+reportTime(entry.clip.start)+' – '+reportTime(entry.clip.end),()=>goTo(entry,true)));
       }
       fragment.append(p);
     }
@@ -1307,7 +1314,7 @@ function update(){
   const many=new Set(all.map(e=>e.name)).size>1;
   for(const e of all){
     const p=document.createElement('p');
-    p.append(button((many?e.name+' · ':'')+clock(e.clip.start)+' – '+clock(e.clip.end),()=>goTo(e,true)),'  '+e.clip.text);
+    p.append(button((many?e.name+' · ':'')+reportTime(e.clip.start)+' – '+reportTime(e.clip.end),()=>goTo(e,true)),'  '+e.clip.text);
     $('report').append(p);
   }
   drawOverview();
@@ -1366,6 +1373,12 @@ function drawOverview(){
   $('overview').replaceChildren(...rows);
 }
 $('verified').onchange=$('note').oninput=()=>{
+  if(selected.text!==$('note').value){
+    selected.citations=[];
+    selected.automatic=false;
+    selected.detail='';
+    selected.withheld=selected.skipped=null;
+  }
   video.pause();changed();selected.text=$('note').value;selected.verified=$('verified').checked;selected.state='Pending';update();
 };
 $('approve').onclick=()=>{changed();selected.state='Approved';update();};
@@ -1375,7 +1388,7 @@ $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be los
 $('save').onclick=async()=>{
   try{
     const url=URL.createObjectURL(gpuReel||await (await request('/engine/jobs/'+job+'/review.mp4')).blob());
-    const a=document.createElement('a');a.href=url;a.download=(viewing?viewing.original.name.slice(0,-4)+'-':'')+colour()+'-'+$('number').value+'.mp4';a.click();
+    const a=document.createElement('a');a.href=url;a.download=(viewing?viewing.sourceName.slice(0,-4)+'-':'')+colour()+'-'+$('number').value+'.mp4';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$('decision').textContent=e.message;}
 };

@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.locator("#claims button").count() == 2
     # The report survives switching clips, and its buttons open the right clip.
     page.locator("#claims button").nth(1).click()
-    page.wait_for_function("viewing!==null")
+    page.wait_for_function("viewing===batch[1]")
     assert page.is_visible("#claims") and "One summary." in page.inner_text("#claims")
     # A change clears the stale report.
     page.click("#reject")
@@ -127,13 +127,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     uploads.clear()
     moments.clear()
     page.fill("#number","22")
-    page.set_input_files("#file",clips)
+    page.set_input_files("#file",[dict(name="game.mp4",mimeType="video/mp4",buffer=c.read_bytes()) for c in clips])
     page.click("#start")
     assert not page.is_checked("#autoWrite")
     page.check("#autoWrite")
     page.click('#confirmAnalysis button[value="send"]')
     page.wait_for_function("document.querySelector('#autoStatus').textContent.startsWith('First pass complete')")
     assert len(moments)==2
+    assert [m["context"]["clip"] for m in moments]==["Clip 1 · game.mp4","Clip 2 · game.mp4"]
+    assert page.evaluate("reportTime(59.9998)")=="1:00"
+    assert page.evaluate("reportTime(1.125)")=="0:01.125"
     for moment in moments:
         assert [f["frame"] for f in moment["frames"] if "candidate jersey read" in f["label"]]==[4,24]
     assert page.locator("#firstPass button").count()==1
@@ -146,6 +149,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#video').paused && !document.querySelector('#video').seeking")
     expected=(moments[0]["frames"][-1]["frame"]+.5)/moments[0]["context"]["evidence"]["fps"]
     assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
+    page.fill("#note","Scout correction")
+    assert page.locator("#frameLinks button").count()==0
+    assert not page.evaluate("selected.automatic")
+    assert page.is_disabled("#print")
+    page.click("#lookRight")
+    page.wait_for_function("viewing===batch[1]")
+    page.fill("#note","Second observation")
+    page.click("#lookRight")
+    page.click("#compose")
+    page.wait_for_selector("#claims button")
+    assert [m["text"] for m in reports[-1]["moments"]]==["Scout correction","Second observation"]
+    for i in range(2):
+        link=page.locator("#claims button").nth(i)
+        assert f"Clip {i+1} · game.mp4" in link.inner_text()
+        assert "0:01.500" in link.inner_text()
+        link.click()
+        page.wait_for_function(f"viewing===batch[{i}]")
+    page.fill("#note","New correction")
+    assert page.is_hidden("#claims")
     # Replay the timing of the white 22 return with three recovered detections.
     page.evaluate("""async () => {
       const points=Array.from({length:19},(_,frame)=>({frame,track_id:1,x:.5,y:.5,
