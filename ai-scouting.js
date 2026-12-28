@@ -118,6 +118,7 @@ async function init(){
     const history=access.serverless ? {enabled:true,jobs:[]} : await (await request('/engine/jobs')).json();
     online=history.enabled===true;
     $('file').multiple=!!access.serverless;
+    $('whiteRate').textContent=String(whiteRate());
     const maroon=access.serverless ? access.maroon===true : history.maroon===true;
     if (maroon || history.jobs.some(row=>row.colour==='maroon')) {
       addColour('Maroon');
@@ -162,6 +163,9 @@ async function init(){
   installDraftChoice();
   $('workspace').hidden=false;
   ready();
+}
+function whiteRate(){
+  return access?.whiteSampleRate===10?10:5;
 }
 function sampleWhite(){
   return colour()==='white'&&$('sampleWhite').checked;
@@ -365,7 +369,7 @@ async function prepareItem(original){
     if(!(probe.duration>0&&probe.duration<=30))throw Error('Trim to 30 seconds or less first');
     if(original.size<=3000000)return original;
     const {prepareClip}=await import('./studio-clip.js');
-    return await prepareClip(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite());
+    return await prepareClip(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite(),whiteRate());
   }finally{URL.revokeObjectURL(url);}
 }
 function noMatch(){
@@ -545,7 +549,7 @@ async function submitClip(){
   }
   const dialog=$('confirmAnalysis');
   if(dialog.open)return;
-  $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use 5 fps.':'');
+  $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use '+whiteRate()+' fps.':'');
   $('autoOption').hidden=!access.drafts;
   $('autoWrite').checked=access.drafts===true&&!!$('includeDraft')?.checked;
   $('autoCost').textContent=access.drafts?'Optional writing sends up to six marked frames per play to Claude. Up to '+(3*(batch.length||1))+' paid requests, at most three per clip. No play descriptions needed.':'Tracking only. Claude writing is unavailable.';
@@ -657,7 +661,7 @@ async function makeCopy(){
     copy=await prepareClip(file,a,seconds,n=>{
       $('progress').value=n;
       tell('Preparing clip on this device · '+n+'%');
-    },preparing.signal,sampleWhite());
+    },preparing.signal,sampleWhite(),whiteRate());
     if(preparing.signal.aborted)copy=null;
   }catch(e){problem=e.message;}
   finally{preparing=null;$('cancel').hidden=true;busy(false);}

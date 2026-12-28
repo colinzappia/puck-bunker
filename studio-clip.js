@@ -1,7 +1,7 @@
 // Local, silent, constant-rate analysis copy. Never send the original oversized file.
 import {Muxer,ArrayBufferTarget} from './vendor/mp4-muxer/index.js';
 
-export async function prepareClip(file, start, duration, progress, signal, white=false){
+export async function prepareClip(file, start, duration, progress, signal, white=false, sampleRate=5){
   if(!window.VideoEncoder || !window.VideoFrame)
     throw Error('Local compression needs a browser with video encoding. Try desktop Chrome or choose an MP4 under 3 MB.');
   const src=document.createElement('video');
@@ -30,7 +30,7 @@ export async function prepareClip(file, start, duration, progress, signal, white
     const loaded=wait('loadeddata');
     src.src=url;
     await loaded;
-    const fps=white ? 5 : 30;
+    const fps=white ? (sampleRate===10?10:5) : 30;
     const scale=Math.min(1,(white?960:1280)/src.videoWidth,(white?540:720)/src.videoHeight);
     const width=2*Math.round(src.videoWidth*scale/2), height=2*Math.round(src.videoHeight*scale/2);
     const frames=Math.floor(Math.min(30,duration,src.duration-start)*fps);
@@ -49,12 +49,14 @@ export async function prepareClip(file, start, duration, progress, signal, white
     for(let i=0;i<frames;i++){
       if(signal.aborted)throw Error('Preparation cancelled. Nothing uploaded.');
       if(failure)throw failure;
-      const time=start+i/fps;
-      if(time>0){
-        const seeked=wait('seeked');
-        src.currentTime=time;
-        await seeked;
-      }
+      // loadeddata can fire before the first frame is drawable. Seek just
+      // inside the sample, including frame zero, to avoid boundary rounding.
+      const time=start+i/fps+.001;
+      const seeked=wait('seeked');
+      src.currentTime=time;
+      await seeked;
+      if(src.seeking||src.readyState<2||Math.abs(src.currentTime-time)>.5/fps)
+        throw Error('Cannot confirm clip timing. Choose another MP4.');
       ctx.drawImage(src,0,0,width,height);
       const timestamp=Math.round(i*1e6/fps);
       const frame=new VideoFrame(canvas,{timestamp,duration:Math.round((i+1)*1e6/fps)-timestamp});

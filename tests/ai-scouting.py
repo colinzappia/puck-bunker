@@ -1,9 +1,10 @@
 """Offline admin portal tests. Optional original Ottawa period for saved results."""
 
-import sys, re, subprocess, tempfile, base64, json
+import os, sys, re, subprocess, tempfile, base64, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+white_rate = 10 if os.getenv("STUDIO_WHITE_SAMPLE_FPS")=="10" else 5
 sealed = re.search('sealed:"([^"]+)"', Path("api/studio-analyze.js").read_text())[1]
 black_sealed = re.search('oshawa:.*?sealed: "([^"]+)"', Path("api/studio-analyze.js").read_text())[1]
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -105,7 +106,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     status=403 if mode == "denied" else 200,
                     json={
                         "admin": True, "drafts":mode in ("resume","batch"),
-                        "serverless": mode in ("queue","multi"),
+                        "serverless": mode in ("queue","multi"), "whiteSampleRate":white_rate,
                         "maroon": mode == "queue" and maroon,
                         "dedicatedWorker": mode in ("online","resume","batch"),
                         "oshawa": {"bytes":852728953,"number":"12","sealed":black_sealed},
@@ -176,8 +177,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.set_input_files("#file",files)
                 page.click("#options summary")
                 assert not page.is_checked("#sampleWhite")
+                assert page.inner_text("#whiteRate")==str(white_rate)
                 page.check("#sampleWhite")
                 page.click("#start")
+                assert f"{white_rate} fps" in page.inner_text("#confirmTarget")
                 assert "4 paid jobs" in page.inner_text("#confirmTarget") and not uploads
                 page.click('button[value="send"]')
                 page.wait_for_selector("#results")
@@ -188,7 +191,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 compressed=Path(tmp)/"white.mp4"
                 compressed.write_bytes(uploads[-1])
                 assert subprocess.check_output(["ffprobe","-v","error","-select_streams","v",
-                    "-show_entries","stream=avg_frame_rate","-of","csv=p=0",str(compressed)]).strip()==b"5/1"
+                    "-show_entries","stream=avg_frame_rate","-of","csv=p=0",str(compressed)]).strip()==f"{white_rate}/1".encode()
                 assert "No confirmed matches" in page.inner_text("#queueList")
                 assert "Duplicate skipped" in page.inner_text("#queueList")
                 page.fill("#note","Keep this")

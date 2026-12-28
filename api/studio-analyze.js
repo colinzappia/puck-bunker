@@ -183,6 +183,7 @@ module.exports = async (req, res) => {
       const drafts = process.env.STUDIO_BETA_DRAFTS === "1" && !!process.env.ANTHROPIC_API_KEY;
       // Existing review encrypted with the original video's Studio digest.
       if (body.mode === "engine_access") return send(res,200,{admin:true,drafts,serverless:serverlessReady(),
+        whiteSampleRate:process.env.STUDIO_WHITE_SAMPLE_FPS==="10"?10:5,
         blackGold:serverlessReady() && process.env.STUDIO_SERVERLESS_BLACK_GOLD==="1",
         maroon:serverlessReady() && process.env.STUDIO_SERVERLESS_MAROON==="1",
         dedicatedWorker:process.env.STUDIO_DEDICATED_WORKER === "1",

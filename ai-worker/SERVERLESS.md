@@ -53,3 +53,26 @@ Recovery is unavailable without session storage or a returned ticket.
 Closing the tab, changing browsers or exceeding the lookup window can lose
 access. Check the provider before authorizing another submission. This
 feature does not persist video, reports, notes or consent to new charges.
+
+### Matching local samples to detector cadence
+
+The optional white-jersey compression checkbox still uses 5 fps unless the
+Studio API environment sets STUDIO_WHITE_SAMPLE_FPS=10. For a private trial
+with PB_CONTINUITY=1 on the worker, set the API option to 10 to preserve
+ten distinct samples per second when available. Changing the API option
+does not enable the worker experiment. The unchecked path remains 30 fps.
+Original short files within the size limit bypass compression. An input
+already sampled at 5 fps cannot regain missing frames by re-encoding.
+
+For an offline timing regression test with Chromium, Playwright, NumPy and
+OpenCV available, run from the repository root with private 10 fps clips
+of 30 seconds or less.
+
+```sh
+python tests/studio-compression.py "$WHITE19" "$WHITE22"
+STUDIO_WHITE_SAMPLE_FPS=10 python tests/ai-scouting.py
+```
+
+The timing check compares each decoded copy frame to its source sample.
+It catches blank starts and major seek errors. It does not measure jersey
+readability or tracking accuracy. No file is submitted to a worker.
