@@ -19,6 +19,7 @@ canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-actio
 <label id="reuse">Reuse locked visibility <input type="file" id="visibility" accept=".json"></label>
 <label>Reviewer <input id="name" autocomplete="off"></label></p>
 <script>
+const images=__IMAGES__;
 const {predictions,...meta}=__DATA__;
 const el=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
 const all=Array.from({length:Math.ceil(meta.frames/meta.stride)},(_,i)=>i*meta.stride);
@@ -62,7 +63,7 @@ function show(){
     }
   };
   pic.onerror=()=>{if(image===pic)el('status').textContent='Missing frame '+f};
-  pic.src=f+'.jpg';
+  pic.src=images[f]||f+'.jpg';
 }
 function record(value){
   if(!ready)return;

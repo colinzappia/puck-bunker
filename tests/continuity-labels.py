@@ -57,5 +57,21 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     assert review['source_key']==meta['source_key']
     assert review['prediction_sha256']==prediction_digest(result)
     assert audit(result,review)['correct']==1
+    standalone=root/'private.html'
+    prepare(video,result,standalone,standalone=True)
+    offline=browser.new_page()
+    offline.context.set_offline(True)
+    offline.set_content(standalone.read_text())
+    offline.wait_for_function('ready')
+    assert offline.evaluate('!locked && !Object.keys(targets).length && canvas.width===96')
+    assert not offline.get_by_role('button',name='target',exact=True).count()
+    offline.click('#next')
+    offline.wait_for_function('ready && current()===1')
+    assert offline.is_disabled('#finish')
+    with offline.expect_download() as snapshot:
+        offline.click('#save')
+    saved=json.loads(snapshot.value.path().read_text())
+    assert saved['targets']==saved['identities']=={}
+    assert 'images' not in saved and 'predictions' not in saved
     browser.close()
     print('Visibility reuse, source checks and fresh identity review passed')
