@@ -76,3 +76,25 @@ STUDIO_WHITE_SAMPLE_FPS=10 python tests/ai-scouting.py
 The timing check compares each decoded copy frame to its source sample.
 It catches blank starts and major seek errors. It does not measure jersey
 readability or tracking accuracy. No file is submitted to a worker.
+
+### Compare tracking before and after compression
+
+Use a private 10 Hz source clip up to 30 seconds long. Set PRIVATE to a new
+path outside the site and repository. Keep both videos and run folders
+together. The following commands run Chromium and local CPU inference only.
+
+```sh
+umask 077
+python tests/studio-compression.py "$VIDEO" --keep "$PRIVATE"
+python ai-worker/broadcast.py "$VIDEO" "$PRIVATE/source" --number "$NUMBER" --weights "$PERSON" --ocr "$OCR" --continuity
+python ai-worker/broadcast.py "$PRIVATE/10.mp4" "$PRIVATE/copy" --number "$NUMBER" --weights "$PERSON" --ocr "$OCR" --continuity
+python ai-worker/compression_audit.py "$VIDEO" "$PRIVATE/source" "$PRIVATE/10.mp4" "$PRIVATE/copy"
+```
+
+The audit checks run fingerprints and per-frame visual alignment, then lists
+inclusive frame ranges with lost, added or shifted markers. A shift means
+the centres differ by more than 40 percent of the shorter player box height,
+accounting for image aspect ratio. This is a review threshold. A shifted
+box can be a different skater or a change of pose or detection size.
+Neither run establishes identity accuracy. For the human benchmark use
+the same original footage and the independent review workflow in V2.md.

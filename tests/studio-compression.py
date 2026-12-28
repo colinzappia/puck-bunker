@@ -1,6 +1,6 @@
 """Offline WebCodecs timing check. Supply silent 10 Hz test clips up to 30 s."""
 import base64
-import sys
+import argparse
 import tempfile
 from pathlib import Path
 
@@ -56,14 +56,20 @@ def serve(route):
 
 
 if __name__=='__main__':
-    if len(sys.argv)<2:
-        raise SystemExit('Supply one or more short 10 Hz MP4s')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('clips',nargs='+',type=Path)
+    parser.add_argument('--keep',type=Path,help='New private directory for one source and both encoded copies')
+    args = parser.parse_args()
+    if args.keep and len(args.clips)!=1:
+        parser.error('Use one source with --keep')
+    if args.keep:
+        args.keep.mkdir(mode=0o700,exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path='/usr/bin/chromium')
         page=browser.new_page()
         page.route('**/*',serve)
         page.goto('https://test.local/test')
-        for path in sys.argv[1:]:
+        for path in args.clips:
             for rate in (5,10):
-                check(page,Path(path),Path(tmp),rate)
+                check(page,path,args.keep or Path(tmp),rate)
         browser.close()
