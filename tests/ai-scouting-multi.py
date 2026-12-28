@@ -41,7 +41,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 # Both clips are tracked for the first 1.5 seconds only.
                 return route.fulfill(json={"status": "COMPLETED", "analysis": dict(
                     source_key=key, size=len(raw), number="22", fps=30, frames=120, ocr_frames=[4,24],
-                    points=[dict(frame=i, track_id=1, x=0.5, y=0.5) for i in range(45)])})
+                    review_cues=[dict(kind="possible_blue_line_crossing",track_id=tid,start_frame=12,end_frame=15) for tid in (2,1)],
+                    points=[dict(frame=i, track_id=1, x=0.5, y=0.5,source="detector") for i in range(45)])})
             if payload["mode"] == "moment":
                 moments.append(payload)
                 if payload["context"]["evidence"]["identity"].startswith("Automated"):
@@ -138,6 +139,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.evaluate("reportTime(59.9998)")=="1:00"
     assert page.evaluate("reportTime(1.125)")=="0:01.125"
     for moment in moments:
+        assert [f["frame"] for f in moment["frames"]]==[0,4,12,15,24,44]
+        assert "possible_blue_line_crossing" not in str(moment["context"])
         assert [f["frame"] for f in moment["frames"] if "candidate jersey read" in f["label"]]==[4,24]
     assert page.locator("#firstPass button").count()==1
     assert "1 withheld for missing or invalid frame references" in page.inner_text("#autoStatus")

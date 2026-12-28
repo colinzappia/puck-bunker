@@ -818,29 +818,39 @@ function buildClips(r){
     out.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
+  for(const clip of out)clip.rinkWindows=rinkWindows(r,clip);
   return out;
+}
+function rinkWindows(result,clip){
+  if(!Array.isArray(result.review_cues)||result.frames/result.fps>30)return [];
+  const windows=[];
+  for(const cue of result.review_cues.slice(0,12)){
+    if(cue?.kind!=='possible_blue_line_crossing'||!Number.isInteger(cue.track_id))continue;
+    const {start_frame:a,end_frame:b}=cue;
+    if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a||b>=result.frames||
+       b-a>.31*result.fps||windows.some(pair=>pair[1]===b))continue;
+    const span=clip.points.filter(p=>p.frame>=a&&p.frame<=b);
+    if(span[0]?.frame!==a||span.at(-1)?.frame!==b||
+       span[0].source!=='detector'||span.at(-1).source!=='detector'||
+       span.some(p=>p.track_id!==cue.track_id||p.source==='scout_mark'))continue;
+    windows.push([a,b]);
+  }
+  return windows;
 }
 function showRinkCues(result){
   const list=$('rinkCues');
   list.hidden=true;
   list.replaceChildren();
-  if(!Array.isArray(result.review_cues)||result.frames/result.fps>30)return;
-  const seen=new Set();
-  for(const cue of result.review_cues.slice(0,12)){
-    if(cue?.kind!=='possible_blue_line_crossing'||!Number.isInteger(cue.track_id))continue;
-    const {start_frame:a,end_frame:b}=cue;
-    if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a||b>=result.frames||
-       b-a>.31*result.fps||seen.has(b))continue;
-    const index=clips.findIndex(c=>c.state!=='Rejected'&&
-      [a,b].every(f=>c.points.some(p=>p.frame===f&&p.track_id===cue.track_id&&p.source==='detector')));
-    if(index<0)continue;
-    seen.add(b);
-    list.append(button('Possible blue-line crossing · '+(b/result.fps).toFixed(2)+'s',()=>{
-      select(index,false,false,true);
-      video.currentTime=(b+.5)/result.fps;
-      video.scrollIntoView({block:'center'});
-    }));
-    list.hidden=false;
+  for(const [index,clip] of clips.entries()){
+    if(clip.state==='Rejected')continue;
+    for(const [,b] of rinkWindows(result,clip)){
+      list.append(button('Possible blue-line crossing · '+(b/result.fps).toFixed(2)+'s',()=>{
+        select(index,false,false,true);
+        video.currentTime=(b+.5)/result.fps;
+        video.scrollIntoView({block:'center'});
+      }));
+      list.hidden=false;
+    }
   }
   if(!list.hidden){
     const hint=document.createElement('small');
@@ -1046,6 +1056,34 @@ async function claude(mode,fields){
   if(!row.ok||!row.result)throw Error('No usable draft returned.');
   return row.result;
 }
+function evidenceIndices(clip,automatic,n){
+  const indices=new Set([0,clip.points.length-1]);
+  if(automatic){
+    const hits=clip.points.map((p,i)=>directRead(p)?i:-1).filter(i=>i>=0);
+    if(hits.length<2)throw Error('Missing direct jersey evidence.');
+    indices.add(hits[0]);indices.add(hits.at(-1));
+    // Supply the before and after views without suggesting an event to Claude.
+    for(const pair of clip.rinkWindows||[]){
+      const positions=pair.map(f=>clip.points.findIndex(p=>p.frame===f&&p.source==='detector'));
+      if(positions.includes(-1)||new Set([...indices,...positions]).size>n)continue;
+      for(const i of positions)indices.add(i);
+      break;
+    }
+  }
+  if(!automatic&&n>1){
+    for(let i=1;i<n-1;i++)indices.add(Math.round(i*(clip.points.length-1)/(n-1)));
+  }
+  while(indices.size<n){
+    const sorted=[...indices].sort((a,b)=>a-b);
+    let gap=0,mid;
+    for(let j=1;j<sorted.length;j++){
+      const size=sorted[j]-sorted[j-1];
+      if(size>gap){gap=size;mid=sorted[j-1]+Math.floor(size/2);}
+    }
+    indices.add(mid);
+  }
+  return [...indices].sort((a,b)=>a-b);
+}
 async function capture(clip,source=file,automatic=false){
   const src=document.createElement('video'), canvas=document.createElement('canvas');
   const url=URL.createObjectURL(source);
@@ -1067,24 +1105,7 @@ async function capture(clip,source=file,automatic=false){
     const scale=Math.min(1,960/src.videoWidth,720/src.videoHeight);
     canvas.width=Math.round(src.videoWidth*scale);canvas.height=Math.round(src.videoHeight*scale);
     const ctx=canvas.getContext('2d'), frames=[], n=Math.min(6,clip.points.length);
-    const indices=new Set([0,clip.points.length-1]);
-    if(automatic){
-      const hits=clip.points.map((p,i)=>directRead(p)?i:-1).filter(i=>i>=0);
-      indices.add(hits[0]);indices.add(hits.at(-1));
-    }
-    if(!automatic&&n>1){
-      for(let i=1;i<n-1;i++)indices.add(Math.round(i*(clip.points.length-1)/(n-1)));
-    }
-    while(indices.size<n){
-      const sorted=[...indices].sort((a,b)=>a-b);
-      let gap=0,mid;
-      for(let j=1;j<sorted.length;j++){
-        const size=sorted[j]-sorted[j-1];
-        if(size>gap){gap=size;mid=sorted[j-1]+Math.floor(size/2);}
-      }
-      indices.add(mid);
-    }
-    for(const i of [...indices].sort((a,b)=>a-b)){
+    for(const i of evidenceIndices(clip,automatic,n)){
       const pt=clip.points[i];
       const seek=waitFor('seeked');
       src.currentTime=(pt.frame+.5)/clip.fps;
