@@ -87,6 +87,8 @@ class Corpus(TestCase):
             summarize([a,a])
         with self.assertRaises(ValueError):
             summarize([(a[0],dict(a[1],source_key='wrong'))])
+        with self.assertRaises(ValueError):
+            summarize([(a[0],dict(a[1],colour='black'))])
         b[0]['stride']=2
         with self.assertRaises(ValueError):
             summarize([a,b])
@@ -116,6 +118,23 @@ class Corpus(TestCase):
                 (folder/'manifest.json').write_text(json.dumps(manifest))
                 (root/(i+'.json')).write_text(json.dumps(labels))
             self.assertFalse(evaluate(keys,root,root)['threshold_comparison'])
+            from joseph import compare
+            import shutil
+            trial = root/'trial'
+            shutil.copytree(root,trial)
+            result['points'].append(dict(frame=1,x=.5,y=.5))
+            labels.update(identities={'0':'teammate','1':'target'},
+                          prediction_sha256=prediction_digest(result))
+            (trial/i/'studio.json').write_text(json.dumps(result))
+            (trial/(i+'.json')).write_text(json.dumps(labels))
+            paired = compare(keys,root,root,trial,trial)
+            self.assertEqual(paired['baseline']['coverage'],paired['trial']['coverage'])
+            self.assertEqual((paired['gained'],paired['lost'],paired['new_errors']),(1,1,1))
+            self.assertEqual(paired['changes'][-1]['longest_visible_gap_seconds'],.02)
+            labels['targets']['0'] = None
+            (trial/(i+'.json')).write_text(json.dumps(labels))
+            with self.assertRaisesRegex(ValueError,'Different visibility'):
+                compare(keys,root,root,trial,trial)
             manifest['stride'] = 2
             (folder/'manifest.json').write_text(json.dumps(manifest))
             with self.assertRaises(ValueError):

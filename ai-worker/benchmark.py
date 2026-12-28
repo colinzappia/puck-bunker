@@ -24,7 +24,8 @@ def summarize(pairs, *, black_number=None):
                     or result['number'] != black_number or result.get('colour') != 'black'
                     or labels.get('colour') != 'black' or labels.get('source_key') != key):
                 raise ValueError("Expected matching black jersey, source and exhaustive timeline")
-        elif (result['stride']!=1 or result['number']!='19' or
+        elif (result.get('colour','white')!='white' or labels.get('colour','white')!='white'
+                or result['stride']!=1 or result['number']!='19' or
                 result['method'] not in ('white_blue_v1','blue_white_19','broadcast_white_v2')):
             raise ValueError('Expected exhaustive white 19 results')
         sources.add(key)

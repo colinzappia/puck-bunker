@@ -52,6 +52,40 @@ def evaluate(keys,runs,labels):
     return report
 
 
+
+def compare(keys, baseline, baseline_labels, trial, trial_labels):
+    """Score paired human reviews and expose regressions hidden by pooled rates."""
+    before = evaluate(keys, baseline, baseline_labels)
+    after = evaluate(keys, trial, trial_labels)
+    changes = []
+    for clip in IDS:
+        old = load(baseline_labels/(clip+'.json'))
+        new = load(trial_labels/(clip+'.json'))
+        if any(old[k]!=new[k] for k in ('frames','fps','targets')):
+            raise ValueError('Different visibility reference for '+clip)
+        earlier, later = old['identities'], new['identities']
+        gained, lost, introduced, removed = [], [], [], []
+        longest = run = 0
+        for i in range(new['frames']):
+            key = str(i)
+            a,b = earlier.get(key), later.get(key)
+            if a!='target' and b=='target':
+                gained.append(i)
+            if a=='target' and b!='target':
+                lost.append(i)
+            if b not in (None,'target') and a in (None,'target'):
+                introduced.append(dict(frame=i,identity=b))
+            if a not in (None,'target') and b in (None,'target'):
+                removed.append(i)
+            run = run+1 if new['targets'][key] and b!='target' else 0
+            longest = max(longest,run)
+        changes.append(dict(clip=clip,gained=gained,lost=lost,new_errors=introduced,
+                            resolved_errors=removed,longest_visible_gap_seconds=longest/new['fps']))
+    return dict(baseline=before,trial=after,changes=changes,
+                **{field:sum(len(c[field]) for c in changes)
+                   for field in ('gained','lost','new_errors','resolved_errors')})
+
+
 if __name__=='__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser()
@@ -62,10 +96,16 @@ if __name__=='__main__':
     score = commands.add_parser('evaluate')
     for arg in ('inventory','runs','labels'):
         score.add_argument(arg,type=Path)
+    paired = commands.add_parser('compare')
+    for arg in ('inventory','baseline','baseline_labels','trial','trial_labels'):
+        paired.add_argument(arg,type=Path)
     args = parser.parse_args()
     if args.action=='freeze':
         inventory = freeze(args.originals)
         with args.inventory.open('x') as out:
             json.dump(inventory,out,indent=2)
+    elif args.action=='compare':
+        print(json.dumps(compare(load(args.inventory),args.baseline,args.baseline_labels,
+                                 args.trial,args.trial_labels),indent=2))
     else:
         print(json.dumps(evaluate(load(args.inventory),args.runs,args.labels),indent=2))
