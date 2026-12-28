@@ -18,7 +18,8 @@ class ClipLimits(unittest.TestCase):
         from serverless import handle
 
         result = dict(source_key="test", size=[960, 540], number="22", fps=10,
-                      frames=10, points=[])
+                      frames=10, points=[dict(frame=i,x=.2,y=.6,track_id=1,source=kind)
+                        for i,kind in enumerate(("bidirectional_gap","bidirectional_flow","zoom_detector","private"))])
         video = base64.b64encode(b"0000ftypisom").decode()
         for flag in (None, "0", "1"):
             with self.subTest(flag=flag), patch.dict(os.environ, PB_YOLOX="model", PB_OCR="ocr"), \
@@ -27,5 +28,7 @@ class ClipLimits(unittest.TestCase):
                     os.environ.pop("PB_CONTINUITY", None)
                 else:
                     os.environ["PB_CONTINUITY"] = flag
-                handle({"input": {"number": "22", "video": video, "continuity": flag != "1"}})
+                output = handle({"input": {"number": "22", "video": video, "continuity": flag != "1"}})
+                self.assertEqual([p.get("source") for p in output["analysis"]["points"]],
+                                 ["bidirectional_gap","bidirectional_flow","zoom_detector",None])
                 self.assertIs(analyze.call_args.kwargs["continuity"], flag == "1")

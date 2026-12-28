@@ -923,13 +923,19 @@ function review(r,reel=false){
   }
   syncPanel();drawOverview();
 }
+function directRead(point){
+  return point.read&&!['bidirectional_gap','bidirectional_flow','zoom_detector','scout_mark'].includes(point.source);
+}
 function support(clip){
   const points=clip.points;
   if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,numberReadFrames:[]};
   const span=points.at(-1).frame-points[0].frame+1;
+  const reads=points.filter(directRead).map(p=>p.frame);
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
     scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
-    numberReadFrames:points.filter(p=>p.read).map(p=>p.frame).slice(0,8)};
+    motionFrames:points.filter(p=>['bidirectional_gap','bidirectional_flow'].includes(p.source)).length,
+    cropChecks:points.filter(p=>p.source==='zoom_detector').length,
+    numberReadFrames:reads.length>8?[...reads.slice(0,7),reads.at(-1)]:reads};
 }
 $('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
 $('next').onclick=()=>select(clips.indexOf(selected)+1,true);
@@ -960,7 +966,8 @@ function select(i,play,follow=false,keep=false){
     (measured.numberReadFrames.length?'Number reads at '+measured.numberReadFrames.map(f=>(f/selected.fps).toFixed(2)+'s').join(', ')+'.':'No number read supplied in this interval.');
   const scouted=selected.points.filter(p=>p.source==='scout_mark').length;
   if(scouted)$('trackingSupport').textContent+=' Marked by the scout on '+scouted+' frame'+(scouted===1?'':'s')+'. Dashed markers between taps are estimates.';
-  const recovered=selected.points.filter(p=>p.source==='bidirectional_gap').length;
+  const recovered=measured.motionFrames;
+  if(measured.cropChecks)$('trackingSupport').textContent+=' Close-up checks recovered '+measured.cropChecks+' marked frame(s). They do not count as jersey reads.';
   if(recovered) $('trackingSupport').textContent+=' Recovered frames with dashed markers · '+recovered+'. Check identity through the gap before approval.';
   if(selected.group>=0){
     const status=selected.clockState==='clock_stopped'?'Clock appears stopped. Check for a stoppage or replay.':
@@ -1055,7 +1062,7 @@ async function capture(clip,source=file,automatic=false){
     const ctx=canvas.getContext('2d'), frames=[], n=Math.min(6,clip.points.length);
     const indices=new Set([0,clip.points.length-1]);
     if(automatic){
-      const hits=clip.points.map((p,i)=>p.read&&p.source!=='bidirectional_gap'?i:-1).filter(i=>i>=0);
+      const hits=clip.points.map((p,i)=>directRead(p)?i:-1).filter(i=>i>=0);
       indices.add(hits[0]);indices.add(hits.at(-1));
     }
     if(!automatic&&n>1){
@@ -1080,7 +1087,10 @@ async function capture(clip,source=file,automatic=false){
       ctx.drawImage(src,0,0,canvas.width,canvas.height);
       ctx.strokeStyle='#ffd25e';ctx.lineWidth=2;
       ctx.beginPath();ctx.arc(pt.x*canvas.width,pt.y*canvas.height,canvas.width*.035,0,Math.PI*2);ctx.stroke();
-      frames.push({frame:pt.frame,xy:[+pt.t.toFixed(3),+pt.x.toFixed(4),+pt.y.toFixed(4)],label:pt.t.toFixed(3)+'s · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
+      frames.push({frame:pt.frame,xy:[+pt.t.toFixed(3),+pt.x.toFixed(4),+pt.y.toFixed(4)],label:pt.t.toFixed(3)+'s · '+(
+        directRead(pt)?'candidate jersey read':pt.source==='zoom_detector'?'crop check':
+        ['bidirectional_gap','bidirectional_flow'].includes(pt.source)?'motion estimate':
+        pt.source==='scout_mark'?'scout marker':'tracked position')+' · source frame '+pt.frame,img:canvas.toDataURL('image/jpeg',.78)});
     }
     return frames;
   }finally{
@@ -1097,7 +1107,7 @@ function draftBarrier(c){
   if(first?.track_id==null||c.points.some((p,i)=>p.track_id!==first.track_id||
      p.source==='scout_mark'||(i&&p.frame-c.points[i-1].frame>Math.max(1,.25*c.fps))))
     return 'Studio could not follow one continuous track.';
-  const reads=c.points.filter(p=>p.read&&!['bidirectional_gap','bidirectional_flow','zoom_detector'].includes(p.source));
+  const reads=c.points.filter(directRead);
   if(reads.length<2)return 'Studio needs two jersey reads on the same track.';
   if((reads.at(-1).frame-reads[0].frame)/c.fps<.15)
     return 'The jersey reads were too close together. Studio needs at least 0.15 seconds between reads.';
@@ -1472,7 +1482,7 @@ function overlay(mediaTime=video.currentTime){
   const f=(bridge||estimate)?(t-a.t)/(b.t-a.t):b && a.track_id===b.track_id && b.frame===a.frame+1?(t-a.t)/(b.t-a.t):0;
   marker.style.left=100*(a.x+f*((b||a).x-a.x))+'%';
   marker.style.top=100*(a.y+f*((b||a).y-a.y))+'%';
-  marker.style.borderStyle=estimate||a.source==='bidirectional_gap'||(bridge&&missing)?'dashed':'';
+  marker.style.borderStyle=estimate||['bidirectional_gap','bidirectional_flow'].includes(a.source)||(bridge&&missing)?'dashed':'';
   marker.hidden=false;
 }
 // Use the frame the browser presents, even when decoding drops frames.

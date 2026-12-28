@@ -56,8 +56,8 @@ def handle(job, device="cuda"):
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
         for point, public in zip(result["points"], output["analysis"]["points"]):
-            if point.get("source") == "bidirectional_gap":
-                public["source"] = "bidirectional_gap"
+            if point.get("source") in ("bidirectional_gap", "bidirectional_flow", "zoom_detector"):
+                public["source"] = point["source"]
         if data.get("reel") and result["points"]:
             render(video, result, directory / "raw", context=True)
             reel = directory / "review.mp4"

@@ -134,6 +134,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click('#confirmAnalysis button[value="send"]')
     page.wait_for_function("document.querySelector('#autoStatus').textContent.startsWith('First pass complete')")
     assert len(moments)==2
+    for moment in moments:
+        assert [f["frame"] for f in moment["frames"] if "candidate jersey read" in f["label"]]==[4,24]
     assert page.locator("#firstPass button").count()==1
     assert "1 withheld for missing or invalid frame references" in page.inner_text("#autoStatus")
     assert page.is_disabled("#print") and not page.is_checked("#verified")
@@ -160,7 +162,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert len(moments)==2
     assert page.evaluate("""() => {
         const points=selected.points.map(p=>({...p,read:[7,8,12].includes(p.frame)}));
-        return !autoCandidates([{...selected,points}]).length;
+        const clip={...selected,points};
+        const evidence=support(clip);
+        return !autoCandidates([clip]).length && evidence.cropChecks===3 &&
+          evidence.numberReadFrames.join(',')==='7,8';
     }""")
     print("automatic review passed")
 
