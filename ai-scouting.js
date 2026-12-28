@@ -132,6 +132,8 @@ async function init(){
     }
     if(online && history.blockBytes===16777216 && Number.isSafeInteger(history.maxBytes)){
       access.blockBytes=history.blockBytes;
+      $('file').multiple=true;
+      $('uploadTerms').textContent='Each original MP4 uploads privately to the video processor. Processing may incur compute charges. Keep this tab open.';
       access.maxBytes=history.maxBytes;
       $('meta').textContent='MP4 · Resumable up to '+(history.maxBytes/2**30).toFixed(1)+' GiB';
     }
@@ -158,6 +160,7 @@ async function init(){
   $('ottawa').hidden=!access.archive;
   $('oshawa').hidden=!access.oshawa;
   $('notice').textContent=access.serverless?'Choose multiple MP4s up to 30 seconds each, or one longer video to trim. Studio compresses larger clips on this device. New analyses use prepaid Runpod credit. Saved reviews are free.':
+    access.blockBytes?'Select several original MP4s up to 30 seconds each or one full game. Studio sends the original files without recompression.':
     'Choose a video and identify the player by jersey number and colour.';
   $('scouting').classList.toggle('paused',!online);
   installDraftChoice();
@@ -187,7 +190,8 @@ function ready(){
     $('prepare').hidden=true;
     $('start').textContent='Analyze '+batch.length+' clips →';
     $('start').disabled=!!active||batch.some(item=>item.status!=='Waiting');
-    if(!active)tell('Same player for every MP4 · Up to 30 seconds each. Larger clips are compressed locally.');
+    if(!active)tell('Same player for every MP4 · Up to 30 seconds each. '+
+      (access.blockBytes?'Original files are preserved.':'Larger clips are compressed locally.'));
     return;
   }
   if(kind()==='other'&&!savedMatch()){
@@ -309,7 +313,7 @@ function chooseFiles(files){
   batch=[];viewing=null;
   $('queueList').replaceChildren();
   if(list.length===1)return choose(list[0]);
-  if(!online||!access.serverless)return explain('Choose one video for saved reviews or full games.');
+  if(!online||(!access.serverless&&!access.blockBytes))return explain('Choose one video for saved reviews or full games.');
   ++version;
   file=digest=archive=fileError=null;
   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();video.hidden=true;
@@ -349,7 +353,8 @@ function openItem(item){
   video.pause();URL.revokeObjectURL(video.src);
   video.onloadedmetadata=video.onerror=null;
   video.src=URL.createObjectURL(file);video.hidden=false;
-  review(item.analysis,!!gpuReel);
+  job=item.privateJob||null;
+  review(item.analysis,!!gpuReel||!!item.privateReel);
   $('title').textContent+=' · '+item.original.name;
   if(item.index>0)select(item.index,false);
   drawBatch();
@@ -367,6 +372,10 @@ async function prepareItem(original){
       probe.src=url;
     });
     if(!(probe.duration>0&&probe.duration<=30))throw Error('Trim to 30 seconds or less first');
+    if(access.blockBytes){
+      if(original.size>access.maxBytes)throw Error('Original exceeds private upload limit.');
+      return original;
+    }
     if(original.size<=3000000)return original;
     const {prepareClip}=await import('./studio-clip.js');
     return await prepareClip(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite(),whiteRate());
@@ -392,6 +401,19 @@ function finishSubmission(item,row){
   if(!item.notes)throw Error('Invalid tracking result');
   item.analysis=r;item.status='Ready';
 }
+async function checkBatchJob(item,current,notify){
+  if(!item.privateJob)return pollSubmission(item.ticket,current,notify);
+  const path='/engine/jobs/'+item.privateJob;
+  const row=await (await request(path)).json();
+  if(row.state==='running'||row.state==='queued'){
+    notify(row.state+' · '+row.progress+'%');
+    return {status:'IN_PROGRESS'};
+  }
+  if(row.state!=='done')return {status:row.state};
+  const analysis=await (await request(path+'/studio.json')).json();
+  item.privateReel=row.reel_available===true;
+  return {status:'COMPLETED',analysis};
+}
 async function recoverSubmission(item){
   if(active||drafting||!batch.includes(item)||!item.ticket)return;
   if(item.target.number!==$('number').value||item.target.colour!==colour()){
@@ -400,7 +422,7 @@ async function recoverSubmission(item){
   }
   busy(true);
   try{
-    const row=await pollSubmission(item.ticket,()=>batch.includes(item),message=>{
+    const row=await checkBatchJob(item,()=>batch.includes(item),message=>{
       item.status=message;drawBatch();
     });
     if(!row)return;
@@ -432,8 +454,13 @@ async function runBatch(){
         item.key=item.copy===item.original?originalKey:await sourceKey(item.copy);
         if(seen.has(item.key)){item.status='Duplicate skipped';continue;}
         seen.add(item.key);
-        let job=pendingJob(item.key);
-        if(!job){
+        let job=access.serverless?pendingJob(item.key):null;
+        if(access.blockBytes){
+          item.status='Uploading original';drawBatch();sent=true;
+          const data=await transferBlocks(undefined,item.original,item.key);
+          if(!/^[a-f0-9]{32}$/.test(data.id))throw Error('Invalid private job reference.');
+          job=item.privateJob=data.id;
+        }else if(!job){
           const encoded=await encodeClip(item.copy);
           item.status='Processing';drawBatch();sent=true;
           ({job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked}));
@@ -446,10 +473,10 @@ async function runBatch(){
         item.target={number:$('number').value,colour:colour()};
         let row;
         do{
-          row=await pollSubmission(job,()=>running,message=>{
+          row=await checkBatchJob(item,()=>running,message=>{
             item.status=message;drawBatch();
           });
-          item.status='Processing';drawBatch();
+          if(!item.privateJob){item.status='Processing';drawBatch();}
           if(!['IN_QUEUE','IN_PROGRESS'].includes(row.status))break;
           await new Promise(resolve=>setTimeout(resolve,5000));
         }while(true);
@@ -457,7 +484,7 @@ async function runBatch(){
         finishSubmission(item,row);
       }catch(e){
         item.status=e.message;
-        if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':' Submission uncertain. Check Runpod before retrying.';}
+        if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':access.blockBytes?' Check recent analyses before retrying.':' Submission uncertain. Check Runpod before retrying.';}
       }finally{$('progress').value=i+1;drawBatch();}
     }
   }finally{
@@ -611,23 +638,24 @@ async function uploadGame(){
     $('cancel').textContent='Cancel';
   }
 }
-async function transferBlocks(signal){
-  const params=new URLSearchParams({digest,size:file.size,colour:colour(),number:$('number').value,reel:$('reel').checked});
+async function transferBlocks(signal,source=file,hash=digest){
+  const params=new URLSearchParams({digest:hash,size:source.size,colour:colour(),number:$('number').value,reel:$('reel').checked});
   let offset=0, probe=true;
   for(;;){
-    const body=probe?null:file.slice(offset,offset+access.blockBytes);
+    const body=probe?null:source.slice(offset,offset+access.blockBytes);
     // The final block can commit the job even if the client disconnects.
-    if(body && offset+body.size===file.size){
+    if(!running && body && offset+body.size===source.size){
       $('cancel').hidden=true;
       tell('Finishing upload and verifying the file…');
     }
     const row=await (await request('/engine/jobs/upload?'+params+'&offset='+offset,{method:'POST',body,signal})).json();
-    if(row.id && row.offset===file.size)return row;
-    if(!Number.isSafeInteger(row.offset)||row.offset<0||row.offset>=file.size||
+    if(row.id && row.offset===source.size)return row;
+    if(!Number.isSafeInteger(row.offset)||row.offset<0||row.offset>=source.size||
        (!probe && row.offset<=offset))throw Error('Invalid upload offset.');
     offset=row.offset;
     probe=false;
-    $('progress').value=Math.floor(100*offset/file.size);
+    if(running)continue;
+    $('progress').value=Math.floor(100*offset/source.size);
     tell('Private upload · '+$('progress').value+'% · Select the same file and options to resume.');
   }
 }
@@ -697,7 +725,7 @@ $('setup').onsubmit=async e=>{
     return explain('Black jerseys with gold numbers require two digits.');
   if(colour()==='maroon' && (!access.maroon || !/^([0689]|[0-9]{2})$/.test($('number').value)))
     return explain('Maroon tracking supports #0, #6, #8, #9 and any two-digit number.');
-  if(access.serverless)return submitClip();
+  if(access.serverless||batch.length)return submitClip();
   $('retry').hidden=true;
   busy(true);$('progress').removeAttribute('value');tell('Uploading privately…');
   try{
