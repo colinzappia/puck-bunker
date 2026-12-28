@@ -24,12 +24,17 @@ def agree(a,b):
             and abs(a['y']-b['y'])<=.2*min(d-t,v-y))
 
 
-def opportunities(windows, fps):
+def opportunities(windows, fps, cuts=()):
     """Nearby evidence is grouped for review only. Gaps never earn ice time."""
+    from bisect import bisect_right
     groups = []
     for index,w in enumerate(windows):
         start,stop = w['start_frame'],w['end_frame']+1
-        if not groups or start-groups[-1]['stop']>.75*fps:
+        shot = bisect_right(cuts,start)
+        if shot!=bisect_right(cuts,stop-1):
+            raise ValueError('Track window crosses camera boundary')
+        if (not groups or start-groups[-1]['stop']>.75*fps
+                or shot!=bisect_right(cuts,groups[-1]['stop']-1)):
             groups.append(dict(start=start,stop=stop,windows=[],observed=0))
         group = groups[-1]
         group['windows'].append(index)

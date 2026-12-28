@@ -50,7 +50,9 @@ def handle(job, device="cuda"):
             result = analyze(video, directory / "analysis", number, *models, device,
                              continuity=os.getenv("PB_CONTINUITY")=="1")
         output = {"analysis": {k: result[k] for k in ("source_key", "size", "number", "fps", "frames")}}
-        output["analysis"]["review_intervals"] = result.get("review_intervals", [])
+        output["analysis"]["review_intervals"] = result.get("review_intervals", [
+            {k: group[k] for k in ("start_frame","end_frame","observed_s","unobserved_frames")}
+            for group in result.get("review_groups", [])])
         output["analysis"]["colour"] = colour
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["points"] = [

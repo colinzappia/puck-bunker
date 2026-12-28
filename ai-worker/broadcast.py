@@ -846,7 +846,7 @@ def resolve(video, observations, number, *, zoom=None):
     if stride>1:
         result = refine(video,result)
     result['windows'] = group_windows(result['points'],1)
-    result['review_groups'] = opportunities(result['windows'],fps)
+    result['review_groups'] = opportunities(result['windows'],fps,result['cut_frames'])
     return result
 
 

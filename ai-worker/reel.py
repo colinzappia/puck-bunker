@@ -19,17 +19,37 @@ def review_ranges(result):
     for f in sorted(p['frame'] for p in result['points']):
         j = bisect_right(bounds, f)
         start, end = max(bounds[j-1], f-pad), min(bounds[j], f+1+pad)
-        if intervals and start <= intervals[-1][1]:
+        if intervals and start <= intervals[-1][1] and intervals[-1][0]>=bounds[j-1]:
             intervals[-1][1] = max(intervals[-1][1], end)
         else:
             intervals.append([start, end])
     return intervals
 
 
+def reel_segments(mapping, cuts, fps):
+    """Half-open ranges. Context frames never count as player sightings."""
+    sections = []
+    boundaries = set(cuts)
+    for entry in mapping:
+        i = entry['source_frame']
+        if not sections or i in boundaries or i!=sections[-1]['source_stop']:
+            sections.append(dict(source_start=i,reel_start=entry['reel_frame'],marked_frames=0))
+        current = sections[-1]
+        current.update(source_stop=i+1,reel_stop=entry['reel_frame']+1)
+        current['marked_frames'] += int(entry['marked'])
+    for section in sections:
+        for key in ('source_start','source_stop','reel_start','reel_stop'):
+            section[key+'_s'] = section[key]/fps
+    return sections
+
+
 def render(video, result, output, *, context=False):
     if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','black_gold_v1','broadcast_maroon_v1') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):
         raise ValueError('Require matching source and nonempty guarded results')
+    from combine import source_key
+    if result.get('source_key') and source_key(video)!=result['source_key']:
+        raise ValueError('Reel source content mismatch')
     points = {p['frame']:p for p in result['points']}
     width, height, fps = result['width'], result['height'], result['fps']
     if len(points)!=len(result['points']) or not set(points).issubset(range(0,result['frames'],result['stride'])):
@@ -81,7 +101,9 @@ def render(video, result, output, *, context=False):
     finally:
         writer.release()
         source.release()
-    (output/'sources.json').write_text(json.dumps(dict(video=video.name,fps=fps,frames=mapping)))
+    (output/'sources.json').write_text(json.dumps(dict(
+        video=video.name,fps=fps,frames=mapping,source_key=result.get('source_key'),
+        segments=reel_segments(mapping,result.get('cut_frames',[]),fps))))
     return len(mapping)
 
 

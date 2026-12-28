@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 # Both clips are tracked for the first 1.5 seconds only.
                 return route.fulfill(json={"status": "COMPLETED", "analysis": dict(
                     source_key=key, size=len(raw), number="22", fps=30, frames=120, ocr_frames=[4,24],
+                    review_groups=[dict(start_frame=0,end_frame=44,observed_s=1.5,unobserved_frames=0)],
                     review_cues=[dict(kind="possible_blue_line_crossing",track_id=tid,start_frame=12,end_frame=15) for tid in (2,1)],
                     points=[dict(frame=i, track_id=1, x=0.5, y=0.5,source="detector") for i in range(45)])})
             if payload["mode"] == "moment":
@@ -71,6 +72,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_selector("#results")
     page.wait_for_function("batch.every(i=>i.status==='Ready')")
 
+    page.locator("summary",has_text="Tracking details").click()
+    assert "1.50 s marked" in page.inner_text("#trackingSupport")
+    assert "Shift boundaries unconfirmed" in page.inner_text("#trackingSupport")
     # Overview lists both clips with their gaps.
     overview = page.inner_text("#overview")
     assert "a.mp4" in overview and "b.mp4" in overview and "No marker" in overview, overview

@@ -795,7 +795,7 @@ function syncPanel(){
   $('markMode').disabled=!file;
 }
 function buildClips(r){
-  const intervals=Array.isArray(r.review_intervals)?r.review_intervals:[];
+  const intervals=Array.isArray(r.review_intervals)?r.review_intervals:Array.isArray(r.review_groups)?r.review_groups:[];
   const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
   const out=[];
   let prev;
@@ -810,7 +810,7 @@ function buildClips(r){
       const draft=r===archive?r.notes?.[curated?point.review:out.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
-      out.push({group,clockState,possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+      out.push({group,clockState,appearance:intervals[group],possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
     if(curated && intervals.some(g=>g.clock==='clock_stopped' && g.start_frame<=point.frame && point.frame<=g.end_frame))
       out.at(-1).clockState='clock_stopped';
@@ -986,7 +986,12 @@ function select(i,play,follow=false,keep=false){
     const status=selected.clockState==='clock_stopped'?'Clock appears stopped. Check for a stoppage or replay.':
       selected.clockState==='clock_running'?'Game clock moving.':'Clock unconfirmed.';
     if(Number.isInteger(selected.possibleShift)) $('trackingSupport').textContent+=' Possible shift '+selected.possibleShift+' ·';
-    $('trackingSupport').textContent+=' Interval '+(selected.group+1)+' · '+status;
+    const appearance=selected.appearance;
+    if(Number.isFinite(appearance?.observed_s)&&Number.isInteger(appearance.unobserved_frames)){
+      $('trackingSupport').textContent+=' Appearance '+(selected.group+1)+' · '+
+        appearance.observed_s.toFixed(2)+' s marked across this interval, '+
+        appearance.unobserved_frames+' frames unmarked. Shift boundaries unconfirmed.';
+    }else $('trackingSupport').textContent+=' Interval '+(selected.group+1)+' · '+status;
   }
   $('interval').textContent='Sequence '+(i+1)+' / '+clips.length+' · '+clock(selected.start)+' – '+clock(selected.end);
   $('topic').textContent=selected.title;$('verified').checked=selected.verified;$('note').value=selected.text;$('describe').value=selected.described||'';

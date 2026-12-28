@@ -76,6 +76,24 @@ class Engine(unittest.TestCase):
         result['points'] = [dict(frame=65)]
         self.assertEqual(review_ranges(result),[[60,96]])
 
+    def test_adjacent_camera_shots(self):
+        from reel import review_ranges, reel_segments
+        from combine import opportunities
+        result = dict(method='broadcast_white_v2',frames=20,fps=10,cut_frames=[10],
+                      points=[dict(frame=f) for f in [8,11]])
+        self.assertEqual(review_ranges(result),[[0,10],[10,20]])
+        windows = [dict(start_frame=i,end_frame=i,samples=1) for i in (8,11)]
+        self.assertEqual(len(opportunities(windows,10,[10])),2)
+        with self.assertRaises(ValueError):
+            opportunities([dict(start_frame=8,end_frame=11,samples=4)],10,[10])
+        frames = [dict(reel_frame=i,source_frame=f,marked=f in (8,11,30))
+                  for i,f in enumerate([8,9,10,11,30])]
+        sections = reel_segments(frames,[10],10)
+        self.assertEqual([s['marked_frames'] for s in sections],[1,1,1])
+        self.assertEqual(sections[1]['source_start_s'],1)
+        self.assertEqual(sections[1]['reel_stop_s'],.4)
+        self.assertEqual(sections[2]['source_stop'],31)
+
     def test_private_job(self):
         self.assertEqual(self.client.get('/jobs/x').status_code,401)
         app.dependency_overrides[owner] = lambda:'A'
