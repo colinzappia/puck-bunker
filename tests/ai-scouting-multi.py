@@ -19,12 +19,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.on("dialog", lambda d: d.accept())
     page.on("pageerror", lambda e: errors.append(str(e)))
 
+    waiting = []
     def respond(route):
         url = route.request.url
         name = url.split("/")[-1].split("?")[0]
         if "supabase-js" in url:
             return route.fulfill(content_type="application/javascript",
-                body="window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'test'}}})}})}")
+                body="window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'test',user:{id:'fixture'}}}})}})}")
         if name in ("studio.html", "ai-scouting.js", "ai-scouting.css", "puck-bunker-logo.png", "studio-clip.js"):
             return route.fulfill(path=name)
         if name == "studio-analyze":
@@ -33,6 +34,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 uploads.append(base64.b64decode(payload["video"]))
                 return route.fulfill(json={"job": str(len(uploads))})
             if payload["mode"] == "queue_status":
+                if waiting:
+                    return route.fulfill(json={"status":"IN_PROGRESS"})
                 raw = uploads[-1]
                 key = hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
                 # Both clips are tracked for the first 1.5 seconds only.
@@ -142,3 +145,32 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     expected=(moments[0]["frames"][-1]["frame"]+.5)/moments[0]["context"]["evidence"]["fps"]
     assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
     print("automatic review passed")
+
+    # Refresh after receiving a ticket. Re-selecting the exact input must only poll.
+    uploads.clear()
+    moments.clear()
+    waiting.append(True)
+    def choose_single():
+        page.reload()
+        page.wait_for_function("notice.textContent!=='Checking admin access…'")
+        page.fill("#number","22")
+        page.set_input_files("#file",clips[0])
+        page.wait_for_function("!!digest")
+    choose_single()
+    page.click("#start")
+    page.check("#autoWrite")
+    page.click('#confirmAnalysis button[value="send"]')
+    page.wait_for_function("document.getElementById('status').textContent.includes('Tracking players')")
+    assert len(uploads)==1
+    waiting.clear()
+    choose_single()
+    assert "Check existing job" in page.inner_text("#start")
+    page.fill("#number","23")
+    assert "Check existing job" not in page.inner_text("#start")
+    page.fill("#number","22")
+    page.click("#start")
+    page.wait_for_selector("#results")
+    assert len(uploads)==1 and not moments
+    assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('studio.pending.'))")
+    assert not errors, errors
+    print("refresh recovery passed")

@@ -40,3 +40,33 @@ async function run(errors,cancel=false){
   assert.equal(resumed.calls,3);
   console.log('Status retries, retry limits, access errors and cancellation passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+  const memory=new Map();
+  const storage={
+    getItem:key=>memory.get(key)??null,
+    setItem:(key,value)=>memory.set(key,value),
+    removeItem:key=>memory.delete(key)
+  };
+  const create=new Function('sessionStorage','colour','$',
+    src.slice(src.indexOf('let sessionOwner;'),src.indexOf('async function request('))+
+    ';return {rememberJob,pendingJob,forgetJob,login:id=>sessionOwner=id};');
+  const api=create(storage,()=> 'white',()=>({value:'19'}));
+  api.login('admin-one');
+  api.rememberJob('source','signed');
+  assert.equal(api.pendingJob('source'),'signed');
+  assert.equal(api.pendingJob('different'),null);
+  api.login('admin-two');
+  assert.equal(api.pendingJob('source'),null);
+  api.login('admin-one');
+  api.forgetJob('source','older-ticket');
+  assert.equal(api.pendingJob('source'),'signed');
+  const [key]=memory.keys();
+  storage.setItem(key,JSON.stringify({job:'signed',until:Date.now()-1}));
+  assert.equal(api.pendingJob('source'),null);
+  assert.equal(memory.size,0);
+  storage.setItem=storage.getItem=()=>{throw Error('Storage disabled');};
+  api.rememberJob('source','signed');
+  assert.equal(api.pendingJob('source'),null);
+  console.log('Owner, source, expiration and disabled storage checks passed');
+}

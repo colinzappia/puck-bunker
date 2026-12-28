@@ -33,3 +33,23 @@ review alerts, not verified switches. The reference score's ungraded count
 is limited to the ten-frame grid. All other marks are separate. The reel
 includes context and omits isolated single-frame groups. Markers are drawn
 only on returned frames, without filling gaps. Candidate groups are not shifts.
+
+### Recovering interrupted status checks
+
+Studio retries temporary status failures after 1, 2 and 4 seconds. It never
+automatically retries job creation. After a signed ticket arrives, the tab
+can retain it in session storage for lookup for up to ten minutes. Lookup
+requires the same signed-in user, analysis file digest, jersey and colour.
+The server validates the signature and user on every check.
+
+After a refresh, choose the same file and player in the same tab. A matched
+single clip offers Check existing job. This retrieves the existing result
+without submitting another upload or requesting Claude writing. For a batch,
+the normal confirmation still applies to new jobs. Matching pending tickets
+are reused after local preparation. If uncertain, open a single matching
+clip first. A different compression output has a different fingerprint.
+
+Recovery is unavailable without session storage or a returned ticket.
+Closing the tab, changing browsers or exceeding the lookup window can lose
+access. Check the provider before authorizing another submission. This
+feature does not persist video, reports, notes or consent to new charges.

@@ -17,9 +17,39 @@ const tell=text=>$('status').textContent=text;
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 let preparing, fileError, checkingArchive=false;
 let access, online=false, job, timer, file, digest, archive, clips=[], selected, active, version=0;
+// The signed job reference is checked against the caller again by the API.
+// Store no video, file name, draft, token or consent to spend.
+let sessionOwner;
+function pendingKey(hash){
+  return sessionOwner&&hash?'studio.pending.v1.'+JSON.stringify(
+    [sessionOwner,hash,colour(),$('number').value]):null;
+}
+function pendingJob(hash){
+  const key=pendingKey(hash);
+  if(!key)return null;
+  try{
+    const entry=JSON.parse(sessionStorage.getItem(key));
+    const remaining=entry?.until-Date.now();
+    if(remaining>0&&remaining<=600000&&typeof entry.job==='string'&&entry.job.length<=256)
+      return entry.job;
+    sessionStorage.removeItem(key);
+  }catch{}
+  return null;
+}
+function rememberJob(hash,job){
+  const key=pendingKey(hash);
+  if(!key||!job)return;
+  try{sessionStorage.setItem(key,JSON.stringify({job,until:Date.now()+600000}));}catch{}
+}
+function forgetJob(hash,job){
+  if(job&&pendingJob(hash)===job){
+    try{sessionStorage.removeItem(pendingKey(hash));}catch{}
+  }
+}
 async function request(path,options={}) {
   const {data}=await sb.auth.getSession();
   if (!data.session) throw Error('Sign in through Admin to continue.');
+  sessionOwner=data.session.user?.id;
   // Never take a bearer-token destination from a query string or job response.
   if(path.startsWith('/engine/jobs') && access?.dedicatedWorker===true)
     path='https://engine.puckbunker.com'+path.slice('/engine'.length);
@@ -193,6 +223,10 @@ function ready(){
   if(needsCopy())return tell('Prepare a silent copy on this device. Review it before sending it for analysis.');
   if(!digest)return;
   if(!online)return tell(match?'Saved review found. Your video stays on this device.':'No saved review for this player. Use Editing Tools to track and clip the video.');
+  if(access.serverless&&!match&&pendingJob(digest)){
+    $('start').textContent='Check existing job →';
+    return tell('A recent job matches this clip and jersey. Check it without uploading again.');
+  }
   if(online&&!$('number').validity.valid)return tell('Enter the jersey number to continue.');
   if(!match && colour()==='black' && (!access.blackGold || !/^[0-9]{2}$/.test($('number').value))){
     return tell('Black and gold tracking requires a supported worker and two jersey digits.');
@@ -339,6 +373,7 @@ function noMatch(){
     '. The tracker could not verify identity. No report generated. Try a shorter section with a clear back view or use Editing Tools.';
 }
 function finishSubmission(item,row){
+  if(!running)forgetJob(item.key,item.ticket);
   item.ticket=null;
   if(row.status!=='COMPLETED'){item.status='Processing ended · '+row.status;return;}
   const r=row.analysis;
@@ -393,9 +428,16 @@ async function runBatch(){
         item.key=item.copy===item.original?originalKey:await sourceKey(item.copy);
         if(seen.has(item.key)){item.status='Duplicate skipped';continue;}
         seen.add(item.key);
-        const encoded=await encodeClip(item.copy);
-        item.status='Processing';drawBatch();sent=true;
-        const {job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
+        let job=pendingJob(item.key);
+        if(!job){
+          const encoded=await encodeClip(item.copy);
+          item.status='Processing';drawBatch();sent=true;
+          ({job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked}));
+          rememberJob(item.key,job);
+        }else{
+          item.status='Checking existing job';drawBatch();sent=true;
+        }
+        item.submission=job;
         item.ticket=job;
         item.target={number:$('number').value,colour:colour()};
         let row;
@@ -415,6 +457,7 @@ async function runBatch(){
       }finally{$('progress').value=i+1;drawBatch();}
     }
   }finally{
+    for(const item of batch)if(!item.ticket)forgetJob(item.key,item.submission);
     running=false;$('cancel').hidden=true;$('cancel').textContent='Cancel';
     $('progress').max=100;busy(false);
     const first=batch.find(x=>x.analysis);
@@ -491,6 +534,15 @@ async function submitClip(){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
     return;
   }
+  const existing=!batch.length&&pendingJob(digest);
+  if(existing){
+    autoConsent=false;
+    busy(true);
+    gpuJob=existing;
+    $('cancel').hidden=false;
+    tell('Checking existing job…');
+    return checkClip(existing);
+  }
   const dialog=$('confirmAnalysis');
   if(dialog.open)return;
   $('confirmTarget').textContent=$('colour').value+' #'+$('number').value+' · '+(batch.length?'Up to '+batch.length+' paid jobs, one per clip':file.name)+((sampleWhite()&&batch.some(i=>i.original.size>3000000))||file?.sampledWhite?' · Locally compressed white-jersey clips use 5 fps.':'');
@@ -514,6 +566,7 @@ async function submitClip(){
     const encoded=await encodeClip(file);
     const data=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
     gpuJob=data.job;
+    rememberJob(digest,gpuJob);
     $('cancel').hidden=false;
     await checkClip(gpuJob);
   }catch(e){busy(false);tell(e.message);}
@@ -527,6 +580,7 @@ async function checkClip(ticket){
       timer=setTimeout(()=>checkClip(ticket),5000);
       return;
     }
+    forgetJob(digest,ticket);
     gpuJob=null;
     $('cancel').hidden=true;
     busy(false);
@@ -682,6 +736,7 @@ for(const action of ['cancel','retry'])$(action).onclick=async()=>{
     try{
       await queue('queue_cancel',{job:ticket});
       if(gpuJob!==ticket)return;
+      forgetJob(digest,ticket);
       gpuJob=null;clearTimeout(timer);busy(false);$('cancel').hidden=true;tell('Cancellation requested.');
     }catch(e){tell(e.message);$('retry').hidden=false;}
     return;
