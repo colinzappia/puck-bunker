@@ -1,0 +1,107 @@
+"""Offline broadcast review cues. Image-space line crossings do not establish possession."""
+import argparse
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from combine import source_key
+
+
+def blue_line(frame):
+    """Find one long blue stripe bordered on both sides by bright ice."""
+    b,g,r = cv2.split(cv2.resize(frame, (480,270), interpolation=cv2.INTER_AREA).astype(np.int16))
+    mask = (b-r >= 16) & (b-g >= 10) & (r >= 70)
+    mask[:40,:175] = False
+    lines = cv2.HoughLinesP(mask.astype(np.uint8), 1, np.pi/180, 45,
+                             minLineLength=65, maxLineGap=15)
+    if lines is None:
+        return None
+    ice = (r > 145) & (abs(b-r) < 25)
+    candidates = []
+    for x,y,u,v in lines.reshape(-1,4):
+        if abs(v-y)<60 or abs(u-x) > abs(v-y):
+            continue
+        slope = float(u-x)/(v-y)
+        rows = np.arange(270)
+        cols = np.rint(x+slope*(rows-y)).astype(int)
+        valid = (cols>=13) & (cols<467)
+        i,j = rows[valid],cols[valid]
+        hits = i[ice[i,j-13] & ice[i,j+13] & mask[i,j]]
+        if len(hits)>=60 and hits[-1]-hits[0]>=75:
+            candidates.append((len(hits), slope, float(x+slope*(135-y)), hits))
+    if not candidates:
+        return None
+    count,a,c,hits = max(candidates, key=lambda item:item[0])
+    for n,m,k,_ in candidates:
+        if n>=.65*count and (abs(k-c)>18 or abs(a-m)>.18):
+            return None
+    return a,c,hits
+
+
+def crossings(samples, fps):
+    previous = None
+    missing_line = False
+    for sample in samples:
+        if sample is None:
+            previous = None
+            continue
+        f,track,a,c,d = sample
+        if a is None:
+            # Permit one occluded stripe sample, never an absent player or cut.
+            if missing_line or (previous and previous[1]!=track):
+                previous = None
+            missing_line = True
+            continue
+        missing_line = False
+        if previous:
+            start,tid,m,k,offset = previous
+            if track!=tid or f-start>.31*fps or abs(a-m)>.15 or abs(c-k)>min(90,400*(f-start)/fps):
+                previous = None
+            elif d*offset<0 and abs(d)>=6:
+                yield dict(kind="possible_blue_line_crossing", track_id=track,
+                           start_frame=start, end_frame=f, seconds=round(f/fps,3),
+                           offsets_in_480px_view=[round(offset,1),round(d,1)])
+        if abs(d)>=6:
+            previous = sample
+
+
+def samples(video, data):
+    if source_key(video)!=data['source_key']:
+        raise ValueError("Tracking belongs to another source")
+    points = {p['frame']:p for p in data['points']}
+    cuts = set(data['cut_frames'])
+    cap = cv2.VideoCapture(str(video))
+    try:
+        if abs(cap.get(cv2.CAP_PROP_FPS)-data['fps'])>.01:
+            raise ValueError("Frame rate mismatch")
+        for i in range(data['frames']):
+            ok,frame = cap.read()
+            if not ok:
+                raise ValueError("Incomplete source")
+            if i % data['detector_stride'] and i not in cuts:
+                continue
+            p = points.get(i)
+            if i in cuts or not p or p.get('source')!='detector':
+                yield None
+                continue
+            line = blue_line(frame)
+            if line is not None:
+                a,c,hits = line
+                y = p['box'][3]*270
+                if min(abs(hits-y))<=20:
+                    yield i,p['track_id'],a,c,p['x']*480-(c+a*(y-135))
+                    continue
+            yield i,p["track_id"],None,None,None
+    finally:
+        cap.release()
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('video',type=Path)
+    parser.add_argument('tracking',type=Path)
+    args = parser.parse_args()
+    data = json.loads(args.tracking.read_text())
+    print(json.dumps(list(crossings(samples(args.video,data),data['fps']))))

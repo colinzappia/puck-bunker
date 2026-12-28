@@ -47,7 +47,8 @@ def handle(job, device="cuda"):
             from maroon import studio_analysis
             result = studio_analysis(video, *models, number, device)
         else:
-            result = analyze(video, directory / "analysis", number, *models, device)
+            result = analyze(video, directory / "analysis", number, *models, device,
+                             continuity=os.getenv("PB_CONTINUITY")=="1")
         output = {"analysis": {k: result[k] for k in ("source_key", "size", "number", "fps", "frames")}}
         output["analysis"]["review_intervals"] = result.get("review_intervals", [])
         output["analysis"]["colour"] = colour

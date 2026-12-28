@@ -36,7 +36,8 @@ def pipeline(folder, number, reel, colour='white'):
         from broadcast import analyze
         result = analyze(video,folder/'analysis',number,model('PB_YOLOX'),model('PB_OCR'),
                          os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent),
-                         cache_root=folder.parent/'scan-cache')
+                         cache_root=folder.parent/'scan-cache',
+                         continuity=os.getenv('PB_CONTINUITY')=='1')
     else:
         result = review_game(video,folder/'analysis',model('PB_YOLO'),number,
                              int(os.getenv('PB_STRIDE','3')),
