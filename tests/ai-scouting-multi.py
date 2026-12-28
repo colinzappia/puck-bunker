@@ -226,3 +226,60 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('studio.pending.'))")
     assert not errors, errors
     print("refresh recovery passed")
+
+    # A failed private job must be retried explicitly. Simulate the server
+    # committing the retry but losing its response. Refresh must only probe.
+    private = {}
+    writes, retries = [], []
+    def private_route(route):
+        from urllib.parse import urlsplit, parse_qs
+        req = route.request
+        url = urlsplit(req.url)
+        if url.path.endswith('studio-analyze'):
+            assert req.post_data_json['mode']=='engine_access'
+            return route.fulfill(json=dict(admin=True,serverless=False,drafts=False))
+        if not url.path.startswith('/engine/jobs'):
+            return respond(route)
+        if url.path=='/engine/jobs':
+            return route.fulfill(json=dict(enabled=True,jobs=[],blockBytes=16777216,maxBytes=2**31))
+        if url.path.endswith('/upload'):
+            params=parse_qs(url.query)
+            digest=params['digest'][0]
+            key=digest[:32]
+            if req.post_data_buffer:
+                writes.append(key)
+                private[key]=dict(source_key=digest,size=len(req.post_data_buffer),number='22',
+                    fps=30,frames=120,points=[dict(frame=i,track_id=1,x=.5,y=.5) for i in range(30)])
+            if key not in private:
+                return route.fulfill(json={'offset':0})
+            return route.fulfill(json=dict(id=key,offset=private[key]['size']))
+        key=url.path.split('/')[3]
+        assert key in private
+        if url.path.endswith('/retry'):
+            retries.append(key)
+            return route.abort()
+        if url.path.endswith('/studio.json'):
+            return route.fulfill(json=private[key])
+        if key==writes[0] and not retries:
+            return route.fulfill(json=dict(state='failed',attempt=1,seconds=3,cost=.01))
+        return route.fulfill(json=dict(state='done',attempt=2 if key in retries else 1,seconds=6,cost=.02))
+    page.route('**/*',private_route)
+    def private_batch():
+        page.reload()
+        page.wait_for_selector('#workspace')
+        page.fill('#number','22')
+        page.set_input_files('#file',clips)
+        page.click('#start')
+        page.click('#confirmAnalysis button[value="send"]')
+        page.wait_for_selector('#results')
+    private_batch()
+    assert len(writes)==2 and not retries
+    page.fill('#note','Keep this edit')
+    page.get_by_role('button',name='Retry this clip').click()
+    page.wait_for_function("batch.every(item=>item.analysis)")
+    assert page.input_value('#note')=='Keep this edit'
+    assert retries==writes[:1]
+    private_batch()
+    assert len(writes)==2 and retries==writes[:1]
+    assert not errors,errors
+    print('Private retry, lost response and upload probe passed')

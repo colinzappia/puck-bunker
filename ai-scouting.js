@@ -349,6 +349,8 @@ function drawBatch(){
       box.oninput=()=>{item.about=box.value;};
       row.append(box,' ');
     }
+    if(!running&&item.retryable)
+      row.append(button('Retry this clip',()=>retryPrivateClip(item)));
     if(!running&&item.ticket)
       row.append(button('Check existing job',()=>recoverSubmission(item)));
     if(!running&&item.analysis&&item!==viewing)
@@ -403,6 +405,7 @@ function noMatch(){
 function finishSubmission(item,row){
   if(!running)forgetJob(item.key,item.ticket);
   item.ticket=null;
+  item.retryable=!!item.privateJob&&['failed','cancelled'].includes(row.status);
   if(row.status!=='COMPLETED'){item.status='Processing ended · '+row.status;return;}
   const r=row.analysis;
   if(r?.source_key!==item.key||r.size!==item.copy.size||r.number!==$('number').value||
@@ -430,6 +433,32 @@ async function checkBatchJob(item,current,notify){
   item.privateReel=row.reel_available===true;
   return {status:'COMPLETED',analysis};
 }
+function schedulePrivateCheck(item){
+  clearTimeout(item.checkTimer);
+  item.checkTimer=setTimeout(()=>{
+    if(!batch.includes(item)||!item.ticket)return;
+    if(active||drafting)return schedulePrivateCheck(item);
+    recoverSubmission(item);
+  },5000);
+}
+async function retryPrivateClip(item){
+  if(active||drafting||!batch.includes(item)||!item.retryable||!item.privateJob)return;
+  if(item.target.number!==$('number').value||item.target.colour!==colour()){
+    item.status='Restore '+item.target.colour+' #'+item.target.number+' to retry this job.';
+    drawBatch();return;
+  }
+  if(!confirm('Retry '+item.sourceName+' on the private worker? Processing charges may apply. Other clips will stay unchanged.'))return;
+  item.retryable=false;
+  item.ticket=item.privateJob;
+  item.status='Requesting retry';busy(true);drawBatch();
+  try{
+    await request('/engine/jobs/'+item.privateJob+'/retry',{method:'POST'});
+  }catch{
+    // The server may have accepted the retry. Only read status from here.
+    item.status='Retry status unknown. Checking existing job.';
+  }finally{busy(false);}
+  await recoverSubmission(item);
+}
 async function recoverSubmission(item){
   if(active||drafting||!batch.includes(item)||!item.ticket)return;
   if(item.target.number!==$('number').value||item.target.colour!==colour()){
@@ -442,13 +471,17 @@ async function recoverSubmission(item){
       item.status=message;drawBatch();
     });
     if(!row)return;
-    if(['IN_QUEUE','IN_PROGRESS'].includes(row.status))item.status='Still processing. Check again shortly.';
+    if(['IN_QUEUE','IN_PROGRESS'].includes(row.status)){
+      item.status=item.privateJob?'Processing · checking automatically':'Still processing. Check again shortly.';
+      if(item.privateJob)schedulePrivateCheck(item);
+    }
     else finishSubmission(item,row);
   }catch(e){item.status=e.message;}
   finally{
     busy(false);
     drawBatch();
     if(!viewing&&item.analysis)openItem(item);
+    else if(viewing&&item.analysis)drawOverview();
   }
 }
 async function runBatch(){
