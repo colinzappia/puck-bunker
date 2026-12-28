@@ -49,6 +49,8 @@ def check(video, number, detector, ocr, *, cache=None, expected=None):
             assert reference['source_key']==result['source_key'] and reference['points']==result['points']
         if os.getenv('PB_RECHECK')=='1':
             print('Unconfirmed windows',result.get('unconfirmed_windows'))
+        if os.getenv('PB_BLUE_LINE')=='1':
+            print('Review cues',result['review_cues'])
         mapping=client.get(url+'/sources.json').json()['frames']
         assert [m['source_frame'] for m in mapping if m['marked']]==[p['frame'] for p in result['points']]
         reel=client.get(url+'/review.mp4')

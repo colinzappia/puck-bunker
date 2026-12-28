@@ -679,6 +679,34 @@ function buildClips(r){
   }
   return out;
 }
+function showRinkCues(result){
+  const list=$('rinkCues');
+  list.hidden=true;
+  list.replaceChildren();
+  if(!Array.isArray(result.review_cues)||result.frames/result.fps>30)return;
+  const seen=new Set();
+  for(const cue of result.review_cues.slice(0,12)){
+    if(cue?.kind!=='possible_blue_line_crossing'||!Number.isInteger(cue.track_id))continue;
+    const {start_frame:a,end_frame:b}=cue;
+    if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a||b>=result.frames||
+       b-a>.31*result.fps||seen.has(b))continue;
+    const index=clips.findIndex(c=>c.state!=='Rejected'&&
+      [a,b].every(f=>c.points.some(p=>p.frame===f&&p.track_id===cue.track_id&&p.source==='detector')));
+    if(index<0)continue;
+    seen.add(b);
+    list.append(button('Possible blue-line crossing · '+(b/result.fps).toFixed(2)+'s',()=>{
+      select(index,false,false,true);
+      video.currentTime=(b+.5)/result.fps;
+      video.scrollIntoView({block:'center'});
+    }));
+    list.hidden=false;
+  }
+  if(!list.hidden){
+    const hint=document.createElement('small');
+    hint.textContent='Check the skates against the line. Puck possession and zone entry are unconfirmed.';
+    list.append(hint);
+  }
+}
 function showUnconfirmed(result){
   const list=$('unconfirmed');
   list.hidden=true;
@@ -1084,6 +1112,7 @@ $('compose').onclick=async()=>{
 };
 function update(){
   showFirstPass();
+  if(lastR)showRinkCues(lastR);
   draftControls();
   $('detail').textContent=selected.detail||'';
   const links=$('frameLinks');

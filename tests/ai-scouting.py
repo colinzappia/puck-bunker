@@ -144,11 +144,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                             number="12",
                             fps=30,
                             frames=60,
+                            review_cues=[dict(kind="possible_blue_line_crossing",track_id=tid,
+                                              start_frame=10,end_frame=14) for tid in (2,1,1)],
                             unconfirmed_windows=[dict(start_frame=40,end_frame=48),
                                                  dict(start_frame=1,end_frame=10)],
                             points=[
                                 dict(frame=i, track_id=1+i//30, x=0.5, y=0.5,
-                                     source="bidirectional_gap" if i < 5 else "consensus")
+                                     source="bidirectional_gap" if i < 5 else "detector")
                                 for i in range(60 if mode=="batch" else 30)
                             ],
                         )
@@ -325,6 +327,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#approve")
                 assert "Test note" in page.inner_text("#report")
                 if mode == "resume":
+                    assert page.locator("#rinkCues button").count()==1
+                    page.click("#rinkCues button")
+                    page.wait_for_function("document.querySelector('#video').paused && !document.querySelector('#video').seeking")
+                    assert abs(page.eval_on_selector("#video","v=>v.currentTime")-14.5/30)<.001
+                    assert "blue-line" not in page.inner_text("#report")
                     assert page.locator("#unconfirmed button").count()==1
                     page.click("#unconfirmed button")
                     page.wait_for_selector("#possiblePlay[open]")

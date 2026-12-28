@@ -36,3 +36,30 @@ class BlueLine(unittest.TestCase):
             return list(crossings([first,(3,track,None,None,None),last],30))
         self.assertEqual(len(cues(1)),1)
         self.assertFalse(cues(2))
+
+    def test_source_frame_timing_and_cuts(self):
+        import tempfile
+        from pathlib import Path
+        from combine import source_key
+        from blue_line import review_cues
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'line.mp4'
+            video = cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*'mp4v'),30,(480,270))
+            self.assertTrue(video.isOpened())
+            frame = np.full((270,480,3),210,np.uint8)
+            cv2.line(frame,(240,20),(240,230),(190,140,130),7)
+            for _ in range(7):
+                video.write(frame)
+            video.release()
+            result = dict(source_key=source_key(path),frames=7,fps=30,cut_frames=[],
+                          detector_stride=3,points=[
+                              dict(frame=i,track_id=5,x=x,box=[x-.03,.2,x+.03,.5],source='detector')
+                              for i,x in [(0,.45),(3,.5),(6,.55)]])
+            cues = review_cues(path,result)
+            self.assertEqual([(c['start_frame'],c['end_frame']) for c in cues],[(0,6)])
+            self.assertEqual(review_cues(path,dict(result,cut_frames=[4])),[])
+            self.assertEqual(review_cues(path,dict(result,frames=901)),[])
+            with self.assertRaises(ValueError):
+                review_cues(path,dict(result,source_key='wrong'))
+            result['points'][1]['source']='bidirectional_flow'
+            self.assertEqual(review_cues(path,result),[])

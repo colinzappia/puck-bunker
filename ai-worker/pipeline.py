@@ -38,6 +38,9 @@ def pipeline(folder, number, reel, colour='white'):
                          os.getenv('PB_DEVICE','cpu'),lambda percent: checkpoint(folder,percent),
                          cache_root=folder.parent/'scan-cache',
                          continuity=os.getenv('PB_CONTINUITY')=='1')
+        if os.getenv('PB_BLUE_LINE')=='1':
+            from blue_line import review_cues
+            result['review_cues'] = review_cues(video,result)
         if (os.getenv('PB_RECHECK')=='1' and os.getenv('PB_CONTINUITY')=='1'
                 and len(number)==2 and result.get('ocr_frames')
                 and result['frames']<=30*result['fps']

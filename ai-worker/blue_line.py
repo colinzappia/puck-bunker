@@ -98,6 +98,13 @@ def samples(video, data):
         cap.release()
 
 
+def review_cues(video, result):
+    """Bound extra decoding to the short clip pilot."""
+    if not result.get('points') or result['frames']>30*result['fps']:
+        return []
+    return list(crossings(samples(video,result),result['fps']))
+
+
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video',type=Path)
