@@ -437,6 +437,43 @@ def later_team_support(rows, tracks, number, fps, excluded=()):
     return runs[0] if len(runs)==1 else ({}, [])
 
 
+def restore_dim_samples(matches, anchors, rows, tracks, features, number, fps, blocked):
+    """Accept one isolated dim detection bracketed by two reads on its own track."""
+    if fps<8 or features is None:
+        return matches
+    result = dict(matches)
+    for left in matches:
+        mid = left+1
+        if mid in matches or mid in blocked or mid+1 not in matches:
+            continue
+        tid = tracks[left][matches[left]]
+        if tid not in tracks[mid] or tracks[mid+1][matches[mid+1]]!=tid:
+            continue
+        k = tracks[mid].index(tid)
+        box,w,d,reads = rows[mid][k]
+        if not 0<=w<.03 or d>.8 or reads:
+            continue
+        nearby = [j for j in range(max(0,mid-round(.4*fps)),min(len(rows),mid+round(.4*fps)+1))
+                  if j in matches and j in anchors and tracks[j][matches[j]]==tid
+                  and rows[j][matches[j]][3].get(number,0)>=.85]
+        if not nearby or not nearby[0]<mid<nearby[-1]:
+            continue
+        evidence = [rows[j][matches[j]] for j in nearby]
+        if (max(r[3][number] for r in evidence)<.95 or
+                not any(r[1]>=.15 and r[2]<=.65 for r in evidence)):
+            continue
+        if any(j!=k and (words.get(number,0)>=.79 or
+               np.linalg.norm(center(other)-center(box))<.75*height(box))
+               for j,(other,_,_,words) in enumerate(rows[mid])):
+            continue
+        if all(.85<height(rows[j][matches[j]][0])/height(box)<1.15 and
+               np.linalg.norm(center(rows[j][matches[j]][0])-center(box))<.18*height(box) and
+               np.abs(np.asarray(features[j][matches[j]])-features[mid][k]).sum()<.6
+               for j in (left,mid+1)):
+            result[mid] = k
+    return result
+
+
 def conflicting_tracks(rows, tracks, number, fps):
     """Do not start a second identity on a track with an earlier stable number.
 
@@ -617,6 +654,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
                     item['fallback'] = True
             return later_team_support(rows,tracks,number,fps,excluded)
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
+        guarded = restore_dim_samples(guarded,set(accepted),rows,tracks,features,number,fps,blocked)
         guarded = {i:k for i,k in guarded.items() if tracks[i][k] not in excluded}
         if trace is not None:
             for i,k in guarded.items():
@@ -793,8 +831,12 @@ def zoom_candidate(frame, detect, left, right, row, number):
         return None
     found = []
     torso_votes = 0
-    for factor in (2.5,3.5):
-        side = int(size*factor)
+    # A partial upper body near the boards needs room for the lower body
+    # and surrounding rink. Keep the same agreement and colour checks.
+    partial_view = (nearby and height(nearby[0][0])<.7*size and
+                    nearby[0][1]>=.18 and nearby[0][2]<=.6 and size*5.2<=min(h,w))
+    for factor in ((4.6,5.2) if partial_view else (2.5,3.5)):
+        side = round(size*factor) if partial_view else int(size*factor)
         l,t = np.clip(expected.astype(int)-side//2,0,[w-side,h-side])
         boxes = [(np.array(b)+[l,t,l,t]).tolist()
                  for b in detect(frame[t:t+side,l:l+side])]

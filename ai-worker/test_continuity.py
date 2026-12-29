@@ -249,5 +249,44 @@ class ConflictingNumberTest(unittest.TestCase):
             self.assertEqual(conflicting_tracks(rows,[[1]]*4,number,10),{1})
 
 
+class IsolatedSampleTest(unittest.TestCase):
+    def test_dim_sample_needs_separate_anchors_and_no_rival(self):
+        from broadcast import restore_dim_samples
+        rows = [[player(i,'22' if i in (0,3) else None)] for i in range(4)]
+        rows[1][0][1:3] = [.01,.77]
+        matches = {0:0,2:0,3:0}
+        features = [[[.1,.2]] for _ in rows]
+        tracks = [[1] for _ in rows]
+        def check(anchors=(0,3),blocked=()):
+            return restore_dim_samples(matches,anchors,rows,tracks,features,'22',10,blocked)
+        self.assertEqual(check(),{0:0,1:0,2:0,3:0})
+        self.assertEqual(check((0,)),matches)
+        self.assertEqual(check(blocked={1}),matches)
+        tracks[1] = [2]
+        self.assertEqual(check(),matches)
+        tracks[1] = [1]
+        features[1] = [[1.,0.]]
+        self.assertEqual(check(),matches)
+        features[1] = features[0]
+        rows[1].append(player(1,offset=30))
+        self.assertEqual(check(),matches)
+
+    def test_partial_torso_requires_two_full_detections(self):
+        from broadcast import zoom_candidate
+        frame = np.full((540,960,3),200,np.uint8)
+        box = [440,220,500,320]
+        sizes = []
+        def detect(crop):
+            side = len(crop)
+            sizes.append(side)
+            mid = side//2
+            return [[mid-30,mid-50,mid+30,mid+50]]
+        row = [[[450,220,485,276],.25,.5,{}]]
+        self.assertEqual(zoom_candidate(frame,detect,box,box,row,'22')[0],box)
+        self.assertEqual(sizes,[460,520])
+        self.assertIsNone(zoom_candidate(frame,lambda crop: detect(crop) if len(crop)<500 else [],
+                                         box,box,row,'22'))
+
+
 if __name__ == '__main__':
     unittest.main()
