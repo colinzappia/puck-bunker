@@ -227,5 +227,27 @@ class ReentryTest(unittest.TestCase):
         self.assertEqual(np.asarray(patches).shape,(12,48,56))
 
 
+class ConflictingNumberTest(unittest.TestCase):
+    def test_repeated_late_misread_cannot_start_second_identity(self):
+        from broadcast import support
+        rows = [[player(i,word)] for i,word in enumerate(
+            ['22','22',None,None,'23','23','23','23'])]
+        def resolve(number):
+            return support(rows,[[0,0]]*8,number,10,transforms=[None]*8,
+                           features=[[[1.]]]*8)
+        self.assertEqual(resolve('23'),({},[]))
+        self.assertEqual(resolve('22')[1],[0,1])
+
+    def test_unrelated_track_single_read_and_tied_evidence(self):
+        from broadcast import conflicting_tracks
+        rows = [[player(i,word)] for i,word in enumerate(['22','22','23','23'])]
+        self.assertEqual(conflicting_tracks(rows,[[1],[1],[2],[2]],'23',10),{1})
+        self.assertFalse(conflicting_tracks(rows[1:],[[1]]*3,'23',10))
+        for row in rows[:2]:
+            row[0][3]['23'] = .99
+        for number in ('22','23'):
+            self.assertEqual(conflicting_tracks(rows,[[1]]*4,number,10),{1})
+
+
 if __name__ == '__main__':
     unittest.main()

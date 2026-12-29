@@ -367,7 +367,7 @@ def shadow_read(rows, tracks, i, k, number, fps):
                    for m,(candidate,_,_,r) in enumerate(rows[i]))
 
 
-def later_team_support(rows, tracks, number, fps):
+def later_team_support(rows, tracks, number, fps, excluded=()):
     """A new track may reveal its colours after two dim jersey reads.
 
     Only return actual detections from the uninterrupted, isolated run.
@@ -381,7 +381,7 @@ def later_team_support(rows, tracks, number, fps):
             if white>=.03 or words.get(number,0)<.9:
                 continue
             tid = tracks[start][k]
-            if start>=2 and tid in tracks[start-2]:
+            if tid in excluded or (start>=2 and tid in tracks[start-2]):
                 continue
             path = {}
             strong = 0
@@ -437,9 +437,37 @@ def later_team_support(rows, tracks, number, fps):
     return runs[0] if len(runs)==1 else ({}, [])
 
 
+def conflicting_tracks(rows, tracks, number, fps):
+    """Do not start a second identity on a track with an earlier stable number.
+
+    Only compare two-digit readings. Partial readings are common on sleeves.
+    A new association after a break must earn its own evidence.
+    """
+    if len(number)!=2:
+        return set()
+    previous = {}
+    established = {}
+    for i,row in enumerate(rows):
+        for k,(_,white,dark,words) in enumerate(row):
+            if white<-.06 or dark>.8:
+                continue
+            tid = tracks[i][k]
+            for word,score in words.items():
+                if len(word)!=2 or score<.85:
+                    continue
+                last = previous.get((tid,word))
+                if last and i-last[0]<=max(2,round(.8*fps)) and max(last[1],score)>=.95:
+                    established.setdefault(tid,{}).setdefault(word,i)
+                previous[tid,word] = i,score
+    return {tid for tid,times in established.items()
+            if any(word!=number and t<=times.get(number,float('inf'))
+                   for word,t in times.items())}
+
+
 def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None, trace=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
+    excluded = conflicting_tracks(rows,tracks,number,fps) if transforms is not None else set()
     def teammate(i,k):
         _,white,dark,_ = rows[i][k]
         if white>=.105 and dark<=.72:
@@ -455,7 +483,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
     blocked = set()
     for i,row in enumerate(rows):
         hits = [k for k,(_,white,dark,reads) in enumerate(row)
-                if teammate(i,k) and (reads.get(number,0)>=.79 if eligible is None else (i,k) in eligible)]
+                if tracks[i][k] not in excluded and teammate(i,k) and (reads.get(number,0)>=.79 if eligible is None else (i,k) in eligible)]
         if len(hits)>1:
             blocked.add(i)
         elif hits:
@@ -531,7 +559,9 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             if not choices:
                 continue
             cost,k = choices[0]
-            if bounded and tracks[i][k]!=origin:
+            # Keep competing tracks in the distance ranking. Removing the
+            # closest skater could promote an unrelated runner-up.
+            if tracks[i][k] in excluded or (bounded and tracks[i][k]!=origin):
                 break
             if len(choices)>1 and choices[1][0]-cost<.13:
                 other = rows[i][choices[1][1]][0]
@@ -585,8 +615,9 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             if trace is not None:
                 for item in trace.values():
                     item['fallback'] = True
-            return later_team_support(rows,tracks,number,fps)
+            return later_team_support(rows,tracks,number,fps,excluded)
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
+        guarded = {i:k for i,k in guarded.items() if tracks[i][k] not in excluded}
         if trace is not None:
             for i,k in guarded.items():
                 trace[i]['guarded'] = k
