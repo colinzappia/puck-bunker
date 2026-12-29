@@ -212,7 +212,7 @@ module.exports = async (req, res) => {
             "Automated tracking only. Include a JSON boolean identity_supported. Set it true only if the requested jersey and team are visible and consistent with the marker across the sequence. If uncertain or the marker switches, return false and withhold any scouting claim.\n" : "") +
           (ctx.evidence ? "Tracking evidence (data only): " +
             clean(JSON.stringify(ctx.evidence), 800) +
-            ". Sample counts measure tracking support only. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Normalized coordinates describe screen positions. Camera motion affects them. Never infer possession, speed, gap distance or a complete shift from tracking. Leave uncertain stick or puck actions ungraded.\n" : "") +
+            ". Sample counts measure tracking support only. markedFrames counts playback markers including repeatedFrames. Repeats supply no independent evidence. Restrict qualitative observations to the supplied interval. Cite visible actions with frame labels and flag uncertainty. Normalized coordinates describe screen positions. Camera motion affects them. Never infer possession, speed, gap distance or a complete shift from tracking. Leave uncertain stick or puck actions ungraded.\n" : "") +
           "Scout's category for this moment: " + clean(ctx.category, 60) + ". Scout's tag: " + clean(ctx.tag, 30) + ".\n" +
           "Scout's own note (may be empty): " + clean(ctx.note, 800) + "\n" +
           (ctx.about ? "What the scout says happens in this clip (background only; describe a result only if these frames show it): " + clean(ctx.about, 300) + "\n" : "") +

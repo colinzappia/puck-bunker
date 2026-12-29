@@ -887,7 +887,7 @@ function buildClips(r){
     }
     if(curated && intervals.some(g=>g.clock==='clock_stopped' && g.start_frame<=point.frame && point.frame<=g.end_frame))
       out.at(-1).clockState='clock_stopped';
-    out.at(-1).points.push({...point,t,read:reads.has(point.frame)});
+    out.at(-1).points.push({...point,t,read:point.source!=='repeated_frame'&&reads.has(point.frame)});
     out.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
@@ -1014,10 +1014,11 @@ function directRead(point){
 }
 function support(clip){
   const points=clip.points;
-  if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,motionFrames:0,cropChecks:0,numberReadCount:0,numberReadFrames:[]};
+  if(!points.length)return {markedFrames:0,repeatedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,motionFrames:0,cropChecks:0,numberReadCount:0,numberReadFrames:[]};
   const span=points.at(-1).frame-points[0].frame+1;
   const reads=points.filter(directRead).map(p=>p.frame);
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
+    repeatedFrames:points.filter(p=>p.source==='repeated_frame').length,
     scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
     motionFrames:points.filter(p=>['bidirectional_gap','bidirectional_flow'].includes(p.source)).length,
     cropChecks:points.filter(p=>p.source==='zoom_detector').length,
@@ -1055,6 +1056,7 @@ function select(i,play,follow=false,keep=false){
   if(scouted)$('trackingSupport').textContent+=' Marked by the scout on '+scouted+' frame'+(scouted===1?'':'s')+'. Dashed markers between taps are estimates.';
   if(measured.numberReadCount>measured.numberReadFrames.length)
     $('trackingSupport').textContent+=' Showing 8 of '+measured.numberReadCount+' jersey reads.';
+  if(measured.repeatedFrames)$('trackingSupport').textContent+=' Repeated frames ('+measured.repeatedFrames+') keep the marker visible and are excluded from scouting samples.';
   const recovered=measured.motionFrames;
   if(measured.cropChecks)$('trackingSupport').textContent+=' Close-up checks recovered '+measured.cropChecks+' marked frame(s). They do not count as jersey reads.';
   if(recovered) $('trackingSupport').textContent+=' Recovered frames with dashed markers · '+recovered+'. Check identity through the gap before approval.';
@@ -1116,7 +1118,7 @@ function trackingSummary(clip){
   const items=[m.markedFrames+' marked',m.unmarkedFrames+' unmarked',
     m.numberReadCount+' jersey read'+(m.numberReadCount===1?'':'s')];
   if(m.scoutMarkedFrames)items.push(m.scoutMarkedFrames+' marked by scout');
-  const repeats=clip.points.filter(p=>p.source==='repeated_frame').length;
+  const repeats=m.repeatedFrames;
   if(repeats)items.push(repeats+' repeated');
   if(m.motionFrames)items.push(m.motionFrames+' motion-assisted');
   if(m.cropChecks)items.push(m.cropChecks+' close-up check'+(m.cropChecks===1?'':'s'));
@@ -1334,10 +1336,12 @@ function citedFrames(refs,frames){
 async function draftClip(clip,current,{described='',about='',source=file,name='Source video',automatic=false}={}){
     const frames=await capture(clip,source,automatic);
     if(!current())return false;
+    const playback=support(clip);
+    const samples=playback.markedFrames-playback.repeatedFrames;
     const result=await claude('moment',{frames,context:{
       clip:name,start:clip.start.toFixed(3),end:clip.end.toFixed(3),
-      evidence:{identity:automatic?'Automated candidate, not scout verified':'Scout verified',samples:clip.points.length,fps:clip.fps,
-        ...support(clip),clock:clip.clockState,time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
+      evidence:{identity:automatic?'Automated candidate, not scout verified':'Scout verified',samples,fps:clip.fps,
+        ...playback,clock:clip.clockState,time_normalizedXY:frames.map(f=>f.xy),team:$('colour').value,jersey:$('number').value},
       ...(described?{note:described,described:true}:{}),
       ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});

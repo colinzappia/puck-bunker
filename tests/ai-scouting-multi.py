@@ -40,10 +40,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 key = hashlib.sha256(hashlib.sha256(raw).digest()).hexdigest()
                 # Both clips are tracked for the first 1.5 seconds only.
                 return route.fulfill(json={"status": "COMPLETED", "analysis": dict(
-                    source_key=key, size=len(raw), number="22", fps=30, frames=120, ocr_frames=[4,24],
+                    source_key=key, size=len(raw), number="22", fps=30, frames=120, ocr_frames=[4,22,24],
                     review_groups=[dict(start_frame=0,end_frame=44,observed_s=1.5,unobserved_frames=0)],
                     review_cues=[dict(kind="possible_blue_line_crossing",track_id=tid,start_frame=12,end_frame=15) for tid in (2,1)],
-                    points=[dict(frame=i, track_id=1, x=0.5, y=0.5,source="detector") for i in range(45)])})
+                    points=[dict(frame=i, track_id=1, x=0.5, y=0.5,source="repeated_frame" if i==22 else "detector") for i in range(45)])})
             if payload["mode"] == "moment":
                 moments.append(payload)
                 if payload["context"]["evidence"]["identity"].startswith("Automated"):
@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.inner_text("#claims h3")=="Draft interpretation"
     assert page.inner_text("#report h3")=="Approved observations"
     assert page.locator("#report .frameCounts").all_text_contents()==[
-        "Frame counts · 45 marked · 0 unmarked · 2 jersey reads"]*2
+        "Frame counts · 45 marked · 0 unmarked · 2 jersey reads · 1 repeated"]*2
     assert "Frame counts" not in str(r["moments"])
     # The report survives switching clips, and its buttons open the right clip.
     page.locator("#claims button").nth(1).click()
@@ -148,6 +148,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.evaluate("reportTime(59.9998)")=="1:00"
     assert page.evaluate("reportTime(1.125)")=="0:01.125"
     for moment in moments:
+        evidence = moment["context"]["evidence"]
+        assert evidence["samples"] == 44 and evidence["markedFrames"] == 45
+        assert evidence["repeatedFrames"] == 1 and evidence["numberReadFrames"] == [4,24]
         assert [f["frame"] for f in moment["frames"]]==[0,4,12,15,24,44]
         assert "possible_blue_line_crossing" not in str(moment["context"])
         assert [f["frame"] for f in moment["frames"] if "candidate jersey read" in f["label"]]==[4,24]
