@@ -208,5 +208,24 @@ class MergedRunTest(unittest.TestCase):
         self.assertEqual(len(matches),4)
 
 
+class ReentryTest(unittest.TestCase):
+    def test_later_pair_cannot_backtrack_across_lost_association(self):
+        from broadcast import support
+        rows = [[player(0,'22' if i in (0,1,30,31) else None)] for i in range(33)]
+        rows[2:12] = [[] for _ in range(10)]
+        rows[26] = []
+        tracks,anchors = support(rows,[[0,0]]*33,'22',10,transforms=[None]*33,
+                                 features=[[[1.]] if row else [] for row in rows])
+        self.assertEqual(anchors,[0,1,30,31])
+        self.assertEqual(sorted(tracks),[0,1,27,28,29,30,31,32])
+
+    def test_tilted_search_only_for_large_single_player_crops(self):
+        from panel_reads import tilted_patches
+        for shape in ((74,40),(90,120),(100,20)):
+            self.assertFalse(tilted_patches(np.zeros(shape,np.uint8)))
+        patches = tilted_patches(np.zeros((96,50),np.uint8))
+        self.assertEqual(np.asarray(patches).shape,(12,48,56))
+
+
 if __name__ == '__main__':
     unittest.main()

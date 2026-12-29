@@ -463,9 +463,24 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
 
     votes = Counter(tracks[i][k] for i,k in seeds.items())
 
+    # A later number sighting can start a new run after an exit. Do not
+    # follow it backwards across a broken association into an earlier play.
+    restarts = set()
+    if transforms is not None:
+        last_confirmed = None
+        for i,k in seeds.items():
+            tid = tracks[i][k]
+            if votes[tid]<2:
+                continue
+            if last_confirmed is not None and i-last_confirmed>1.5*fps:
+                restarts.add(tid)
+            last_confirmed = i
+
     # A single isolated read cannot establish or redirect a track.
     def walk(start, direction):
         last = start
+        origin = tracks[start][seeds[start]]
+        bounded = direction<0 and origin in restarts
         box = rows[start][seeds[start]][0]
         pos = center(box)
         velocity = np.zeros(2)
@@ -474,6 +489,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         paths = {start:seeds[start]}
         pan = np.zeros(2)
         for i in range(start+direction,len(rows) if direction>0 else -1,direction):
+            if bounded and origin not in tracks[i]:
+                break
             gap = abs(i-last)
             if gap>max(2,round(.8*fps)) or i in blocked or abs(i-start)>fps*17:
                 break
@@ -514,6 +531,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             if not choices:
                 continue
             cost,k = choices[0]
+            if bounded and tracks[i][k]!=origin:
+                break
             if len(choices)>1 and choices[1][0]-cost<.13:
                 other = rows[i][choices[1][1]][0]
                 if len(paths)>4 and np.linalg.norm(center(other)-center(rows[i][k][0]))<.35*typical:
