@@ -22,7 +22,7 @@ def claim():
     with database() as db:
         db.execute('BEGIN IMMEDIATE')
         return db.execute("""UPDATE jobs SET state='running', started=?, attempt=attempt+1, progress=5
-          WHERE rowid=(SELECT rowid FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1)
+          WHERE rowid=(SELECT rowid FROM jobs WHERE state='queued' AND started IS NULL ORDER BY rowid LIMIT 1)
           RETURNING *""",(time.time(),)).fetchone()
 
 
@@ -60,8 +60,24 @@ def process(row, command=None):
     try:
         folder.mkdir()
         with (folder/'worker.log').open('w') as log:
-            child = subprocess.Popen(command or [sys.executable,str(Path(__file__).with_name('pipeline.py').resolve()),
-                str(folder),row['number'],str(row['reel']),row['colour']], stdout=log,stderr=log,start_new_session=True)
+            # Serialize launch with cancellation. Release the write lock before polling.
+            with database() as db:
+                db.execute('BEGIN IMMEDIATE')
+                current = db.execute("SELECT state,started FROM jobs WHERE id=? AND attempt=?",
+                                     (key,attempt)).fetchone()
+                if not current or current['started'] is None:
+                    return
+                if current['state']!='running':
+                    # The job was cancelled, possibly already queued for retry.
+                    # No subprocess ran. Preserve any earlier attempt's accounting.
+                    db.execute("""UPDATE jobs SET started=NULL,
+                               cost=CASE WHEN attempt=1 AND ? IS NOT NULL THEN 0 ELSE cost END
+                               WHERE id=? AND attempt=?""",(rate,key,attempt))
+                    return
+                child = subprocess.Popen(command or [
+                    sys.executable,str(Path(__file__).with_name('pipeline.py').resolve()),
+                    str(folder),row['number'],str(row['reel']),row['colour']],
+                    stdout=log,stderr=log,start_new_session=True)
             while child.poll() is None:
                 heartbeat()
                 stage = folder/'progress'

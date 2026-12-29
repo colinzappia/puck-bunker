@@ -94,7 +94,7 @@ def accepting():
 @app.get('/jobs')
 def history(user=Depends(owner)):
     with database() as db:
-        rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,recorded_cost,attempt
+        rows = db.execute("""SELECT id,number,colour,state,progress,seconds,cost,recorded_cost,attempt,started
             FROM jobs WHERE owner=? ORDER BY rowid DESC LIMIT 30""",(user,)).fetchall()
     return {'blackGold':black_enabled(), 'maroon':maroon_enabled(), 'enabled':accepting(), 'blockBytes':BLOCK, 'maxBytes':int(os.getenv('PB_MAX_BYTES',2**31)), 'jobs':[dict(row) for row in rows]}
 

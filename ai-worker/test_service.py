@@ -209,9 +209,51 @@ with patch('pipeline.review_game',return_value=result):
         row = claim()
         url = '/jobs/'+key
         self.client.post(url+'/cancel')
-        process(row,[sys.executable,'-c','import time;time.sleep(10)'])
+        with patch('worker.subprocess.Popen') as launch:
+            process(row)
+            launch.assert_not_called()
+        saved = self.client.get(url).json()
+        self.assertEqual(saved['seconds'],0)
+        self.assertEqual(saved['cost'],0)
+        self.assertIsNone(saved['started'])
         self.assertEqual(self.client.get(url).json()['state'],'cancelled')
         self.assertEqual(self.client.post(url+'/retry').json()['state'],'queued')
+
+    def test_retry_before_worker_launch(self):
+        app.dependency_overrides[owner] = lambda:'A'
+        key = self.client.post('/jobs?number=19',content=b'0000ftypXXXX').json()['id']
+        job = claim()
+        url = '/jobs/'+key
+        self.client.post(url+'/cancel')
+        self.assertEqual(self.client.post(url+'/retry').json()['state'],'queued')
+        self.assertIsNotNone(self.client.get('/jobs').json()['jobs'][0]['started'])
+        self.assertIsNone(claim())
+        with patch('worker.subprocess.Popen') as launch:
+            process(job)
+            launch.assert_not_called()
+        retry = claim()
+        self.assertEqual(retry['attempt'],2)
+        process(retry,[sys.executable,'-c','pass'])
+        saved = self.client.get(url).json()
+        self.assertGreater(saved['seconds'],0)
+        self.assertAlmostEqual(saved['cost'],saved['seconds']/3600)
+
+    def test_cancel_during_processing(self):
+        app.dependency_overrides[owner] = lambda:'A'
+        key = self.client.post('/jobs?number=19',content=b'0000ftypXXXX').json()['id']
+        url = '/jobs/'+key
+        job = claim()
+        def cancel():
+            self.assertEqual(self.client.post(url+'/cancel').json()['state'],'cancelled')
+        with patch('worker.heartbeat',side_effect=cancel) as beat:
+            process(job,[sys.executable,'-c','import time;time.sleep(10)'])
+            beat.assert_called_once()
+        saved = self.client.get(url).json()
+        self.assertEqual(saved['state'],'cancelled')
+        self.assertIsNone(saved['started'])
+        self.assertGreater(saved['seconds'],0)
+        self.assertAlmostEqual(saved['cost'],saved['seconds']/3600)
+        self.assertEqual(self.client.get(url+'/studio.json').status_code,404)
 
     def test_recovery(self):
         from worker import recover_interrupted, hourly_rate
