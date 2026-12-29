@@ -5,7 +5,10 @@ from pathlib import Path
 
 
 def compare(result, reference):
-    if not result.get("source_key") or any(
+    # Native white broadcast results predate the explicit colour field.
+    if result.get("method") == "broadcast_white_v2" and "colour" not in result:
+        result = dict(result, colour="white")
+    if not result.get("colour") or not result.get("source_key") or any(
         result[k] != reference[k] for k in ("source_key", "frames", "number", "colour", "fps")
     ):
         raise ValueError("Mismatched source, timeline or player")

@@ -162,3 +162,20 @@ class Corpus(TestCase):
             keys.pop('011')
             with self.assertRaises(ValueError):
                 evaluate(keys,root,root)
+
+
+class WhiteFinish(TestCase):
+    def test_native_white_result_and_mismatched_team(self):
+        import json
+        from pathlib import Path
+        from sample_check import compare
+        ref = json.loads((Path(__file__).parent/'fixtures/white22-finish.json').read_text())
+        result = dict(source_key=ref['source_key'], frames=220, number='22', fps=10,
+                      method='broadcast_white_v2', points=[dict(frame=201,x=.82,y=.71)])
+        groups = compare(result,ref)['samples']
+        self.assertEqual(groups['inside'],[201])
+        self.assertEqual(len(groups['missed']),23)
+        self.assertNotIn('colour',result)
+        for mismatch in [dict(colour='black'),dict(method='unknown'),dict(source_key='other')]:
+            with self.assertRaises(ValueError):
+                compare(dict(result,**mismatch),ref)
