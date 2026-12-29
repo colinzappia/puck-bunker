@@ -1127,20 +1127,25 @@ function draftControls(){
   $('suggest').hidden=$('compose').hidden=!eligible;
   $('describeLabel').hidden=$('describeGo').hidden=!eligible;
   const wrote=selected.text.trim()!=='';
-  $('lookRight').textContent=wrote?'Marker and note look right — approve':'Marker looks right';
+  const recheck=selected.markerChanged&&!selected.verified;
+  $('lookRight').textContent=recheck?'Confirm corrected marker':wrote?'Marker and note look right — approve':'Marker looks right';
   $('lookRight').disabled=drafting||['Approved','Rejected'].includes(selected.state)||(!wrote&&selected.verified);
   $('describeGo').disabled=drafting||!selected.verified||['Approved','Rejected'].includes(selected.state)||$('describe').value.trim().length<8;
   $('suggest').disabled=drafting||!selected.verified||selected.state==='Approved'||
-    selected.text.trim()!==''||selected.points.length<3;
+    (wrote&&!(selected.markerChanged&&selected.modelDraft))||selected.points.length<3;
   const pending=batchCandidates().length;
   $('draftBatch').hidden=!eligible || sources().reduce((n,s)=>n+s.clips.length,0)<2;
   $('draftBatch').disabled=drafting || !pending;
   $('draftBatch').textContent='Draft all verified sequences ('+pending+')';
   const count=approvedAll().length;
   $('compose').disabled=drafting||!count||count>80;
-  $('reviewGuide').textContent=!eligible?'Claude writing is unavailable. Verify the marker and add your own observation.':
-    selected.state==='Approved'?'Observation approved. Choose Draft report with Claude below when you’re ready.':
+  $('reviewGuide').textContent=selected.state==='Approved'?'Observation approved. Check the report below.':
     selected.state==='Rejected'?'Sequence excluded. Select another sequence to review.':
+    recheck?
+    'The marker changed. Check the player throughout this sequence again before approving the note.':
+    eligible&&selected.markerChanged&&selected.modelDraft&&wrote?
+    'This draft used the previous marker. Check the observation against the corrected footage or request a new draft.':
+    !eligible?'Claude writing is unavailable. Verify the marker and add your own observation.':
     selected.automatic&&selected.text?'Draft based on automated tracking. Check the marker and observation, then approve, correct or reject.':
     !selected.verified&&selected.withheld==='identity'?'Draft withheld because Claude could not confidently identify the player. Check the marker before requesting another draft.':
     !selected.verified&&selected.withheld==='citations'?'Draft withheld because Claude did not cite usable frames. Check the marker before requesting another draft.':
@@ -1330,6 +1335,7 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
     }
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
     clip.citations=citations;
+    clip.modelDraft=true;clip.markerChanged=false;
     clip.automatic=automatic;
     clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
       .filter(x=>typeof x==='string'&&x.trim()).join(' ').slice(0,800);
@@ -1364,7 +1370,9 @@ $('draftBatch').onclick=async()=>{
 $('suggest').onclick=async()=>{
   if(drafting||$('suggest').disabled||!access.drafts)return;
   video.pause();
-  if(!confirm('Send up to six marked frames and tracking details from this verified sequence to Claude? Usage charges apply.'))return;
+  const replace=selected.markerChanged&&selected.modelDraft&&selected.text.trim();
+  if(!confirm((replace?'Replace the previous draft using the corrected marker? ':'')+
+      'Send up to six marked frames and tracking details from this verified sequence to Claude? Usage charges apply.'))return;
   const clip=selected, version=revision;
   drafting=true;draftControls();$('decision').textContent='Preparing evidence…';
   try{
@@ -1464,8 +1472,9 @@ $('lookRight').onclick=()=>{
   video.pause();
   if(!selected||['Approved','Rejected'].includes(selected.state))return;
   const wrote=selected.text.trim()!=='';
+  const recheck=selected.markerChanged&&!selected.verified;
   changed();selected.verified=true;$('verified').checked=true;
-  if(!wrote){update();return;}
+  if(!wrote||recheck){update();return;}
   selected.state='Approved';update();nextTodo();
 };
 function gapsOf(points,frames,fps){
@@ -1498,7 +1507,7 @@ function drawOverview(){
 $('verified').onchange=$('note').oninput=()=>{
   if(selected.text!==$('note').value){
     selected.citations=[];
-    selected.automatic=false;
+    selected.automatic=false;selected.modelDraft=false;
     selected.detail='';
     selected.withheld=selected.skipped=null;
   }
@@ -1544,6 +1553,10 @@ function addMark(t,x,y){
   else clip.points.splice(at,0,point);
   clip.start=Math.min(clip.start,point.t);
   clip.end=Math.max(clip.end,(frame+1)/fps);
+  // Changing the player position invalidates verification and old evidence.
+  // Retain the note, including any scout edits, until explicitly replaced.
+  clip.markerChanged=!!(clip.markerChanged||clip.verified||clip.text.trim());
+  clip.verified=false;clip.automatic=false;clip.skipped=clip.withheld=null;
   clip.state='Pending';clip.detail='';clip.citations=[];
   clips.sort((a,b)=>a.start-b.start);
   $('clips').replaceChildren(...clips.map((c,i)=>button(clock(c.start),()=>select(i,true))));

@@ -106,6 +106,30 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert len(moments[-1]["frames"]) == 3
     assert "described" not in moments[-1]["context"]
 
+    # A changed position invalidates the previous model observation.
+    page.click("#approve")
+    page.click("#markMode")
+    tap(1.5, 0.65, 0.45)
+    page.click("#markMode")
+    assert page.is_disabled("#approve") and not page.is_checked("#verified")
+    assert page.is_disabled("#print") and page.input_value("#note")=="Draft example."
+    assert "marker changed" in page.inner_text("#reviewGuide")
+    page.click("#lookRight")
+    assert page.is_checked("#verified") and page.is_disabled("#print")
+    assert "previous marker" in page.inner_text("#reviewGuide")
+    assert page.is_enabled("#suggest")
+    page.click("#suggest")
+    page.wait_for_function("!drafting && !selected.markerChanged")
+    assert len(moments)==2 and page.is_disabled("#print")
+    page.fill("#note","Scout correction")
+    page.click("#approve")
+    page.click("#markMode")
+    tap(1.5, 0.7, 0.45)
+    page.click("#markMode")
+    assert page.input_value("#note")=="Scout correction"
+    page.check("#verified")
+    assert page.is_disabled("#suggest") and page.is_enabled("#approve")
+
     # One-line description on a sequence with a single tapped frame.
     page.click("#markMode")
     tap(3.5, 0.5, 0.5)
