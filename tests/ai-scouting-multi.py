@@ -118,6 +118,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert r["scope"].startswith("2 source videos"), r["scope"]
     assert sorted(m["clip"] for m in r["moments"]) == ["a.mp4", "b.mp4"]
     assert page.locator("#claims button").count() == 2
+    assert page.inner_text("#claims h3")=="Draft interpretation"
+    assert page.inner_text("#report h3")=="Approved observations"
+    assert page.locator("#report .frameCounts").all_text_contents()==[
+        "Frame counts · 45 marked · 0 unmarked · 2 jersey reads"]*2
+    assert "Frame counts" not in str(r["moments"])
     # The report survives switching clips, and its buttons open the right clip.
     page.locator("#claims button").nth(1).click()
     page.wait_for_function("viewing===batch[1]")
@@ -212,6 +217,17 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         const evidence=support(clip);
         return !autoCandidates([clip]).length && evidence.cropChecks===3 &&
           evidence.numberReadFrames.join(',')==='7,8';
+    }""")
+    assert page.evaluate("""()=>{
+        const make=(reads,length)=>({...selected,start:0,end:length/10,
+          points:Array.from({length},(_,frame)=>({frame,track_id:1,source:'detector',read:frame<reads}))});
+        const more=make(11,13), longer=make(8,18);
+        const measured=support(more);
+        const mixed={points:[{frame:1,source:'scout_mark',read:true},
+          {frame:5,source:'bidirectional_gap',read:true},{frame:6,source:'zoom_detector',read:true}]};
+        return measured.numberReadFrames.length===8 && measured.numberReadCount===11 &&
+          autoCandidates([longer,more])[0]===more &&
+          trackingSummary(mixed)==='Frame counts · 3 marked · 3 unmarked · 0 jersey reads · 1 marked by scout · 1 motion-assisted · 1 close-up check';
     }""")
     print("automatic review passed")
 

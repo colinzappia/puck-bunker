@@ -1014,13 +1014,14 @@ function directRead(point){
 }
 function support(clip){
   const points=clip.points;
-  if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,numberReadFrames:[]};
+  if(!points.length)return {markedFrames:0,unmarkedFrames:0,scoutMarkedFrames:0,motionFrames:0,cropChecks:0,numberReadCount:0,numberReadFrames:[]};
   const span=points.at(-1).frame-points[0].frame+1;
   const reads=points.filter(directRead).map(p=>p.frame);
   return {markedFrames:points.length,unmarkedFrames:span-points.length,
     scoutMarkedFrames:points.filter(p=>p.source==='scout_mark').length,
     motionFrames:points.filter(p=>['bidirectional_gap','bidirectional_flow'].includes(p.source)).length,
     cropChecks:points.filter(p=>p.source==='zoom_detector').length,
+    numberReadCount:reads.length,
     numberReadFrames:reads.length>8?[...reads.slice(0,7),reads.at(-1)]:reads};
 }
 $('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
@@ -1052,6 +1053,8 @@ function select(i,play,follow=false,keep=false){
     (measured.numberReadFrames.length?'Number reads at '+measured.numberReadFrames.map(f=>(f/selected.fps).toFixed(2)+'s').join(', ')+'.':'No number read supplied in this interval.');
   const scouted=selected.points.filter(p=>p.source==='scout_mark').length;
   if(scouted)$('trackingSupport').textContent+=' Marked by the scout on '+scouted+' frame'+(scouted===1?'':'s')+'. Dashed markers between taps are estimates.';
+  if(measured.numberReadCount>measured.numberReadFrames.length)
+    $('trackingSupport').textContent+=' Showing 8 of '+measured.numberReadCount+' jersey reads.';
   const recovered=measured.motionFrames;
   if(measured.cropChecks)$('trackingSupport').textContent+=' Close-up checks recovered '+measured.cropChecks+' marked frame(s). They do not count as jersey reads.';
   if(recovered) $('trackingSupport').textContent+=' Recovered frames with dashed markers · '+recovered+'. Check identity through the gap before approval.';
@@ -1107,6 +1110,15 @@ function appendEvidence(parent,entry,many){
     }
   }
   parent.append(span);
+}
+function trackingSummary(clip){
+  const m=support(clip);
+  const items=[m.markedFrames+' marked',m.unmarkedFrames+' unmarked',
+    m.numberReadCount+' jersey read'+(m.numberReadCount===1?'':'s')];
+  if(m.scoutMarkedFrames)items.push(m.scoutMarkedFrames+' marked by scout');
+  if(m.motionFrames)items.push(m.motionFrames+' motion-assisted');
+  if(m.cropChecks)items.push(m.cropChecks+' close-up check'+(m.cropChecks===1?'':'s'));
+  return 'Frame counts · '+items.join(' · ');
 }
 function approvedAll(){
   const out=[];
@@ -1248,7 +1260,7 @@ function draftBarrier(c){
   return '';
 }
 function autoCandidates(list){
-  return list.filter(c=>!draftBarrier(c)).sort((a,b)=>support(b).numberReadFrames.length-support(a).numberReadFrames.length||
+  return list.filter(c=>!draftBarrier(c)).sort((a,b)=>support(b).numberReadCount-support(a).numberReadCount||
     (b.end-b.start)-(a.end-a.start)).slice(0,3);
 }
 async function writeFirstPass(){
@@ -1393,6 +1405,9 @@ $('compose').onclick=async()=>{
       moments:approved.map(e=>({clip:e.name,start:e.clip.start,end:e.clip.end,text:e.clip.text}))});
     if(version!==revision)return;
     const fragment=document.createDocumentFragment();
+    const heading=document.createElement('h3');
+    heading.textContent='Draft interpretation';
+    fragment.append(heading);
     for(const claim of draft.claims){
       const p=document.createElement('p');
       p.append(claim.kind.toUpperCase()+(claim.area&&claim.area!=='Overall'?' · '+claim.area:'')+' · '+claim.text+' ');
@@ -1441,11 +1456,21 @@ function update(){
     b.setAttribute('aria-current',String(clip===selected));
     b.textContent=clock(clip.start)+(clip.state==='Approved'?' ✓':clip.state==='Rejected'?' ×':'');
   });
+  if(all.length){
+    const heading=document.createElement('h3');
+    heading.textContent='Approved observations';
+    const guide=document.createElement('small');
+    guide.textContent='Frame counts describe tracking in each linked interval. Gaps can occur while a player is visible. These counts cannot establish ice time or performance.';
+    $('report').append(heading,guide);
+  }
   const many=new Set(all.map(e=>e.name)).size>1;
   for(const e of all){
     const p=document.createElement('p');
     appendEvidence(p,e,many);
-    p.append('  '+e.clip.text);
+    const measured=document.createElement('small');
+    measured.className='frameCounts';
+    measured.textContent=trackingSummary(e.clip);
+    p.append('  '+e.clip.text,measured);
     $('report').append(p);
   }
   drawOverview();

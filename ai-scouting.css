@@ -91,3 +91,5 @@ nav #tools + a{margin-left:0}
 .reportEvidence{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;margin:4px 8px 4px 0;max-width:100%}
 .reportEvidence button{padding:7px 10px;font-size:13px;overflow-wrap:anywhere;max-width:100%;font-variant-numeric:tabular-nums}
 @media print{#claims p{break-inside:avoid}.reportEvidence button{padding:2px;font-size:10pt}}
+.frameCounts{display:block;margin-top:6px;font-variant-numeric:tabular-nums}
+@media print{#report small{color:#333}#claims h3,#report h3{break-after:avoid}}
