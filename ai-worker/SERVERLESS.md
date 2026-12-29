@@ -153,3 +153,14 @@ those between detector samples. The marked_sample_frames count includes
 recovered boxes at sample times. The motion_estimates count includes
 both recovered boxes and intermediate optical flow positions. These
 counts overlap and should never be added to obtain a total.
+
+### Updating an existing endpoint
+
+Run `python -m unittest test_serverless_bundle` from ai-worker before a
+release. The startup command on an existing endpoint can be an older copy
+of serverless-start.sh. Replace that command and its PB_REV pin together
+on the test endpoint. A revision change alone leaves the old download list
+in place. The worker fingerprints pan_reentry.py even with continuity off.
+The optional blue line path imports blue_line.py. Preserve the previous
+command, pin and flags together for rollback. The import test runs locally
+and does not verify GPU runtime availability or authorize paid requests.
