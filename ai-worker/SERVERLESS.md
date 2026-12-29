@@ -134,3 +134,13 @@ the repository. This stores the submitted MP4, matching worker JSON and
 any returned reel. Compare source keys before attributing changes to the
 tracker. For an exact replay, use the stored submitted.mp4 as the input
 so Studio skips encoding.
+
+Browser H.264 encoders may produce slightly different pixels on repeat
+encodes of the same source. To preserve the submitted source key on retry,
+Studio reuses up to six prepared copies in page memory for ten minutes.
+It matches the signed-in user, source content digest, trim and encoding
+options. Single inputs above 128 MiB skip this extra hash. Batches already
+compute the digest. Reloading or leaving the page discards the copies.
+This does not store video in browser storage or authorize a new job.
+Run `python tests/studio-prepared-copy.py` from the repository root to
+check reuse and isolation in Chromium without a worker.

@@ -377,7 +377,32 @@ function openItem(item){
   if(item.index>0)select(item.index,false);
   drawBatch();
 }
-async function prepareItem(original){
+// WebCodecs can produce different bytes on a second encode. Retain only
+// short prepared copies in this page so a retry can match its signed job.
+const preparedCopies=new Map();
+async function prepareOnce(original,start,duration,progress,signal,white,rate,knownKey){
+  const owner=sessionOwner;
+  const hash=owner&&(knownKey||(original.size<=128*1024*1024&&await sourceKey(original)));
+  if(signal.aborted)throw Error('Preparation cancelled. Nothing uploaded.');
+  const key=hash&&JSON.stringify([owner,hash,start,duration,white,white?rate:30]);
+  const cached=key&&preparedCopies.get(key);
+  if(cached&&cached.until>Date.now()){
+    progress(100);
+    return cached.copy;
+  }
+  const {prepareClip}=await import('./studio-clip.js');
+  const copy=await prepareClip(original,start,duration,progress,signal,white,rate);
+  if(key&&!signal.aborted&&owner===sessionOwner){
+    const entry={copy,until:Date.now()+600000};
+    preparedCopies.set(key,entry);
+    while(preparedCopies.size>6)preparedCopies.delete(preparedCopies.keys().next().value);
+    setTimeout(()=>{
+      if(preparedCopies.get(key)?.until<=Date.now())preparedCopies.delete(key);
+    },600000);
+  }
+  return copy;
+}
+async function prepareItem(original,originalKey){
   if(!/\.mp4$/i.test(original.name))throw Error('Choose an MP4');
   const probe=document.createElement('video');
   const url=URL.createObjectURL(original);
@@ -395,8 +420,7 @@ async function prepareItem(original){
       return original;
     }
     if(original.size<=3000000)return original;
-    const {prepareClip}=await import('./studio-clip.js');
-    return await prepareClip(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite(),whiteRate());
+    return await prepareOnce(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite(),whiteRate(),originalKey);
   }finally{URL.revokeObjectURL(url);}
 }
 function noMatch(){
@@ -500,7 +524,7 @@ async function runBatch(){
         const originalKey=await sourceKey(item.original);
         if(originals.has(originalKey)){item.status='Duplicate skipped';continue;}
         originals.add(originalKey);
-        item.copy=await prepareItem(item.original);
+        item.copy=await prepareItem(item.original,originalKey);
         item.key=item.copy===item.original?originalKey:await sourceKey(item.copy);
         if(seen.has(item.key)){item.status='Duplicate skipped';continue;}
         seen.add(item.key);
@@ -736,8 +760,7 @@ async function makeCopy(){
   tell('Preparing the clip locally. Nothing has been uploaded.');
   let copy,problem;
   try{
-    const {prepareClip}=await import('./studio-clip.js');
-    copy=await prepareClip(file,a,seconds,n=>{
+    copy=await prepareOnce(file,a,Math.min(seconds,video.duration-a),n=>{
       $('progress').value=n;
       tell('Preparing clip on this device · '+n+'%');
     },preparing.signal,sampleWhite(),whiteRate());
