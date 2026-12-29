@@ -922,6 +922,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
             local = {}
             extra['trace'] = local
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
+        from pan_reentry import before_pan
+        earlier = before_pan(video,observations,start,end,matches,reads,number) if zoom else {}
         anchors.extend((start+i)*stride for i in reads)
         previous = None
         recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}
@@ -930,9 +932,14 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
                 item['selected'] = matches.get(j)
                 item['zoom'] = j in recovered
                 trace[(start+j)*stride] = item
-        for j in sorted(matches.keys() | recovered.keys()):
+        for j in sorted(matches.keys() | recovered.keys() | earlier.keys()):
             i = start+j
-            if j in recovered:
+            if j in earlier:
+                box,white,dark,_ = rows[i][earlier[j]]
+                numbers = {}
+                if trace is not None:
+                    local[j]['pan_reentry'] = True
+            elif j in recovered:
                 box,white,dark = recovered[j]
                 numbers = {}
             else:
@@ -950,7 +957,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
             x,y = center(box)
             points.append(dict(frame=i*stride,t=i*stride/fps,x=float(x/w),y=float(y/h),
                                box=(np.array(box)/[w,h,w,h]).tolist(),track_id=segment,
-                               reads=numbers,uniform=[white,dark],source='zoom_detector' if j in recovered else 'detector'))
+                               reads=numbers,uniform=[white,dark],source='bidirectional_gap' if j in earlier else
+                               'zoom_detector' if j in recovered else 'detector'))
     result = dict(method='broadcast_white_v2',coordinate='box_center',size=video.stat().st_size,
                   source_key=source_key(video),video=video.name,number=number,points=points,
                   fps=fps,frames=observations['frames'],stride=stride,width=w,height=h,
@@ -974,7 +982,7 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
     folder.mkdir(mode=0o700,parents=True,exist_ok=False)
     source = source_key(video)
     code = hashlib.sha256()
-    for name in ('broadcast.py','panel_reads.py','combine.py','dense.py','jersey.py','evidence.py'):
+    for name in ('broadcast.py','pan_reentry.py','panel_reads.py','combine.py','dense.py','jersey.py','evidence.py'):
         code.update(Path(__file__).with_name(name).read_bytes())
     fingerprints = [source,source_key(weights),source_key(ocr),None]
     cache = None

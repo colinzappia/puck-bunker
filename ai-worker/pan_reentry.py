@@ -1,0 +1,161 @@
+"""Recover isolated pre-pan detections. Optical flow never supplies a marker."""
+import cv2
+import numpy as np
+
+
+def torso(box):
+    x,y,u,v = box
+    return np.array([(x+u)/2,y+(v-y)/3])
+
+
+def step(prev, cur, pos, pan, scale):
+    """Require a majority motion among independently round-tripped features."""
+    if pan is None:
+        return None
+    x,y = np.rint(pos).astype(int)
+    side = round(scale*2/3)
+    if x<side//3 or y<side//2 or x+side//3>=prev.shape[1] or y+side//2>=prev.shape[0]:
+        return None
+    mask = np.zeros_like(prev)
+    mask[y-side//2:y+side//2,x-side//3:x+side//3] = 255
+    pts = cv2.goodFeaturesToTrack(prev,80,.01,3,mask=mask)
+    if pts is None or len(pts)<15:
+        return None
+    delta = np.asarray(pan,np.float32)
+    opts = dict(winSize=(21,21),maxLevel=2,flags=cv2.OPTFLOW_USE_INITIAL_FLOW)
+    moved,ok,err = cv2.calcOpticalFlowPyrLK(prev,cur,pts,pts+delta,**opts)
+    back,valid,_ = cv2.calcOpticalFlowPyrLK(cur,prev,moved,moved-delta,**opts)
+    keep = ((ok&valid).ravel().astype(bool)&(np.linalg.norm((back-pts)[:,0],axis=1)<2)
+            &(err.ravel()<35))
+    vectors = (moved-pts)[keep,0]
+    if len(vectors)<max(14,.38*len(pts)):
+        return None
+    shift = np.median(vectors,axis=0)
+    if (np.sum(np.linalg.norm(vectors-shift,axis=1)<4)<max(12,.53*len(vectors))
+            or np.linalg.norm(shift-delta)>.36*scale or np.linalg.norm(shift)>.65*scale):
+        return None
+    return pos+shift
+
+
+def nearby(row, pos, scale, number):
+    indices = []
+    for k,(box,_,_,words) in enumerate(row):
+        x,y,u,v = box
+        if np.linalg.norm(torso(box)-pos)>.6*scale:
+            if words.get(number,0)>=.79:
+                return None
+            continue
+        if any(len(word)>=len(number) and word!=number and score>=.8
+               for word,score in words.items()):
+            return None
+        if v-y>=.55*scale:
+            indices.append(k)
+    if len(indices)>1:
+        # A wide duplicate must contain the narrower skater almost entirely.
+        if len(indices)!=2:
+            return None
+        small,big = sorted(indices,key=lambda k:row[k][0][2]-row[k][0][0])
+        x,y,u,v = row[small][0]
+        l,t,r,b = row[big][0]
+        area = max(0,min(u,r)-max(x,l))*max(0,min(v,b)-max(y,t))
+        if r-l<1.3*(b-t) or area<.85*(u-x)*(v-y):
+            return None
+        return [small]
+    return indices
+
+
+def recover(images, rows, tracks, pans, number, right, index, fps):
+    box,white,dark,_ = rows[right][index]
+    scale = box[3]-box[1]
+    if scale<72 or white<.15 or dark>.65:
+        return {}
+    reverse = {right:torso(box)}
+    for i in range(right-1,min(images)-1,-1):
+        if pans[i+1] is None:
+            return {}
+        pos = step(images[i+1],images[i],reverse[i+1],-np.asarray(pans[i+1]),scale)
+        if pos is None:
+            return {}
+        reverse[i] = pos
+        close = nearby(rows[i],pos,scale,number)
+        if close is None:
+            return {}
+        if not close or right-i<.5*fps:
+            continue
+        k = close[0]
+        target,w,d,_ = rows[i][k]
+        if (w<.18 or d>.65 or not .85*scale<=target[3]-target[1]<=1.25*scale
+                or np.linalg.norm(torso(target)-pos)>.16*scale):
+            continue
+        if np.linalg.norm(pos-reverse[right])<1.5*scale:
+            return {}
+        forward = torso(target)
+        for j in range(i+1,right+1):
+            forward = step(images[j-1],images[j],forward,pans[j],scale)
+            if forward is None or np.linalg.norm(forward-reverse[j])>.16*scale:
+                return {}
+        # Only return a consistent run of existing, isolated team detections.
+        tid = tracks[i][k]
+        run = {}
+        for j in range(i,max(-1,i-round(2.5*fps)),-1):
+            if tid not in tracks[j]:
+                break
+            k = tracks[j].index(tid)
+            candidate,w,d,_ = rows[j][k]
+            x,y,u,v = candidate
+            if (w<.15 or d>.65 or x<=0 or u>=images[right].shape[1]
+                    or not .8*scale<=v-y<=1.5*scale
+                    or nearby(rows[j],torso(candidate),v-y,number)!=[k]):
+                break
+            run[j] = k
+        return run if len(run)>=.6*fps else {}
+    return {}
+
+
+def before_pan(video, data, start, end, matches, reads, number):
+    """Require repeated jersey evidence both before the absence and after re-entry."""
+    fps = data['fps']
+    if (data['stride']!=1 or not 8<=fps<=12 or data['frames']>30*fps or
+            data['width']>1920 or data['height']>1080 or len(reads)<4 or
+            'tracklets' not in data or 'transforms' not in data):
+        return {}
+    tracks = data['tracklets'][start:end]
+    rows = data['rows'][start:end]
+    pans = data['pans'][start:end]
+    ordered = sorted(matches)
+    recovered = {}
+    for left,right in zip(ordered,ordered[1:]):
+        if right-left<4*fps or sum(j<=left and j in matches for j in reads)<2:
+            continue
+        tid = tracks[right][matches[right]]
+        hits = [j for j in reads if right<=j<=right+fps and j in matches
+                and tracks[j][matches[j]]==tid and rows[j][matches[j]][3].get(number,0)>=.85]
+        if (len(hits)<2 or max(hits)-min(hits)<.15*fps or
+                max(rows[j][matches[j]][3][number] for j in hits)<.95):
+            continue
+        def isolated(j):
+            if tid not in tracks[j]:
+                return False
+            k = tracks[j].index(tid)
+            box = rows[j][k][0]
+            return nearby(rows[j],torso(box),box[3]-box[1],number)==[k]
+        if not all(isolated(j) for j in range(right,max(hits)+1)):
+            continue
+        first = right-round(1.3*fps)
+        cap = cv2.VideoCapture(str(video))
+        try:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES,start+first):
+                continue
+            images = {}
+            for j in range(first,right+1):
+                ok,frame = cap.read()
+                if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=start+j+1:
+                    break
+                images[j] = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+            if right in images:
+                run = recover(images,rows,tracks,pans,number,right,matches[right],fps)
+                if run and min(run)>left+1:
+                    recovered.update(run)
+        finally:
+            cap.release()
+    return recovered
