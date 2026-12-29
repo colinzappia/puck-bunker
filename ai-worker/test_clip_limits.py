@@ -19,7 +19,7 @@ class ClipLimits(unittest.TestCase):
 
         result = dict(source_key="test", size=[960, 540], number="22", fps=10,
                       frames=10, points=[dict(frame=i,x=.2,y=.6,track_id=1,source=kind)
-                        for i,kind in enumerate(("bidirectional_gap","bidirectional_flow","zoom_detector","private"))])
+                        for i,kind in enumerate(("bidirectional_gap","bidirectional_flow","repeated_frame","zoom_detector","private"))])
         video = base64.b64encode(b"0000ftypisom").decode()
         for flag in (None, "0", "1"):
             with self.subTest(flag=flag), patch.dict(os.environ, PB_YOLOX="model", PB_OCR="ocr", PB_BLUE_LINE="0"), \
@@ -30,7 +30,7 @@ class ClipLimits(unittest.TestCase):
                     os.environ["PB_CONTINUITY"] = flag
                 output = handle({"input": {"number": "22", "video": video, "continuity": flag != "1"}})
                 self.assertEqual([p.get("source") for p in output["analysis"]["points"]],
-                                 ["bidirectional_gap","bidirectional_flow","zoom_detector",None])
+                                 ["bidirectional_gap","bidirectional_flow","repeated_frame","zoom_detector",None])
                 self.assertIs(analyze.call_args.kwargs["continuity"], flag == "1")
 
     def test_crossing_cues_require_worker_opt_in_and_keep_detector_labels(self):

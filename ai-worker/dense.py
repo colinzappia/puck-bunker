@@ -39,11 +39,45 @@ def follow(images, box):
     return np.array(path)
 
 
+def held_frames(frames, first, last, fps):
+    """Recognize repeated broadcast frames between adjacent detections."""
+    if (first.get('source')!='detector' or last.get('source')!='detector'
+            or len(frames)-1 > .125*fps):
+        return []
+    h,w = frames[0].shape[:2]
+    x,y,u,v = np.rint(np.array(first['box'])*[w,h,w,h]).astype(int)
+    if x<0 or y<0 or u>w or v>h or u-x<12 or v-y<40:
+        return []
+    from broadcast import uniform as broadcast_uniform
+    original = frames[0][y:v,x:u]
+    if original.std()<18:
+        return []
+    points = []
+    for j,frame in enumerate(frames[1:-1],1):
+        crop = frame[y:v,x:u]
+        diff = cv2.absdiff(original,crop)
+        if (diff.mean()>.5 or np.mean(diff>8)>.01
+                or max(cv2.mean(cv2.absdiff(frame,frames[0]))[:3])>1):
+            return []
+        white,dark = broadcast_uniform(crop)
+        if white<.105 or dark>.72:
+            return []
+        i = first['frame']+j
+        points.append(dict(frame=i,t=i/fps,x=first['x'],y=first['y'],box=first['box'],
+                           track_id=first['track_id'],uniform=[white,dark],reads={},
+                           source='repeated_frame',endpoints=[first['frame'],last['frame']]))
+    return points
+
+
 def interval(frames, first, last, fps, broadcast=False, maroon=False):
     """All or nothing. No extrapolation beyond the two identity observations."""
     if (first['track_id']!=last['track_id'] or len(frames)<3 or len(frames)-1>.25*fps
             or last['frame']-first['frame'] != len(frames)-1):
         return []
+    if broadcast and not maroon:
+        held = held_frames(frames,first,last,fps)
+        if held:
+            return held
     height,width = frames[0].shape[:2]
     scale = np.array([width,height,width,height])
     boxes = np.array([first['box'],last['box']])*scale

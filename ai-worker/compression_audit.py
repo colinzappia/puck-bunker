@@ -56,6 +56,7 @@ def compare(source, copy):
     def describe(d, points):
         return dict(source_key=d['source_key'],size=d['size'],markers=len(points),
                     marked_sample_frames=sum(i%stride==0 for i in points),
+                    repeated_frames=sum(p.get("source")=="repeated_frame" for p in points.values()),
                     motion_estimates=sum(p.get('source') in ('bidirectional_gap','bidirectional_flow')
                                          for p in points.values()),
                     marked_ranges=runs(points),reads=sorted(set(d['ocr_frames']) & points.keys()))

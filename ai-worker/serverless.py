@@ -83,7 +83,7 @@ def handle(job, device="cuda"):
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
         for point, public in zip(result["points"], output["analysis"]["points"]):
-            if point.get("source") in ("detector", "bidirectional_gap", "bidirectional_flow", "zoom_detector"):
+            if point.get("source") in ("detector", "bidirectional_gap", "bidirectional_flow", "repeated_frame", "zoom_detector"):
                 public["source"] = point["source"]
         if data.get("reel") and result["points"]:
             count = render(video, result, directory / "raw", context=True)

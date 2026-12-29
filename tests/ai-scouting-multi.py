@@ -224,10 +224,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         const more=make(11,13), longer=make(8,18);
         const measured=support(more);
         const mixed={points:[{frame:1,source:'scout_mark',read:true},
-          {frame:5,source:'bidirectional_gap',read:true},{frame:6,source:'zoom_detector',read:true}]};
+          {frame:2,source:'repeated_frame',read:true},{frame:5,source:'bidirectional_gap',read:true},{frame:6,source:'zoom_detector',read:true}]};
         return measured.numberReadFrames.length===8 && measured.numberReadCount===11 &&
           autoCandidates([longer,more])[0]===more &&
-          trackingSummary(mixed)==='Frame counts · 3 marked · 3 unmarked · 0 jersey reads · 1 marked by scout · 1 motion-assisted · 1 close-up check';
+          trackingSummary(mixed)==='Frame counts · 4 marked · 2 unmarked · 0 jersey reads · 1 marked by scout · 1 repeated · 1 motion-assisted · 1 close-up check';
     }""")
     print("automatic review passed")
 

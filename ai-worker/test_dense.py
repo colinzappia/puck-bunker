@@ -37,3 +37,19 @@ class DenseTracking(unittest.TestCase):
     def test_crop_votes(self):
         self.assertEqual(combine([('19',.94),('19',.95),('190',1),('X9',1),('９',1)]),
                          {'19':.95})
+
+    def test_repeated_frames_do_not_duplicate_jersey_evidence(self):
+        first=dict(self.first,x=80/240,y=.5,source='detector',reads={'19':.99})
+        last=dict(self.last,frame=3,source='detector')
+        frames=[self.frames[0]]*3+[self.frames[-1]]
+        result=interval(frames,first,last,30,broadcast=True)
+        self.assertEqual([p['source'] for p in result],['repeated_frame']*2)
+        self.assertTrue(all(not p['reads'] and p['box']==first['box'] for p in result))
+        self.assertFalse(interval(frames,first,dict(last,track_id=4),30,broadcast=True))
+        from dense import held_frames
+        self.assertFalse(held_frames(frames,first,dict(last,source='bidirectional_gap'),30))
+        self.assertFalse(held_frames(frames,first,last,10))
+        changed=frames[0].copy()
+        changed[40:100,50:80]=0
+        frames[1]=changed
+        self.assertFalse(held_frames(frames,first,last,30))

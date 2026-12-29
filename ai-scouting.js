@@ -1010,7 +1010,7 @@ function review(r,reel=false){
   syncPanel();drawOverview();
 }
 function directRead(point){
-  return point.read&&!['bidirectional_gap','bidirectional_flow','zoom_detector','scout_mark'].includes(point.source);
+  return point.read&&!['bidirectional_gap','bidirectional_flow','zoom_detector','repeated_frame','scout_mark'].includes(point.source);
 }
 function support(clip){
   const points=clip.points;
@@ -1116,6 +1116,8 @@ function trackingSummary(clip){
   const items=[m.markedFrames+' marked',m.unmarkedFrames+' unmarked',
     m.numberReadCount+' jersey read'+(m.numberReadCount===1?'':'s')];
   if(m.scoutMarkedFrames)items.push(m.scoutMarkedFrames+' marked by scout');
+  const repeats=clip.points.filter(p=>p.source==='repeated_frame').length;
+  if(repeats)items.push(repeats+' repeated');
   if(m.motionFrames)items.push(m.motionFrames+' motion-assisted');
   if(m.cropChecks)items.push(m.cropChecks+' close-up check'+(m.cropChecks===1?'':'s'));
   return 'Frame counts · '+items.join(' · ');
@@ -1203,6 +1205,8 @@ function evidenceIndices(clip,automatic,n){
   return [...indices].sort((a,b)=>a-b);
 }
 async function capture(clip,source=file,automatic=false){
+  clip={...clip,points:clip.points.filter(p=>p.source!=='repeated_frame')};
+  if(!clip.points.length)throw Error('No distinct frames for review.');
   const src=document.createElement('video'), canvas=document.createElement('canvas');
   const url=URL.createObjectURL(source);
   src.muted=true;src.preload='auto';
