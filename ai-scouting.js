@@ -1346,7 +1346,7 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
       ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
-    const citations=automatic?citedFrames(result.frame_refs,frames):[];
+    const citations=citedFrames(result.frame_refs,frames);
     clip.withheld=null;
     if(automatic){
       if(result.identity_supported!==true||!['high','medium'].includes(result.confidence))clip.withheld='identity';

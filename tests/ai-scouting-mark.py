@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             payload = route.request.post_data_json
             if payload["mode"] == "moment":
                 moments.append(payload)
-                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft example."}})
+                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft example.", "frame_refs": [1,3]}})
             return route.fulfill(json={"admin": True, "drafts": True, "serverless": False, "dedicatedWorker": True,
                 "archive": {"bytes": 849367349, "number": "12", "sealed": "x"},
                 "oshawa": {"bytes": 852728953, "number": "12", "sealed": "x"}})
@@ -106,6 +106,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert len(moments[-1]["frames"]) == 3
     assert "described" not in moments[-1]["context"]
 
+    assert page.locator("#frameLinks button").count()==2
+    page.locator("#frameLinks button").last.click()
+    page.wait_for_function("video.paused && !video.seeking")
+    expected=(moments[-1]["frames"][2]["frame"]+.5)/evidence["fps"]
+    assert abs(page.evaluate("video.currentTime")-expected)<.001
+
     # A changed position invalidates the previous model observation.
     page.click("#approve")
     page.click("#markMode")
@@ -113,6 +119,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click("#markMode")
     assert page.is_disabled("#approve") and not page.is_checked("#verified")
     assert page.is_disabled("#print") and page.input_value("#note")=="Draft example."
+    assert page.locator("#frameLinks button").count()==0
     assert "marker changed" in page.inner_text("#reviewGuide")
     page.click("#lookRight")
     assert page.is_checked("#verified") and page.is_disabled("#print")
@@ -121,7 +128,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click("#suggest")
     page.wait_for_function("!drafting && !selected.markerChanged")
     assert len(moments)==2 and page.is_disabled("#print")
+    assert page.locator("#frameLinks button").count()==2
     page.fill("#note","Scout correction")
+    assert page.locator("#frameLinks button").count()==0
     page.click("#approve")
     page.click("#markMode")
     tap(1.5, 0.7, 0.45)
@@ -149,6 +158,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     ctx = moments[-1]["context"]
     assert ctx["note"] == "Scores on a backhand" and ctx["described"] is True
     assert len(moments[-1]["frames"]) == 1
+    assert page.locator("#frameLinks button").count()==0
     assert "scout’s description" in page.inner_text("#detail")
     page.click("#approve")
     assert "Draft example." in page.inner_text("#report")

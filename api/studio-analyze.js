@@ -201,6 +201,10 @@ module.exports = async (req, res) => {
       const frames = Array.isArray(body.frames) ? body.frames.slice(0, MAX_FRAMES) : [];
       if (!frames.length) return send(res, 400, { error: "No frames supplied." });
       const ctx = body.context || {};
+      if (ctx.evidence && (frames.length !== body.frames.length ||
+          frames.some(f => typeof f?.img !== "string" || f.img.replace(/^data:image\/jpeg;base64,/, "").length < 100))) {
+        return send(res, 400, { error: "Evidence frames are incomplete. Capture the sequence again." });
+      }
       const content = [];
       content.push({
         type: "text",
@@ -230,6 +234,8 @@ module.exports = async (req, res) => {
         text:
           (ctx.evidence?.identity==="Automated candidate, not scout verified" ?
             "Return the boolean identity_supported and frame_refs alongside the following JSON fields. frame_refs must be an array of one-based supplied Frame indices supporting the visible action. Cite every substantive observation, using at least two distinct frames for a sequence. Do not use source frame numbers or seconds as indices. If evidence is insufficient, return an empty array and identity_supported false.\n" :
+            ctx.evidence ?
+            "Include frame_refs alongside the following JSON fields. Cite the visible action with at least two distinct one-based supplied Frame indices. Never use seconds or source frame numbers as indices. Return an empty array when the images alone do not support the observation or only one image is supplied.\n" :
             "Write a draft observation as one JSON object with exactly these keys:\n") +
           '{"identity_check": "can you see the number / is the circled skater clearly the player? one sentence",' +
           ' "what_he_does": "2-3 sentences, only what is visible",' +

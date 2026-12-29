@@ -17,6 +17,27 @@ async function check(refs,status,closed=true,claim={kind:'summary',text:'Example
   if(status===200)assert.deepEqual(data.result.claims[0].refs,[1]);
   if(status===200&&verify)verify(data.result.claims[data.result.claims.length-1]);
 }
+async function verifiedDraft() {
+  const prompts=[];
+  global.fetch=async (url,options)=>{
+    if(url.endsWith('/settings'))return {ok:true,json:async()=>({disable_signup:true,external:{email:true}})};
+    if(url.includes('/auth/'))return {ok:true,json:async()=>({id:'fixture',email:'admin@example.test',email_confirmed_at:'verified'})};
+    prompts.push(options.body);
+    return {ok:true,json:async()=>({content:[{type:'text',text:JSON.stringify({what_he_does:'Draft.',frame_refs:[1,2]})}]})};
+  };
+  const frame={img:'data:image/jpeg;base64,'+'a'.repeat(120)};
+  for(const valid of [false,true]){
+    let data;
+    const res={setHeader(){},end(value){data=JSON.parse(value)}};
+    await analyze({method:'POST',headers:{authorization:'Bearer test'},body:{
+      mode:'moment',context:{evidence:{identity:'Scout verified'}},frames:[frame,valid?frame:{}]
+    }},res);
+    assert.equal(res.statusCode,valid?200:400,JSON.stringify(data));
+    if(valid)assert.deepEqual(data.result.frame_refs,[1,2]);
+  }
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0],/Include frame_refs/);
+}
 (async()=>{
   process.env.STUDIO_ADMIN_EMAILS='';
   await check([1],200);
@@ -27,6 +48,7 @@ async function check(refs,status,closed=true,claim={kind:'summary',text:'Example
   process.env.STUDIO_BETA_DRAFTS='0';
   await check([1],403);
   process.env.STUDIO_BETA_DRAFTS='1';
+  await verifiedDraft();
   await check([1,1],200);
   await check([1],200,true,{kind:'development',area:'Skating',text:'Edgework could be cleaner in this sample.'},c=>{assert.equal(c.kind,'development');assert.equal(c.area,'Skating')});
   await check([1],200,true,{kind:'strength',area:'Made up area',text:'x'},c=>assert.equal(c.area,'Overall'));
