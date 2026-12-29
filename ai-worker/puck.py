@@ -71,6 +71,36 @@ def triplets(rows, matrices, cuts, fps):
             yield i,paths[0]
 
 
+def player_context(path, rows, marks, width, height):
+    """Screen-space proximity only. Require three unambiguous detector samples."""
+    track = None
+    distances = []
+    for frame,xy,players in zip(path['frames'],path['positions'],rows,strict=True):
+        point = marks.get(frame)
+        if (not point or point.get('source')!='detector' or point.get('track_id') is None
+                or (track is not None and point['track_id']!=track)):
+            return 'unresolved'
+        track = point['track_id']
+        x,y = np.array(xy)*[width,height]
+        target = np.array(point['box'])*[width,height,width,height]
+        def distance(box):
+            l,t,r,b = box
+            return np.hypot(x-(l+r)/2,y-b)
+        h = target[3]-target[1]
+        if h<height*.06 or target[3]>=height-1:
+            return 'unresolved'
+        gap = distance(target)
+        same = [np.allclose(row[0],target,atol=.5,rtol=0) for row in players]
+        if sum(same)!=1:
+            return 'unresolved'
+        if any(distance(row[0])<=gap+.25*h for row,matched in zip(players,same) if not matched):
+            return 'competing_detection'
+        distances.append(gap/h)
+    if len(distances)==3 and max(distances)<=1.0 and min(distances)<=.65:
+        return 'near_candidate_in_image'
+    return 'unresolved'
+
+
 def scan(video, folder):
     result = json.loads((folder/'studio.json').read_text())
     if source_key(video)!=result['source_key']:
@@ -107,11 +137,15 @@ def scan(video, folder):
             matrices.append(mat)
     finally:
         cap.release()
+    marks = {p['frame']:p for p in result['points']}
     for i,path in triplets(rows,matrices,set(data['cuts']),data['fps']/stride):
         if path[1] in obstructed[i]:
             continue
-        yield dict(kind='possible_puck',frames=[(i+k)*stride for k in (-1,0,1)],
+        cue = dict(kind='possible_puck',frames=[(i+k)*stride for k in (-1,0,1)],
                    positions=[[round(x/960,6),round(y/gray.shape[0],6)] for x,y in path])
+        cue['player_context'] = player_context(cue,data['rows'][i-1:i+2],marks,
+                                               data['width'],data['height'])
+        yield cue
 
 
 if __name__=='__main__':
