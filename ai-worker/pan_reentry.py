@@ -1,4 +1,4 @@
-"""Recover isolated pre-pan detections. Optical flow never supplies a marker."""
+"""Recover isolated detections around pans and OCR conflicts. Optical flow never supplies a marker."""
 import cv2
 import numpy as np
 
@@ -159,3 +159,84 @@ def before_pan(video, data, start, end, matches, reads, number):
         finally:
             cap.release()
     return recovered
+
+
+def isolated_box(row, k, scale, number):
+    box, white, dark, _ = row[k]
+    if (white < 0 or dark > .75 or not .62*scale <= box[3]-box[1] <= 1.25*scale
+            or box[2]-box[0] > .72*scale):
+        return False
+    for j,(other,_,_,words) in enumerate(row):
+        if j == k:
+            continue
+        if words.get(number,0) >= .79 or np.linalg.norm(torso(other)-torso(box)) < .55*scale:
+            return False
+    return True
+
+
+def follow_tail(images, rows, tracks, pans, number, left, tid, scale):
+    """Return existing boxes only while competing OCR hypotheses share one trajectory."""
+    pos = torso(rows[left][tracks[left].index(tid)][0])
+    run = {}
+    ambiguous = False
+    first = set()
+    for i in range(left+1,len(rows)):
+        if i not in images or tracks[i].count(tid)!=1:
+            break
+        k = tracks[i].index(tid)
+        if not isolated_box(rows[i],k,scale,number):
+            break
+        pos = step(images[i-1],images[i],pos,pans[i],scale)
+        if pos is None or np.linalg.norm(pos-torso(rows[i][k][0])) > .16*scale:
+            break
+        words = {word for word,score in rows[i][k][3].items()
+                 if len(word)==len(number) and score>=.90}
+        if i == left+1:
+            if len(words)!=1 or number in words or max(rows[i][k][3][w] for w in words)<.95:
+                return {}
+            first = words
+        elif words:
+            if not first < words or number in words:
+                break
+            ambiguous = True
+        run[i] = k
+    return run if ambiguous else {}
+
+
+def after_conflict(video, data, start, end, matches, reads, number):
+    """Short 10 Hz replay suffix only. Never establish or transfer identity."""
+    fps = data['fps']
+    if (not matches or len(number)!=2 or data['stride']!=1 or not 8<=fps<=12
+            or data['frames']>30*fps or data['width']>1920 or data['height']>1080
+            or 'transforms' not in data or 'tracklets' not in data):
+        return {}
+    rows = data['rows'][start:end]
+    tracks = data['tracklets'][start:end]
+    left = max(matches)
+    if not 2 <= len(rows)-1-left <= 2*fps:
+        return {}
+    tid = tracks[left][matches[left]]
+    hits = [i for i in reads if left-3*fps<=i<=left and i in matches
+            and tracks[i][matches[i]]==tid and rows[i][matches[i]][3].get(number,0)>=.85]
+    if (len(hits)<2 or max(hits)-min(hits)<.15*fps or
+            max(rows[i][matches[i]][3][number] for i in hits)<.95):
+        return {}
+    box = rows[left][matches[left]][0]
+    scale = box[3]-box[1]
+    if left<round(.4*fps) or scale<90 or any(i not in matches or tracks[i][matches[i]]!=tid or
+                       not isolated_box(rows[i],matches[i],scale,number)
+                       for i in range(left-round(.4*fps),left+1)):
+        return {}
+    cap = cv2.VideoCapture(str(video))
+    try:
+        if not cap.set(cv2.CAP_PROP_POS_FRAMES,start+left):
+            return {}
+        images = {}
+        for i in range(left,len(rows)):
+            ok,frame = cap.read()
+            if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=start+i+1:
+                return {}
+            images[i] = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+        return follow_tail(images,rows,tracks,data['pans'][start:end],number,left,tid,scale)
+    finally:
+        cap.release()

@@ -66,3 +66,38 @@ class PanTest(unittest.TestCase):
             self.tracks[57] = [4]
             self.assertEqual(before_pan(None,self.data,0,64,self.matches,self.reads,'22'),{})
             cap.assert_not_called()
+
+
+class ConflictTailTest(unittest.TestCase):
+    def setUp(self):
+        texture = np.random.default_rng(10).integers(0,255,(100,48),dtype=np.uint8)
+        self.images = {}
+        self.rows = []
+        self.tracks = []
+        for i,words in enumerate([{}, {'23':.99}, {}, {'23':.98,'63':.97}, {}, {}]):
+            x = 60+3*i
+            image = np.zeros((200,220),np.uint8)
+            image[50:150,x:x+48] = texture
+            self.images[i] = image
+            self.rows.append([[[x,50,x+48,150],.2,.5,words]])
+            self.tracks.append([5])
+
+    def follow(self):
+        from pan_reentry import follow_tail
+        return follow_tail(self.images,self.rows,self.tracks,[[0,0]]*6,'22',0,5,100)
+
+    def test_crossing_ends_run(self):
+        self.assertEqual(list(self.follow()),[1,2,3,4,5])
+        self.rows[4].append([[110,50,158,150],.4,.4,{}])
+        self.assertEqual(list(self.follow()),[1,2,3])
+
+    def test_consistent_other_number_blocks_recovery(self):
+        self.rows[3][0][3] = {'23':.98}
+        self.assertEqual(self.follow(),{})
+
+    def test_track_change_or_failed_flow(self):
+        self.tracks[2] = [6]
+        self.assertEqual(self.follow(),{})
+        self.tracks[2] = [5]
+        self.images[2][:] = 0
+        self.assertEqual(self.follow(),{})
