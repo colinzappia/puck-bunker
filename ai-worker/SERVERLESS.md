@@ -98,3 +98,39 @@ accounting for image aspect ratio. This is a review threshold. A shifted
 box can be a different skater or a change of pose or detection size.
 Neither run establishes identity accuracy. For the human benchmark use
 the same original footage and the independent review workflow in V2.md.
+
+### Local Studio and worker integration
+
+From the repository root, use a private white-jersey MP4 of at most 30 seconds,
+local ONNX weights, Chromium, Playwright, FFmpeg and the CPU worker dependencies.
+
+```sh
+python tests/studio-local-clip.py "$VIDEO" "$PERSON" "$OCR" "$NUMBER" --require-draft
+```
+
+This test intercepts browser requests locally. It runs the short-clip handler
+on CPU with continuity and blue-line detection enabled. Files over 3 MB go
+through Studio's 10 fps WebCodecs path. Smaller files retain their original
+encoding. If a reel is returned, FFmpeg checks that it decodes. The test
+checks the frame references sent for automatic drafting and simulates an
+uncertain Claude reply. The draft must be withheld. Omit `--require-draft`
+to inspect clips with insufficient tracking evidence. This test does not
+exercise hosted authentication, Runpod or live Claude.
+
+The short-clip handler accepts `PB_BLUE_LINE=1` in the worker environment
+for white jerseys. The default is off. When enabled, Studio receives up to
+12 possible crossing intervals, each tied to one track. A crossing is a
+screen-space cue for reviewing adjacent frames. It cannot establish puck
+possession, attacking direction or a successful zone entry.
+
+A requested reel uses the original 960-pixel-wide H.264 export first. If
+that exceeds the inline 1,800,000-byte limit, the worker retries at 720
+pixels wide with a bitrate budget based on the actual reel duration. It
+keeps the same frame rate, markers and context. When neither file fits,
+tracking results still return without an inline download.
+
+To compare separate encodes, add `--keep "$NEW_PRIVATE_DIRECTORY"` outside
+the repository. This stores the submitted MP4, matching worker JSON and
+any returned reel. Compare source keys before attributing changes to the
+tracker. For an exact replay, use the stored submitted.mp4 as the input
+so Studio skips encoding.

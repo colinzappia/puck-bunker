@@ -20,6 +20,28 @@ def check_clip(video):
         raise ValueError("Choose an MP4 up to 30 seconds")
 
 
+INLINE_REEL_BYTES = 1_800_000
+
+
+def inline_reel(source, directory, frames, fps):
+    """Preserve timing and all candidate/context frames within the response limit."""
+    if frames<=0 or fps<=0:
+        raise ValueError("Invalid review timeline")
+    # Leave space for the initial VBV burst, codec headers and MP4 tables.
+    rate = int(.85*8*INLINE_REEL_BYTES/(frames/fps+1))
+    for name,options in (
+            ("review.mp4",["-vf","scale=960:-2","-crf","25"]),
+            ("compact.mp4",["-vf","scale=720:-2","-crf","26","-maxrate",str(rate),
+                            "-bufsize",str(rate)])):
+        reel = directory/name
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(source),
+                        "-an","-c:v","libx264",*options,"-pix_fmt","yuv420p",
+                        "-movflags","+faststart",str(reel)],check=True)
+        if 0<reel.stat().st_size<=INLINE_REEL_BYTES:
+            return base64.b64encode(reel.read_bytes()).decode()
+    return None
+
+
 def handle(job, device="cuda"):
     data = job["input"]
     number = data["number"]
@@ -53,21 +75,21 @@ def handle(job, device="cuda"):
         output["analysis"]["review_intervals"] = result.get("review_intervals", [
             {k: group[k] for k in ("start_frame","end_frame","observed_s","unobserved_frames")}
             for group in result.get("review_groups", [])])
+        if colour == "white" and os.getenv("PB_BLUE_LINE") == "1":
+            from blue_line import review_cues
+            output["analysis"]["review_cues"] = review_cues(video, result)[:12]
         output["analysis"]["colour"] = colour
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
         for point, public in zip(result["points"], output["analysis"]["points"]):
-            if point.get("source") in ("bidirectional_gap", "bidirectional_flow", "zoom_detector"):
+            if point.get("source") in ("detector", "bidirectional_gap", "bidirectional_flow", "zoom_detector"):
                 public["source"] = point["source"]
         if data.get("reel") and result["points"]:
-            render(video, result, directory / "raw", context=True)
-            reel = directory / "review.mp4"
-            subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(directory/"raw/review.mp4"),
-                            "-vf","scale=960:-2","-c:v","libx264","-crf","25","-pix_fmt","yuv420p",
-                            "-movflags","+faststart",str(reel)],check=True)
-            if reel.stat().st_size <= 1800000:
-                output["reel"] = base64.b64encode(reel.read_bytes()).decode()
+            count = render(video, result, directory / "raw", context=True)
+            reel = inline_reel(directory/"raw/review.mp4",directory,count,result["fps"])
+            if reel:
+                output["reel"] = reel
         output["seconds"] = round(time.monotonic()-started,3)
         return output
 
