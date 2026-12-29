@@ -22,6 +22,18 @@ class Comparison(unittest.TestCase):
         self.assertEqual(audit['added'],[[3,3]])
         self.assertEqual(audit['copy']['reads'],[2])
 
+    def test_full_rate_with_motion(self):
+        for fps in (29.97,30,60):
+            stride=round(fps/10)
+            source=dict(self.source,fps=fps,detector_stride=stride,frames=10,
+                        points=[self.point(0),dict(self.point(1),source='bidirectional_flow'),
+                                dict(self.point(stride),source='bidirectional_gap')])
+            report=compare(source,source)
+            self.assertEqual(report['source']['motion_estimates'],2)
+            self.assertEqual(report['source']['marked_sample_frames'],2)
+            with self.assertRaises(ValueError):
+                compare(source,dict(source,detector_stride=stride+1))
+
     def test_mismatch(self):
         for fields in (dict(fps=5),dict(number='12'),dict(colour='black'),
                        dict(points=[self.point(0)]*2),dict(points=[self.point(5)])):
@@ -43,6 +55,8 @@ class Comparison(unittest.TestCase):
                     out.write(np.full((54,96,3),value,np.uint8))
                 out.release()
             self.assertEqual(check_images(paths[0],paths[0],5),0)
+            with self.assertRaisesRegex(ValueError,'frame rate'):
+                check_images(paths[0],paths[0],5,30)
             with self.assertRaisesRegex(ValueError,'alignment'):
                 check_images(*paths,5)
             for count in (4,6):

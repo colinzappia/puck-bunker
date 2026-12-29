@@ -144,3 +144,12 @@ compute the digest. Reloading or leaving the page discards the copies.
 This does not store video in browser storage or authorize a new job.
 Run `python tests/studio-prepared-copy.py` from the repository root to
 check reuse and isolation in Chromium without a worker.
+
+For two encodes at the same native rate, run the two broadcast commands
+and the audit with the corresponding video paths. Both runs must sample
+at 8–12 Hz with the same detector stride. For example, a 30 fps pair
+uses a stride of three. The audit compares every video frame, including
+those between detector samples. The marked_sample_frames count includes
+recovered boxes at sample times. The motion_estimates count includes
+both recovered boxes and intermediate optical flow positions. These
+counts overlap and should never be added to obtain a total.
