@@ -56,6 +56,13 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     review=json.loads(download.value.path().read_text())
     assert review['source_key']==meta['source_key']
     assert review['prediction_sha256']==prediction_digest(result)
+    for invalid in [dict(identities={'1':'invalid'}),dict(targets={'0':None,'1':None,'2':None}),
+                    dict(identities={'0':'other'}),dict(number='88')]:
+        page.set_input_files('#load',dict(name='invalid.json',mimeType='application/json',
+                             buffer=json.dumps(dict(review,**invalid)).encode()))
+        page.wait_for_function('document.querySelector("#load").value===""')
+        assert page.evaluate("identities[1]==='target' && targets[1]!==null")
+    assert alerts.count('Invalid progress file or different review run.')==4
     assert audit(result,review)['correct']==1
     standalone=root/'private.html'
     prepare(video,result,standalone,standalone=True)
@@ -67,6 +74,12 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     assert not offline.get_by_role('button',name='target',exact=True).count()
     offline.click('#next')
     offline.wait_for_function('ready && current()===1')
+    offline.click('#play')
+    offline.wait_for_function('ready && current()===1 && playback>=4')
+    assert offline.evaluate('!locked && !Object.keys(targets).length')
+    offline.click('#play')
+    offline.click('#back')
+    offline.wait_for_function('ready && current()===0')
     assert offline.is_disabled('#finish')
     with offline.expect_download() as snapshot:
         offline.click('#save')

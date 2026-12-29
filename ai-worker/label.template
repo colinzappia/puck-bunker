@@ -11,6 +11,7 @@ canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-actio
 <span id="status"></span>
 <p id="instructions"></p>
 <canvas></canvas>
+<button id="play" disabled>Replay nearby action</button>
 <button id="back">Previous</button><button id="next">Next</button>
 <span id="choices"></span>
 <button id="finish" disabled>Lock visibility labels</button>
@@ -42,7 +43,37 @@ function paint(){
     ctx.strokeStyle='#ffb500';ctx.beginPath();ctx.arc(x*w,y*h,22,0,Math.PI*2);ctx.stroke();
   }
 }
+let playback=0;
+el('play').onclick=async()=>{
+  if(!ready){show();return;}
+  const token=++playback, f=current(), radius=Math.ceil(meta.fps/meta.stride);
+  const center=f/meta.stride;
+  ready=false;drag=null;
+  el('play').textContent='Return to review';
+  el('choices').replaceChildren();
+  el('finish').disabled=true;
+  el('instructions').textContent='Unmarked replay around the selected frame. No decisions are recorded.';
+  try{
+    for(const i of all.slice(Math.max(0,center-radius),center+radius+1)){
+      const pic=new Image();
+      pic.src=images[i]||i+'.jpg';
+      await pic.decode();
+      if(token!==playback)return;
+      ctx.drawImage(pic,0,0);
+      el('status').textContent=' · Replay · '+(i/meta.fps).toFixed(3)+' s';
+      await new Promise(resolve=>setTimeout(resolve,1000*meta.stride/meta.fps));
+      if(token!==playback)return;
+    }
+  }catch{
+    if(token!==playback)return;
+    alert('Could not load nearby action.');
+  }
+  show();
+};
 function show(){
+  playback++;
+  el('play').textContent='Replay nearby action';
+  el('play').disabled=true;
   ready=false;drag=null;canvas.width=1;
   const f=current(), value=data()[f];
   el('status').textContent=' · White #'+meta.number+' · '+(f==null?'No highlights':'Frame '+f+' · '+(f/meta.fps).toFixed(3)+' s')+' · '+Object.keys(data()).length+'/'+list().length+' reviewed · '+(value===null?'absent':Array.isArray(value)?'visible':value||'');
@@ -56,7 +87,7 @@ function show(){
   const pic=new Image();image=pic;
   pic.onload=()=>{
     if(image!==pic)return;
-    canvas.width=pic.width;canvas.height=pic.height;ready=true;paint();
+    canvas.width=pic.width;canvas.height=pic.height;ready=true;el('play').disabled=false;paint();
     for(const choice of locked?['target','opponent','teammate','other','uncertain']:['Absent']){
       const button=document.createElement('button');button.textContent=choice;
       button.onclick=()=>record(locked?choice:null);el('choices').append(button);
@@ -65,12 +96,15 @@ function show(){
   pic.onerror=()=>{if(image===pic)el('status').textContent='Missing frame '+f};
   pic.src=images[f]||f+'.jpg';
 }
+function agrees(i,value,boxes=targets){
+  if(!Object.hasOwn(predictions,i)||!['target','teammate','opponent','other','uncertain'].includes(value))return false;
+  if(value!=='target')return true;
+  const b=boxes[i],[x,y]=predictions[i];
+  return !!b&&x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3];
+}
 function record(value){
   if(!ready)return;
-  if(value==='target'){
-    const b=targets[current()],[x,y]=predictions[current()];
-    if(!b||x<b[0]||x>b[2]||y<b[1]||y>b[3])return alert('Highlight outside visibility label. Check the source and resolve independently.');
-  }
+  if(locked&&!agrees(current(),value))return alert('Highlight outside visibility label. Check the source and resolve independently.');
   data()[current()]=value;
   if(index+1<list().length)index++;
   else {const missing=list().findIndex(i=>!Object.hasOwn(data(),i));if(missing>=0)index=missing;}
@@ -119,6 +153,7 @@ el('visibility').onchange=async e=>{
        !['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
        !d.targets||Object.keys(d.targets).length!==all.length||
        !all.every(i=>validTarget(d.targets[i])))throw Error();
+    if(Array.isArray(d.targets))throw Error();
     // Only the visibility pass is shared. The model-specific decisions start blank.
     targets=d.targets;identities={};locked=true;index=0;show();
   }catch{alert('Choose complete, locked visibility labels from this source and jersey.')}
@@ -127,12 +162,18 @@ el('visibility').onchange=async e=>{
 el('load').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
-    if((d.source_key&&d.source_key!==meta.source_key)||d.prediction_sha256!==meta.prediction_sha256||typeof d.locked!=='boolean'||(locked&&!d.locked)||
+    if(!['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
+       Array.isArray(d.targets)||Array.isArray(d.identities)||
+       typeof d.targets!=='object'||typeof d.identities!=='object'||
+       !Object.keys(d.targets).every(k=>String(Number(k))===k&&all.includes(Number(k)))||
+       !Object.entries(d.identities).every(([i,v])=>d.locked&&agrees(i,v,d.targets))||
+       d.prediction_sha256!==meta.prediction_sha256||typeof d.locked!=='boolean'||(locked&&!d.locked)||
        !Number.isInteger(d.index)||d.index<0||d.index>=Math.max(1,(d.locked?highlights:all).length)||
        !d.targets||!d.identities||!Object.values(d.targets).every(validTarget)||
        (d.locked&&!all.every(i=>Object.hasOwn(d.targets,i))))throw Error();
     targets=d.targets;identities=d.locked?d.identities:{};locked=d.locked;index=d.index;el('name').value=d.reviewer;show();
   }catch{alert('Invalid progress file or different review run.')}
+  e.target.value='';
 };
 show();
 </script></html>
