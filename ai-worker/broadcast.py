@@ -437,7 +437,7 @@ def later_team_support(rows, tracks, number, fps):
     return runs[0] if len(runs)==1 else ({}, [])
 
 
-def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None):
+def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None, trace=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
     def teammate(i,k):
@@ -556,10 +556,21 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         k, count = Counter(choices).most_common(1)[0]
         if count>=2 and count>=.8*len(choices):
             consensus[i] = k
+    if trace is not None:
+        for i,row in enumerate(rows):
+            trace[i] = dict(detections=len(row), team_candidates=[k for k in range(len(row)) if teammate(i,k)],
+                            ambiguous_number=i in blocked, votes=dict(Counter(paths.get(i,[]))),
+                            consensus=consensus.get(i))
     if transforms is not None:
         if not accepted and not blocked and eligible is None:
+            if trace is not None:
+                for item in trace.values():
+                    item['fallback'] = True
             return later_team_support(rows,tracks,number,fps)
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
+        if trace is not None:
+            for i,k in guarded.items():
+                trace[i]['guarded'] = k
         return suppress_merged_runs(guarded, rows, fps), sorted(accepted)
     # Recover a single skipped sample only when one actual detection agrees
     # with both surrounding positions and their scale. Never invent a box.
@@ -802,7 +813,7 @@ def zoom_gaps(video, observations, matches, start, end, number, detector):
     return additions
 
 
-def resolve(video, observations, number, *, zoom=None):
+def resolve(video, observations, number, *, zoom=None, trace=None):
     from combine import source_key, opportunities
     from dense import refine
     from evidence import group_windows
@@ -815,10 +826,18 @@ def resolve(video, observations, number, *, zoom=None):
     segment = 0
     for start,end in zip(bounds,bounds[1:]):
         extra = {key:observations[key][start:end] for key in ('transforms','features') if key in observations}
+        if trace is not None:
+            local = {}
+            extra['trace'] = local
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
         anchors.extend((start+i)*stride for i in reads)
         previous = None
         recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}
+        if trace is not None:
+            for j,item in local.items():
+                item['selected'] = matches.get(j)
+                item['zoom'] = j in recovered
+                trace[(start+j)*stride] = item
         for j in sorted(matches.keys() | recovered.keys()):
             i = start+j
             if j in recovered:
@@ -830,6 +849,8 @@ def resolve(video, observations, number, *, zoom=None):
             neighbors = [height(rows[start+m][matches[m]][0])
                          for m in range(j-2,j+3) if m!=j and m in matches]
             if len(neighbors)>=2 and height(box)<.55*np.median(neighbors):
+                if trace is not None:
+                    local[j]['truncated'] = True
                 continue
             if previous is None or i!=previous+1:
                 segment += 1
