@@ -156,7 +156,24 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#video').paused && !document.querySelector('#video').seeking")
     expected=(moments[0]["frames"][-1]["frame"]+.5)/moments[0]["context"]["evidence"]["fps"]
     assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
+    page.click("#lookRight")
+    page.wait_for_function("viewing===batch[1]")
+    assert page.locator("#report .reportEvidence button").count()==3
+    assert "Clip 1 · game.mp4" in page.inner_text("#report")
+    page.fill("#note","Second observation")
+    page.click("#lookRight")
+    page.click("#compose")
+    page.wait_for_selector("#claims button")
+    assert page.locator("#claims .reportEvidence").first.locator("button").count()==3
+    page.emulate_media(media="print")
+    assert page.locator("#claims .reportEvidence").first.locator("button").last.is_visible()
+    page.emulate_media(media="screen")
+    page.fill("#note","")
+    page.locator("#report .reportEvidence button").last.click()
+    page.wait_for_function("viewing===batch[0] && video.paused && !video.seeking && video.readyState>=2")
+    assert abs(page.eval_on_selector("#video","v=>v.currentTime")-expected)<.001
     page.fill("#note","Scout correction")
+    assert "Cited frames" not in page.inner_text("#report")
     assert page.locator("#frameLinks button").count()==0
     assert not page.evaluate("selected.automatic")
     assert page.is_disabled("#print")

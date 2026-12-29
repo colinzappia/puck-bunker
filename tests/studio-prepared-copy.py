@@ -47,6 +47,20 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.set_input_files('#file',video)
     page.wait_for_selector('#prepare')
     page.evaluate("""async()=>{
+        video.currentTime=1;
+        await new Promise(resolve=>video.addEventListener('seeked',resolve,{once:true}));
+    }""")
+    page.click('#start')
+    page.wait_for_selector('#confirmAnalysis[open]')
+    page.click('#confirmAnalysis button[value="cancel"]')
+    assert page.evaluate("""()=>{
+        const el=document.createElement('p');
+        appendEvidence(el,{clip:{fps:10,start:0,end:1,citations:[0,5]}},false);
+        return [...el.querySelectorAll('button')].map(b=>b.textContent);
+    }""")==['clip.mp4 · original video · 0:01 – 0:02','0:01','0:01.500']
+    page.set_input_files('#file',video)
+    page.wait_for_selector('#prepare')
+    page.evaluate("""async()=>{
         const original=file;
         const signal=new AbortController().signal;
         const get=(start=0,duration=2,rate=10)=>prepareOnce(original,start,duration,()=>{},signal,true,rate);

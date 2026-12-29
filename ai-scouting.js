@@ -380,6 +380,7 @@ function openItem(item){
 // WebCodecs can produce different bytes on a second encode. Retain only
 // short prepared copies in this page so a retry can match its signed job.
 const preparedCopies=new Map();
+const trimOrigins=new WeakMap();
 async function prepareOnce(original,start,duration,progress,signal,white,rate,knownKey){
   const owner=sessionOwner;
   const hash=owner&&(knownKey||(original.size<=128*1024*1024&&await sourceKey(original)));
@@ -769,6 +770,8 @@ async function makeCopy(){
   finally{preparing=null;$('cancel').hidden=true;busy(false);}
   if(!copy)return explain(problem||'Preparation cancelled. Nothing uploaded.');
   copy.sampledWhite=sampleWhite();
+  // Keep local labels out of the model request. All seeks use copy time.
+  trimOrigins.set(copy,{name:file.name,offset:a});
   const continueToConfirm=$('number').validity.valid;
   await choose(copy);
   if(!continueToConfirm||file!==copy||!digest||fileError)return;
@@ -1082,6 +1085,29 @@ function reportTime(seconds){
   const ms=Math.round(seconds*1000);
   return clock(ms/1000)+(ms%1000?'.'+String(ms%1000).padStart(3,'0'):'');
 }
+function appendEvidence(parent,entry,many){
+  const c=entry.clip;
+  const origin=entry.item?null:trimOrigins.get(file);
+  const offset=origin?.offset||0;
+  const label=origin?origin.name+' · original video · ':many||entry.item?entry.name+' · ':'';
+  const span=document.createElement('span');
+  span.className='reportEvidence';
+  span.append(button(label+reportTime(offset+c.start)+' – '+reportTime(offset+c.end),
+    ()=>goTo(entry,true)));
+  if(c.citations?.length){
+    span.append(' Cited frames ');
+    for(const frame of c.citations){
+      span.append(button(reportTime(offset+frame/c.fps),()=>{
+        goTo(entry,false);
+        if(selected!==c)return;
+        video.pause();
+        continuous=false;
+        video.currentTime=(frame+.5)/c.fps;
+      }));
+    }
+  }
+  parent.append(span);
+}
 function approvedAll(){
   const out=[];
   for(const s of sources())for(const clip of s.clips)if(clip.state==='Approved')out.push({clip,name:s.name,item:s.item});
@@ -1366,7 +1392,7 @@ $('compose').onclick=async()=>{
       for(const ref of claim.refs){
         const entry=approved[ref-1];
         if(!Number.isInteger(ref)||!entry)throw Error('Invalid source reference.');
-        p.append(button((names.size>1?entry.name+' · ':'')+reportTime(entry.clip.start)+' – '+reportTime(entry.clip.end),()=>goTo(entry,true)));
+        appendEvidence(p,entry,names.size>1);
       }
       fragment.append(p);
     }
@@ -1410,7 +1436,8 @@ function update(){
   const many=new Set(all.map(e=>e.name)).size>1;
   for(const e of all){
     const p=document.createElement('p');
-    p.append(button((many?e.name+' · ':'')+reportTime(e.clip.start)+' – '+reportTime(e.clip.end),()=>goTo(e,true)),'  '+e.clip.text);
+    appendEvidence(p,e,many);
+    p.append('  '+e.clip.text);
     $('report').append(p);
   }
   drawOverview();
