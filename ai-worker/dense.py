@@ -121,7 +121,8 @@ def refine(video, result):
                 cached = (i,frames[-1])
                 output.extend(interval(frames,previous,p,result['fps'],result['method']=='broadcast_white_v2',
                                        maroon=result['method']=='broadcast_maroon_v1'))
-            output.append(dict(p,source='zoom_detector' if p.get('source')=='zoom_detector' else 'detector'))
+            kind = p.get('source')
+            output.append(dict(p,source=kind if kind in ('zoom_detector','bidirectional_gap') else 'detector'))
             previous = p
     finally:
         source.release()

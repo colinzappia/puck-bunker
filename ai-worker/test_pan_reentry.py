@@ -101,3 +101,33 @@ class ConflictTailTest(unittest.TestCase):
         self.tracks[2] = [5]
         self.images[2][:] = 0
         self.assertEqual(self.follow(),{})
+
+
+class SourceRateTest(unittest.TestCase):
+    def test_sample_positions_relative_to_cut(self):
+        from pan_reentry import sample_images
+        with patch('pan_reentry.cv2.VideoCapture') as cap:
+            src = cap.return_value
+            src.get.side_effect = [37,40,43]
+            src.read.return_value = True,np.zeros((10,10,3),np.uint8)
+            self.assertEqual(list(sample_images(None,10,2,4,3)),[2,3,4])
+            src.set.assert_called_once_with(1,36)
+            self.assertEqual(src.grab.call_count,4)
+            src.release.assert_called_once()
+            src.get.side_effect = [37,39]
+            self.assertFalse(sample_images(None,10,2,4,3))
+            src.get.side_effect = [37]
+            src.grab.return_value = False
+            self.assertFalse(sample_images(None,10,2,4,3))
+
+    def test_dense_keeps_recovered_marker_provenance(self):
+        from dense import refine
+        from pathlib import Path
+        video = Path(__file__)
+        result = dict(method='broadcast_white_v2',video=video.name,size=video.stat().st_size,
+                      width=960,height=540,frames=60,stride=3,fps=30,
+                      points=[dict(frame=i*6,source=s,track_id=1)
+                              for i,s in enumerate(('detector','bidirectional_gap','zoom_detector'))])
+        with patch('dense.cv2.VideoCapture') as cap:
+            cap.return_value.get.side_effect = [30,960,540]
+            self.assertEqual(refine(video,result)['points'],result['points'])

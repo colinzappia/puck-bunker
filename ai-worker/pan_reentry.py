@@ -114,8 +114,8 @@ def recover(images, rows, tracks, pans, number, right, index, fps):
 
 def before_pan(video, data, start, end, matches, reads, number):
     """Require repeated jersey evidence both before the absence and after re-entry."""
-    fps = data['fps']
-    if (data['stride']!=1 or not 8<=fps<=12 or data['frames']>30*fps or
+    fps = data['fps']/data['stride']
+    if (not 8<=fps<=12 or data['frames']>30*data['fps'] or
             data['width']>1920 or data['height']>1080 or len(reads)<4 or
             'tracklets' not in data or 'transforms' not in data):
         return {}
@@ -142,22 +142,11 @@ def before_pan(video, data, start, end, matches, reads, number):
         if not all(isolated(j) for j in range(right,max(hits)+1)):
             continue
         first = right-round(1.3*fps)
-        cap = cv2.VideoCapture(str(video))
-        try:
-            if not cap.set(cv2.CAP_PROP_POS_FRAMES,start+first):
-                continue
-            images = {}
-            for j in range(first,right+1):
-                ok,frame = cap.read()
-                if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=start+j+1:
-                    break
-                images[j] = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-            if right in images:
-                run = recover(images,rows,tracks,pans,number,right,matches[right],fps)
-                if run and min(run)>left+1:
-                    recovered.update(run)
-        finally:
-            cap.release()
+        images = sample_images(video,start,first,right,data['stride'])
+        if images:
+            run = recover(images,rows,tracks,pans,number,right,matches[right],fps)
+            if run and min(run)>left+1:
+                recovered.update(run)
     return recovered
 
 
@@ -205,9 +194,9 @@ def follow_tail(images, rows, tracks, pans, number, left, tid, scale):
 
 def after_conflict(video, data, start, end, matches, reads, number):
     """Short 10 Hz replay suffix only. Never establish or transfer identity."""
-    fps = data['fps']
-    if (not matches or len(number)!=2 or data['stride']!=1 or not 8<=fps<=12
-            or data['frames']>30*fps or data['width']>1920 or data['height']>1080
+    fps = data['fps']/data['stride']
+    if (not matches or len(number)!=2 or not 8<=fps<=12
+            or data['frames']>30*data['fps'] or data['width']>1920 or data['height']>1080
             or 'transforms' not in data or 'tracklets' not in data):
         return {}
     rows = data['rows'][start:end]
@@ -227,16 +216,28 @@ def after_conflict(video, data, start, end, matches, reads, number):
                        not isolated_box(rows[i],matches[i],scale,number)
                        for i in range(left-round(.4*fps),left+1)):
         return {}
+    images = sample_images(video,start,left,len(rows)-1,data['stride'])
+    if not images:
+        return {}
+    return follow_tail(images,rows,tracks,data['pans'][start:end],number,left,tid,scale)
+
+
+def sample_images(video, start, first, last, stride):
+    """Read detector samples at absolute source frames within a single camera shot."""
     cap = cv2.VideoCapture(str(video))
     try:
-        if not cap.set(cv2.CAP_PROP_POS_FRAMES,start+left):
+        if not cap.set(cv2.CAP_PROP_POS_FRAMES,(start+first)*stride):
             return {}
         images = {}
-        for i in range(left,len(rows)):
+        for i in range(first,last+1):
+            if i!=first:
+                for _ in range(stride-1):
+                    if not cap.grab():
+                        return {}
             ok,frame = cap.read()
-            if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=start+i+1:
+            if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=(start+i)*stride+1:
                 return {}
             images[i] = cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-        return follow_tail(images,rows,tracks,data['pans'][start:end],number,left,tid,scale)
+        return images
     finally:
         cap.release()
