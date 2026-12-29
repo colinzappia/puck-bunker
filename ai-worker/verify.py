@@ -2,6 +2,7 @@
 import argparse
 import json
 import hashlib
+import math
 from pathlib import Path
 
 from evaluate import score
@@ -9,6 +10,35 @@ from evaluate import score
 
 def prediction_digest(result):
     return hashlib.sha256(json.dumps(result,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+def interruptions(result, labels=None):
+    """Half-open intervals. Without labels only measure marker absence."""
+    fps = result['fps']
+    if not math.isfinite(fps) or fps <= 0 or result['stride'] != 1:
+        raise ValueError('Timing requires exhaustive frames and a positive finite frame rate')
+    marked = {p['frame'] for p in result['points']}
+    gaps = []
+    for frame in range(result['frames']):
+        key = str(frame)
+        if labels is None:
+            if frame in marked:
+                continue
+            reason = 'unmarked'
+        else:
+            reason = labels['identities'].get(key, 'unmarked')
+            if labels['targets'][key] is None or reason == 'target':
+                continue
+        if not gaps or gaps[-1]['end_frame_exclusive'] != frame:
+            gaps.append(dict(start_frame=frame, start_seconds=frame/fps, counts={}))
+        gap = gaps[-1]
+        counts = gap['counts']
+        counts[reason] = counts.get(reason, 0) + 1
+        gap.update(end_frame_exclusive=frame+1, end_seconds=(frame+1)/fps,
+                   duration_seconds=(frame+1-gap['start_frame'])/fps)
+    return dict(scope='visible_without_correct_identity' if labels else 'marker_absence_only',
+                longest_seconds=max((g['duration_seconds'] for g in gaps), default=0),
+                intervals=gaps)
 
 
 def audit(result, labels):
@@ -43,6 +73,7 @@ def audit(result, labels):
     return dict(visible=geometry['visible'],correct=hits,highlights=len(predictions),
                 precision=hits/len(predictions) if predictions else None,
                 coverage=hits/geometry['visible'] if geometry['visible'] else None,
+                interruptions=interruptions(result, labels) if result['stride']==1 else None,
                 errors=errors,switches_from_target=switches,stride=result['stride'])
 
 
@@ -50,9 +81,15 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('result',type=Path)
     parser.add_argument('labels',type=Path,nargs='?')
+    parser.add_argument('--marker-gaps', action='store_true',
+                        help='Show unmarked intervals without inferring visibility')
     args = parser.parse_args()
+    if args.marker_gaps and args.labels:
+        parser.error('Omit labels for raw marker gaps')
     result = json.loads(args.result.read_text())
-    if args.labels:
+    if args.marker_gaps:
+        print(json.dumps(interruptions(result),indent=2))
+    elif args.labels:
         print(json.dumps(audit(result,json.loads(args.labels.read_text())),indent=2))
     else:
         print(prediction_digest(result))

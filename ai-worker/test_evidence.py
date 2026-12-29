@@ -76,6 +76,26 @@ class Corpus(TestCase):
                     identities={str(i):'target' for i in range(hits)})
         return result,labels
 
+    def test_interruption_timing(self):
+        from verify import audit, interruptions
+        result,labels=self.pair('clip',7,4)
+        labels['identities'].update({'1':'teammate','2':'uncertain'})
+        labels['targets']['5']=None
+        gaps=audit(result,labels)['interruptions']
+        self.assertEqual(gaps['longest_seconds'],.04)
+        self.assertEqual([(g['start_frame'],g['end_frame_exclusive'])
+                          for g in gaps['intervals']],[(1,3),(4,5),(6,7)])
+        self.assertEqual(gaps['intervals'][0]['counts'],{'teammate':1,'uncertain':1})
+        raw=interruptions(result)
+        self.assertEqual(raw['longest_seconds'],.06)
+        self.assertEqual(raw['intervals'][0]['end_seconds'],7/50)
+        self.assertEqual(interruptions(self.pair('full',2,2)[0])['intervals'],[])
+        for fps in [0,-1,float('nan'),float('inf')]:
+            with self.assertRaises(ValueError):
+                interruptions(dict(result,fps=fps))
+        with self.assertRaises(ValueError):
+            interruptions(dict(result,stride=2))
+
     def test_pooled_and_missing(self):
         from benchmark import summarize
         a,b=self.pair('a',90,90),self.pair('b',10,0)
