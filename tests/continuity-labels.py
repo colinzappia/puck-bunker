@@ -39,12 +39,12 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     def attach(**changes):
         page.set_input_files('#visibility',dict(name='first.json',mimeType='application/json',
                               buffer=json.dumps(dict(source,**changes)).encode()))
-    for change in [dict(source_key='wrong'),dict(number='22'),dict(targets={'1':None}),
+    for change in [dict(colour='black'),dict(source_key='wrong'),dict(number='22'),dict(targets={'1':None}),
                    dict(locked=False),dict(targets={'0':None,'1':[1,1,0,0],'2':None})]:
         attach(**change)
         page.wait_for_function("document.querySelector('#visibility').value===''")
         assert not page.evaluate('locked')
-    assert len(alerts)==5
+    assert len(alerts)==6
     attach()
     page.wait_for_function('locked && ready')
     assert page.evaluate('identities')=={}
@@ -56,13 +56,20 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     review=json.loads(download.value.path().read_text())
     assert review['source_key']==meta['source_key']
     assert review['prediction_sha256']==prediction_digest(result)
-    for invalid in [dict(identities={'1':'invalid'}),dict(targets={'0':None,'1':None,'2':None}),
+    for invalid in [dict(colour='maroon'),dict(identities={'1':'invalid'}),dict(targets={'0':None,'1':None,'2':None}),
                     dict(identities={'0':'other'}),dict(number='88')]:
         page.set_input_files('#load',dict(name='invalid.json',mimeType='application/json',
                              buffer=json.dumps(dict(review,**invalid)).encode()))
         page.wait_for_function('document.querySelector("#load").value===""')
         assert page.evaluate("identities[1]==='target' && targets[1]!==null")
-    assert alerts.count('Invalid progress file or different review run.')==4
+    assert alerts.count('Invalid progress file or different review run.')==5
+    assert review['colour']=='white'
+    for change in (dict(colour='black'),dict(source_key='wrong')):
+        try:
+            audit(result,dict(review,**change))
+        except ValueError:
+            continue
+        raise AssertionError('Mismatched review accepted')
     assert audit(result,review)['correct']==1
     from resume_review import resume
     revised=dict(result,points=[dict(frame=i,x=.5,y=.5) for i in range(3)])

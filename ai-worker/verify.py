@@ -42,6 +42,11 @@ def interruptions(result, labels=None):
 
 
 def audit(result, labels):
+    if result.get('colour','white') != labels.get('colour','white'):
+        raise ValueError('Review is for a different jersey colour')
+    source = result.get('source_key') or result.get('sha256')
+    if source and labels.get('source_key') != source:
+        raise ValueError('Review is for a different source')
     geometry = score(result,labels)
     if not labels.get('reviewer','').strip() or labels.get('manual') is not True:
         raise ValueError('Independent manual review required')

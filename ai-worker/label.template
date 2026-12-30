@@ -152,7 +152,7 @@ el('visibility').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
     if(locked||Object.keys(targets).length||!meta.source_key||d.locked!==true||
-       !['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
+       (d.colour===undefined?'white':d.colour)!=='white'||!['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
        !d.targets||Object.keys(d.targets).length!==all.length||
        !all.every(i=>validTarget(d.targets[i])))throw Error();
     if(Array.isArray(d.targets))throw Error();
@@ -164,7 +164,7 @@ el('visibility').onchange=async e=>{
 el('load').onchange=async e=>{
   try{
     const d=JSON.parse(await e.target.files[0].text());
-    if(!['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
+    if((d.colour===undefined?'white':d.colour)!=='white'||!['source_key','video','fps','number','frames','stride'].every(k=>d[k]===meta[k])||
        Array.isArray(d.targets)||Array.isArray(d.identities)||
        typeof d.targets!=='object'||typeof d.identities!=='object'||
        !Object.keys(d.targets).every(k=>String(Number(k))===k&&all.includes(Number(k)))||
