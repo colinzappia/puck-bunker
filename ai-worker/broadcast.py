@@ -1111,6 +1111,78 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
     return result
 
 
+def reread_jersey(crop, reader, number):
+    """Recheck a weak original read without counting variants as separate frames."""
+    sharp = cv2.addWeighted(crop,2,cv2.GaussianBlur(crop,(5,5),1),-1,0)
+    gray = cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
+    contrast = cv2.createCLAHE(2,(3,3)).apply(gray)
+    variants = [reader(sharp),reader(cv2.cvtColor(contrast,cv2.COLOR_GRAY2BGR))]
+    if any(word!=number and len(word)==2 and score>=.79
+           for words in variants for word,score in words.items()):
+        return None
+    scores = [words.get(number,0) for words in variants]
+    if min(scores)>=.8 or max(scores)>=.93:
+        return max(scores)
+    return None
+
+
+def corroborate_reads(video, result, observations, make_reader):
+    """Supplement report evidence only on already selected short white tracks."""
+    if len(result['number'])!=2 or result['frames']>30*result['fps']:
+        return
+    number = result['number']
+    groups = defaultdict(list)
+    for point in result['points']:
+        if point['source']=='detector':
+            groups[point['track_id']].append(point)
+    pending = defaultdict(list)
+    anchors = set(result['ocr_frames'])
+    for segment,points in groups.items():
+        hits = [p['frame'] for p in points if p['frame'] in anchors]
+        if len(hits)<2 or hits[-1]-hits[0]>=.15*result['fps']:
+            continue
+        for p in points:
+            score = p['reads'].get(number,0)
+            if not .74<=score<.79 or min(abs(p['frame']-f) for f in hits)>.8*result['fps']:
+                continue
+            i = p['frame']//observations['stride']
+            row = observations['rows'][i]
+            keys = [k for k,q in enumerate(row) if q[3].get(number,0)>=.74]
+            if len(keys)!=1:
+                continue
+            k = keys[0]
+            box,white,dark,words = row[k]
+            if white<.15 or dark>.6 or any(w!=number and s>=.79 for w,s in words.items()):
+                continue
+            pending[segment,observations['tracklets'][i][k]].append((p,box))
+    checks = [(key,p,box) for key,items in pending.items() if len(items)>=2 for p,box in items]
+    if not checks:
+        return
+    reader = make_reader()
+    cap = cv2.VideoCapture(str(video))
+    passed = defaultdict(list)
+    try:
+        for key,p,(x,y,u,v) in checks[:12]:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES,p['frame']):
+                continue
+            ok,frame = cap.read()
+            if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=p['frame']+1:
+                continue
+            score = reread_jersey(frame[y:v,x:u],reader,number)
+            if score:
+                passed[key].append((p,score))
+    finally:
+        cap.release()
+    for items in passed.values():
+        if items[-1][0]['frame']-items[0][0]['frame']<.15*result['fps']:
+            continue
+        for p,score in items:
+            p['reads'] = {**p['reads'],number:score}
+            p['read_method'] = 'contrast_recheck'
+            anchors.add(p['frame'])
+    result['ocr_frames'] = sorted(anchors)
+
+
 def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None,continuity=False):
     """Run locally or inside an isolated job attempt, without manual seeds."""
     import hashlib
@@ -1131,6 +1203,8 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
         cache = cache_root / hashlib.sha256(key.encode()).hexdigest()
     observations = scan(video,weights,ocr,device,progress,cache,continuity=continuity)
     result = resolve(video,observations,number,zoom=Detector(weights,device) if continuity else None)
+    if continuity and result['frames']<=30*result['fps'] and observations['stride']==1:
+        corroborate_reads(video,result,observations,lambda: Numbers(ocr,device))
     if result['source_key']!=source:
         raise ValueError('Source changed during processing')
     manifest = dict(continuity=continuity,method=result['method'],video=video.name,number=number,code=code.hexdigest(),
