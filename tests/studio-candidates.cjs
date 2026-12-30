@@ -54,7 +54,11 @@ const target={number:'9',colour:'maroon'};
 assert.equal(candidateReview(dark,clip,target,digest).points.length,3);
 for (const colour of ['white','white maroon','red',''])
   assert.throws(()=>candidateReview(dark,clip,{...target,colour},digest));
-assert.throws(()=>candidateReview({...dark,number:'19'},clip,{...target,number:'19'},digest));
+for (const number of ['12','19'])
+  assert.equal(candidateReview({...dark,number},clip,{...target,number},digest).points.length,3);
+for (const number of ['1','123','1a'])
+  assert.throws(()=>candidateReview({...dark,number},clip,{...target,number},digest));
+assert.throws(()=>candidateReview({...dark,number:'19'},clip,{...target,number:'12'},digest));
 assert.throws(()=>candidateReview({...dark,colour:'white'},clip,target,digest));
 assert.throws(()=>candidateReview(dark,clip,target,'b'.repeat(64)));
 

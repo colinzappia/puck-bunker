@@ -71,9 +71,23 @@ with sync_playwright() as pw:
         p.wait_for_function('digest!==null && video.readyState>=1')
         assert p.evaluate('digest') == r['source_key']
         assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
+        if compressed:
+            p.evaluate('r=>{access.drafts=false;review(r)}',r)
+            evidence=p.locator('.jerseyEvidence')
+            assert evidence.locator('p').count()==2
+            assert '4 jersey reads' in evidence.inner_text()
+            for row,frame in [(0,102),(1,112)]:
+                evidence.locator('p').nth(row).locator('button').nth(1).click()
+                p.wait_for_function('video.paused && !video.seeking')
+                assert abs(p.evaluate('video.currentTime')-(frame+.5)/10)<.05
+            assert not attempts and not p.evaluate('approvedAll().length')
+            p.evaluate('access.drafts=true')
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
+        if compressed:
+            assert not p.locator('.jerseyEvidence').count()
         if n=='22':
             assert 'Claude is temporarily unavailable' in p.inner_text('#autoStatus')
+            assert p.locator('.jerseyEvidence p').count()==1
             assert p.locator('#firstPass button').count()==1 and len(attempts)==2
             if stale:
                 p.evaluate("document.getElementById('number').value='19'")

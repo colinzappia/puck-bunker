@@ -78,10 +78,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     # Overview lists both clips with their gaps.
     overview = page.inner_text("#overview")
     assert "a.mp4" in overview and "b.mp4" in overview and "No marker" in overview, overview
-    assert page.locator("#overview button").count() == 2
+    gaps = page.locator("#overview button").filter(has_text="Mark ")
+    assert gaps.count() == 2
+    evidence = page.locator(".jerseyEvidence")
+    assert evidence.count() == 2
+    # Only actual detector reads appear. The repeated frame cannot be cited.
+    assert evidence.nth(1).locator("button").count() == 3
+    evidence.nth(1).locator("button").last.click()
+    page.wait_for_function("viewing===batch[1] && video.paused && !video.seeking")
+    assert abs(page.evaluate("video.currentTime") - 24.5/30) < .017
+    assert not moments
 
     # A gap button opens that clip at the gap with marking on.
-    page.locator("#overview button").nth(1).click()
+    gaps.nth(1).click()
     page.wait_for_function("viewing===batch[1] && marking")
     assert abs(page.evaluate("video.currentTime") - 1.5) < 0.1
     page.click("#markMode")

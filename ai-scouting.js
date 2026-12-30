@@ -611,8 +611,12 @@ for(const id of ['ottawa','oshawa']){
 $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
 $('colour').onchange=$('colour').oninput=$('number').oninput=ready;
+function syncEvidenceControls(){
+  for(const b of document.querySelectorAll('.jerseyEvidence button'))b.disabled=!!active||drafting;
+}
 function busy(value){
   active=value;
+  syncEvidenceControls();
   $('length').disabled=value;
   $('ottawa').disabled=$('oshawa').disabled=value;
   for(const id of ['number','colour','player','file','reel','sampleWhite'])$(id).disabled=value;
@@ -1158,6 +1162,7 @@ function batchCandidates(){
   return out;
 }
 function draftControls(){
+  syncEvidenceControls();
   const eligible=access.drafts===true;
   $('suggest').hidden=$('compose').hidden=!eligible;
   $('describeLabel').hidden=$('describeGo').hidden=!eligible;
@@ -1610,6 +1615,36 @@ function untrackedEnding(r){
   const start=r.points.reduce((f,p)=>Math.max(f,p.frame+1),0);
   return r.frames-start>=r.fps*.25 ? start/r.fps : null;
 }
+function jerseyEvidence(source){
+  // Surface the strongest undrafted intervals even when writing is offline.
+  const candidates=autoCandidates(source.clips).sort((a,b)=>a.start-b.start);
+  if(!candidates.length)return null;
+  const panel=document.createElement('div');
+  panel.className='jerseyEvidence';
+  panel.append('Check jersey reads · '+source.name+' · Identity needs review');
+  for(const clip of candidates){
+    const entry={clip,item:source.item,name:source.name};
+    const range=reportSource(entry);
+    const offset=range.start-clip.start;
+    const row=document.createElement('p');
+    const play=button('Replay '+reportTime(range.start)+'–'+reportTime(range.end),()=>{
+      if(!active&&!drafting)goTo(entry,true);
+    });
+    row.append(play,' ',trackingSummary(clip),' · Pause on a read ');
+    for(const frame of support(clip).numberReadFrames){
+      row.append(button(reportTime(offset+frame/clip.fps),()=>{
+        if(active||drafting)return;
+        goTo(entry,false);
+        if(selected!==clip)return;
+        continuous=false;
+        video.pause();
+        video.currentTime=(frame+.5)/clip.fps;
+      }));
+    }
+    panel.append(row);
+  }
+  return panel;
+}
 function drawOverview(){
   const rows=[];
   for(const s of sources()){
@@ -1638,9 +1673,12 @@ function drawOverview(){
     summary.textContent=stats.label;
     details.append(summary,'Counts include motion estimates, exclude manual edits and do not measure identity accuracy.');
     if(stats.intervals.length)details.append(' No saved position at '+stats.intervals.join(', ')+'.');
+    const evidence=jerseyEvidence(s);
+    if(evidence)rows.push(evidence);
     rows.push(row,details);
   }
   $('overview').replaceChildren(...rows);
+  syncEvidenceControls();
 }
 $('verified').onchange=$('note').oninput=()=>{
   if(selected.text!==$('note').value){
