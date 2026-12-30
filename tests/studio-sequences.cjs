@@ -28,3 +28,15 @@ assert.equal(entry.clip.start,1);
 const breakdown=Function(section('gapsOf','markGap')+'return trackingBreakdown')();
 assert.deepEqual(breakdown({fps:10,frames:10,points:[1,2,5,8].map(frame=>({frame}))}),
   {label:'AI positions on 4 of 10 frames',intervals:['0s–0.1s','0.3s–0.5s','0.6s–0.8s','0.9s–1s']});
+
+const edgeGap=Function(section('edgeGap','replayReturn')+'return edgeGap')();
+const gap={start:1,end:3};
+const edge={fps:10,points:[7,8,9,30,31,32].map((frame,i)=>({
+  frame,track_id:i<3?1:2,x:[.16,.1,.04,.04,.07,.09][i],source:'detector'
+}))};
+assert.equal(edgeGap(edge,gap),'left');
+assert.equal(edgeGap({...edge,points:edge.points.map(p=>({...p,x:1-p.x}))},gap),'right');
+for(const change of [{manual:true},{cut_frames:[20]},{points:edge.points.slice(1)},
+  ...[{source:'scout_mark'},{track_id:5},{x:.01}].map(p=>({points:edge.points.map((q,i)=>i===1?{...q,...p}:q)}))]){
+  assert.equal(edgeGap({...edge,...change},gap),'');
+}

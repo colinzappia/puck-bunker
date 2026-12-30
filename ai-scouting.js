@@ -1541,7 +1541,32 @@ function trackingBreakdown(r){
     intervals:gaps.map(g=>seconds(g.start)+'–'+seconds(g.end))
   };
 }
+// Screen-space evidence only. A pan cannot establish who is off camera.
+function edgeGap(r,gap){
+  const a=Math.round(gap.start*r.fps)-1,b=Math.round(gap.end*r.fps);
+  if(r.manual||b-a-1<r.fps||(Array.isArray(r.cut_frames)?r.cut_frames:[]).some(f=>f>a-2&&f<=b+2))return '';
+  const marks=r.points.filter(p=>(p.frame>=a-2&&p.frame<=a)||(p.frame>=b&&p.frame<=b+2));
+  if(marks.length!==6||marks.some(p=>!['detector','zoom_detector','bidirectional_gap','bidirectional_flow'].includes(p.source)))return '';
+  const [u,v,w,x,y,z]=marks;
+  if(u.track_id!==v.track_id||v.track_id!==w.track_id||x.track_id!==y.track_id||y.track_id!==z.track_id)return '';
+  for(const side of ['left','right']){
+    const distance=p=>side==='left'?p.x:1-p.x;
+    const toward=(p,q,t)=>distance(t)<=.06&&distance(p)>distance(q)&&distance(q)>distance(t)&&distance(p)-distance(t)>=.025;
+    if(toward(u,v,w)&&toward(z,y,x))return side;
+  }
+  return '';
+}
+function replayReturn(item,end){
+  if(drafting||active)return;
+  if(item&&item!==viewing)openItem(item);
+  if(item&&item!==viewing)return;
+  setMarking(false);
+  continuous=true;
+  video.currentTime=Math.max(0,end-.5);
+  video.play().catch(()=>{});
+}
 function markGap(item,start){
+  if(drafting||active)return;
   if(item&&item!==viewing)openItem(item);
   video.currentTime=start;
   setMarking(true);
@@ -1555,7 +1580,14 @@ function drawOverview(){
     const row=document.createElement('p');
     row.append(s.name+' · '+s.clips.length+' sequence'+(s.clips.length===1?'':'s')+' · '+
       s.clips.filter(c=>c.state==='Approved').length+' approved'+(gaps.length?' · No marker: ':''));
-    for(const g of gaps)row.append(button('Mark '+g.start.toFixed(1)+'–'+g.end.toFixed(1)+'s',()=>markGap(s.item,g.start)),' ');
+    for(const g of gaps){
+      const edge=edgeGap(r,g);
+      const time=g.start.toFixed(1)+'–'+g.end.toFixed(1)+'s';
+      if(edge){
+        row.append(time+' · Tracking ends and resumes at the '+edge+' edge. ',
+          button('Replay return at '+g.end.toFixed(1)+'s',()=>replayReturn(s.item,g.end)),' ');
+      }else row.append(button('Mark '+time,()=>markGap(s.item,g.start)),' ');
+    }
     if(r.manual){rows.push(row);continue;}
     const stats=trackingBreakdown(r);
     const details=document.createElement('details'),summary=document.createElement('summary');
