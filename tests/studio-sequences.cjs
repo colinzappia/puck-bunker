@@ -24,3 +24,7 @@ const entry={name:'trim.mp4',clip:{start:1,end:3.25}};
 assert.deepEqual(reportSource(entry),{clip:'period.mp4',start:74.5,end:76.75});
 assert.deepEqual(reportSource({...entry,item:{}}),{clip:'trim.mp4',start:1,end:3.25});
 assert.equal(entry.clip.start,1);
+
+const breakdown=Function(section('gapsOf','markGap')+'return trackingBreakdown')();
+assert.deepEqual(breakdown({fps:10,frames:10,points:[1,2,5,8].map(frame=>({frame}))}),
+  {label:'AI positions on 4 of 10 frames',intervals:['0s–0.1s','0.3s–0.5s','0.6s–0.8s','0.9s–1s']});

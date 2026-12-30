@@ -1524,13 +1524,22 @@ $('lookRight').onclick=()=>{
   if(!wrote||recheck){update();return;}
   selected.state='Approved';update();nextTodo();
 };
-function gapsOf(points,frames,fps){
+function gapsOf(points,frames,fps,minimum=fps){
   const out=[];let end=0;
   for(const f of [...points.map(p=>p.frame).sort((a,b)=>a-b),frames]){
-    if(f-end>=fps)out.push({start:end/fps,end:f/fps});
+    if(f-end>=minimum)out.push({start:end/fps,end:f/fps});
     end=f+1;
   }
   return out;
+}
+function trackingBreakdown(r){
+  // Count saved samples only. Playback interpolation and later edits are separate.
+  const gaps=gapsOf(r.points,r.frames,r.fps,1);
+  const seconds=n=>Number(n.toFixed(2))+'s';
+  return {
+    label:'AI positions on '+r.points.length+' of '+r.frames+' frames',
+    intervals:gaps.map(g=>seconds(g.start)+'–'+seconds(g.end))
+  };
 }
 function markGap(item,start){
   if(item&&item!==viewing)openItem(item);
@@ -1545,9 +1554,15 @@ function drawOverview(){
     const gaps=gapsOf(s.clips.flatMap(c=>c.points),r.frames,r.fps);
     const row=document.createElement('p');
     row.append(s.name+' · '+s.clips.length+' sequence'+(s.clips.length===1?'':'s')+' · '+
-      s.clips.filter(c=>c.state==='Approved').length+' approved'+(gaps.length?' · No marker: ':' · no gaps over 1 s'));
+      s.clips.filter(c=>c.state==='Approved').length+' approved'+(gaps.length?' · No marker: ':''));
     for(const g of gaps)row.append(button('Mark '+g.start.toFixed(1)+'–'+g.end.toFixed(1)+'s',()=>markGap(s.item,g.start)),' ');
-    rows.push(row);
+    if(r.manual){rows.push(row);continue;}
+    const stats=trackingBreakdown(r);
+    const details=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent=stats.label;
+    details.append(summary,'Counts include motion estimates, exclude manual edits and do not measure identity accuracy.');
+    if(stats.intervals.length)details.append(' No saved position at '+stats.intervals.join(', ')+'.');
+    rows.push(row,details);
   }
   $('overview').replaceChildren(...rows);
 }
