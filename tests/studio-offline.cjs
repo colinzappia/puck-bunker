@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const source=require('node:fs').readFileSync('ai-scouting.js','utf8');
+const build=Function(source.slice(source.indexOf('function playOfflineReport('),source.indexOf('let exporting='))+'return offlineDocument')();
+const untrusted='</script><script>throw new Error("Injected")</script>';
+const data={title:untrusted,notes:[{label:'one',text:untrusted}],videos:['Zml4dHVyZQ==']};
+const html=build(data);
+assert.equal(html.includes(untrusted),false);
+assert.equal(html.match(/<script/g).length,2);
+assert.deepEqual(JSON.parse(html.match(/id="data">(.+?)<\/script>/)[1]),data);
+assert.match(html,/default-src 'none'; media-src data:/);
+assert.doesNotMatch(html,/supabase|access_token|ANTHROPIC_API_KEY/);

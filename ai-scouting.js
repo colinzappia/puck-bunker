@@ -615,6 +615,7 @@ $('drop').ondragover=e=>e.preventDefault();
 $('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
 $('colour').onchange=$('colour').oninput=$('number').oninput=ready;
 function syncEvidenceControls(){
+  $('offlineReport').disabled=active||drafting||exporting||!approvedAll().length;
   for(const b of document.querySelectorAll('.jerseyEvidence button'))b.disabled=!!active||drafting;
 }
 function busy(value){
@@ -1125,6 +1126,7 @@ function select(i,play,follow=false,keep=false){
 let drafting=false, revision=0;
 function changed(){
   revision++;
+  $('exportStatus').textContent='';
   $('claims').replaceChildren();
   $('claims').hidden=true;
   $('reportStatus').textContent='';
@@ -1759,6 +1761,128 @@ $('verified').onchange=$('note').oninput=()=>{
 };
 $('approve').onclick=()=>{changed();selected.state='Approved';update();};
 $('reject').onclick=()=>{changed();selected.state='Rejected';selected.verified=$('verified').checked=false;$('marker').hidden=true;update();};
+// Serialized into a standalone private document. Keep this function self-contained.
+function playOfflineReport(){
+  const report=JSON.parse(document.getElementById('data').textContent);
+  document.querySelector('h1').textContent=report.title;
+  const video=document.querySelector('video'),marker=document.querySelector('i');
+  const message=document.querySelector('#status');
+  let current,source,selection=0;
+  function paint(t){
+    marker.hidden=true;
+    if(!current||video.seeking)return;
+    const raw=t*current.fps;
+    const frame=Math.abs(raw-Math.round(raw))<.001?Math.round(raw):Math.floor(raw);
+    const point=current.points[frame];
+    if(!point)return;
+    marker.style.left=point[0]*100+'%';
+    marker.style.top=point[1]*100+'%';
+    marker.style.borderStyle=point[2]?'dashed':'solid';
+    marker.hidden=false;
+  }
+  const tick=(_,frame)=>{
+    if(!video.paused&&frame.mediaTime>=current.end)video.pause();
+    paint(frame.mediaTime);
+    video.requestVideoFrameCallback(tick);
+  };
+  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick);
+  video.onseeking=()=>{marker.hidden=true};
+  video.onseeked=()=>paint(video.currentTime);
+  video.ontimeupdate=()=>{
+    if(!video.requestVideoFrameCallback)paint(video.currentTime);
+    if(current&&!video.paused&&video.currentTime>=current.end)video.pause();
+  };
+  video.onerror=()=>{message.textContent='This browser could not decode the embedded video.'};
+  function open(note,frame){
+    const id=++selection;
+    video.pause();marker.hidden=true;current=note;
+    message.textContent=note.label;
+    const seek=()=>{
+      if(id!==selection)return;
+      video.currentTime=frame==null?note.start:(frame+.5)/note.fps;
+      if(frame==null)video.play().catch(()=>{if(id===selection)message.textContent='Press Play to start the clip.'});
+    };
+    video.onloadedmetadata=null;
+    if(source!==note.source){
+      source=note.source;
+      video.src='data:video/mp4;base64,'+report.videos[source];
+    }
+    if(video.readyState>=1)seek();
+    else video.onloadedmetadata=seek;
+  }
+  for(const note of report.notes){
+    const card=document.createElement('article');
+    const add=(tag,text)=>{
+      const el=document.createElement(tag);el.textContent=text;card.append(el);return el;
+    };
+    add('small',note.label);
+    add('p',note.text);
+    add('button','Replay interval').onclick=()=>open(note);
+    for(const ref of note.refs)add('button',ref.label).onclick=()=>open(note,ref.frame);
+    add('small',note.stats);
+    document.querySelector('aside').append(card);
+  }
+  open(report.notes[0],Math.round(report.notes[0].start*report.notes[0].fps));
+}
+function offlineDocument(data){
+  const safe=JSON.stringify(data).replaceAll('<','\\u003c');
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Puck Bunker · Private review</title>
+<style>
+body{background:#101820;color:#edf4fe;font:16px/1.5 system-ui;max-width:1280px;margin:auto;padding:3vw}
+main{display:grid;grid-template-columns:1.5fr 1fr;gap:3vw}section{position:sticky;top:1rem;align-self:start}
+div{position:relative}video{display:block;width:100%;background:black}
+i{position:absolute;width:9%;aspect-ratio:1;border:3px solid #ffbf21;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+article{border-top:1px solid #455361;padding:1em 0;overflow-wrap:anywhere}
+small{display:block;color:#becdda}header{color:#e4bc81;letter-spacing:.1em;font-weight:bold}
+button{background:#e4bc81;color:#101820;border:0;border-radius:4px;padding:.7em;font-weight:bold;margin:0 .5em .8em 0;cursor:pointer}
+@media(max-width:760px){main{display:block}section{position:static}}
+</style><header>PUCK BUNKER · PRIVATE REVIEW</header><h1></h1>
+<main><section><div><video playsinline controls muted></video><i hidden></i></div>
+<p id="status"></p><small>Approved observations only. Dashed circles indicate estimated positions. Missing markers do not establish player absence. Frame counts describe tracking, not ice time.</small></section><aside></aside></main>
+<script type="application/json" id="data">${safe}</script><script>(${playOfflineReport.toString()})();</script></html>`;
+}
+let exporting=false;
+$('offlineReport').onclick=async()=>{
+  const approved=approvedAll();
+  if(!approved.length||active||drafting||exporting)return;
+  const status=$('exportStatus'),current=reportGuard(approved),version=revision;
+  const files=[...new Set(approved.map(e=>e.item?e.item.copy:file))];
+  if(!current()){status.textContent='Check the player and source files before exporting.';return;}
+  if(files.reduce((n,f)=>n+f.size,0)>32000000||approved.some(e=>{
+    const r=e.item?e.item.analysis:lastR;
+    return r.frames/r.fps>30.1;
+  })){
+    status.textContent='Offline video reports support short clips up to 30 seconds and 32 MB combined. Use Print / Save PDF for longer reviews.';
+    return;
+  }
+  if(!confirm('Save approved observations with '+files.length+' complete video clip(s), including any audio and footage outside approved intervals? Anyone with the HTML file can view them.'))return;
+  exporting=true;$('offlineReport').disabled=true;
+  status.textContent='Preparing private report…';
+  try{
+    const title=$('title').textContent+' · Approved observations';
+    const notes=approved.map(e=>{
+      const c=e.clip,m=reportObservation(e);
+      return {source:files.indexOf(e.item?e.item.copy:file),fps:c.fps,start:c.start,end:c.end,
+        label:m.clip+' · '+reportTime(m.start)+'–'+reportTime(m.end),text:m.text,
+        stats:(m.fromDescription?'Scout description · ':'')+trackingSummary(c),
+        refs:(m.citedSeconds||[]).map((t,i)=>({label:reportTime(t),frame:c.citations[i]})),
+        points:Object.fromEntries(c.points.map(p=>[p.frame,[p.x,p.y,['bidirectional_gap','bidirectional_flow'].includes(p.source)]]))};
+    });
+    const videos=[];
+    for(const f of files)videos.push(await encodeClip(f));
+    if(version!==revision||!current())throw Error('Review changed. Export again with the current observations.');
+    const html=offlineDocument({title,notes,videos});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+    a.download='PuckBunker-'+colour()+'-'+$('number').value+'.html';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    status.textContent='Open the downloaded HTML in a browser. Keep the file private.';
+  }catch(e){status.textContent=e.message;}
+  finally{exporting=false;syncEvidenceControls();}
+};
 $('print').onclick=()=>window.print();
 $('reset').onclick=()=>{if(confirm('Leave this review? Unsaved edits will be lost.'))location.reload();};
 $('save').onclick=async()=>{

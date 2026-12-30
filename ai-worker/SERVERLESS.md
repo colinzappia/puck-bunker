@@ -181,3 +181,17 @@ in place. The worker fingerprints pan_reentry.py even with continuity off.
 The optional blue line path imports blue_line.py. Preserve the previous
 command, pin and flags together for rollback. The import test runs locally
 and does not verify GPU runtime availability or authorize paid requests.
+
+### Private report downloads
+
+**Save report with video** creates a standalone HTML document locally from
+approved observations. Open it in a browser that can play the source MP4.
+Each approved interval has a replay button. Frame-linked notes retain the
+original source timestamps and seek within the embedded analysis copy.
+Draft interpretations and rejected notes stay out of the download.
+
+The file includes each referenced analysis clip in full. This may include
+audio and footage outside the approved intervals. Anyone with the downloaded
+file can play it without signing in. Keep it in private storage. The export
+supports clips up to 30 seconds and a combined 32 MB of source media to
+bound browser memory use. Print / Save PDF remains available for longer games.

@@ -157,6 +157,30 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     for note in r["moments"]:
         assert len(note["citedSeconds"])==2
         assert all(note["start"]<=t<note["end"] for t in note["citedSeconds"])
+    # Export approved observations and cited frames without unapproved model claims.
+    with page.expect_download() as saved:
+        page.click('#offlineReport')
+    offline=browser.new_page()
+    offline.context.set_offline(True)
+    offline.set_content(saved.value.path().read_text())
+    from playwright.sync_api import expect
+    media=offline.locator('video')
+    expect(media).to_have_js_property('duration',4)
+    assert offline.locator('article').count()==2
+    assert 'One summary.' not in offline.inner_text('body')
+    for i,name in enumerate(('a.mp4','b.mp4')):
+        card=offline.locator('article').nth(i)
+        assert name in card.inner_text()
+        card.locator('button').first.click()
+        expect(media).to_have_js_property('paused',False)
+        card.locator('button').last.click()
+        expect(media).to_have_js_property('paused',True)
+        expect(media).to_have_js_property('seeking',False)
+        assert abs(media.evaluate('v=>v.currentTime')-44.5/30)<.01
+        assert name in offline.inner_text('#status')
+        assert offline.locator('i').is_visible()
+    offline.close()
+    page.context.set_offline(False)
     # The report survives switching clips, and its buttons open the right clip.
     page.locator("#claims button").nth(3).click()
     page.wait_for_function("viewing===batch[1]")

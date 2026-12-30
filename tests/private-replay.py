@@ -140,6 +140,25 @@ with sync_playwright() as pw:
                 p.wait_for_function('video.paused && !video.seeking')
                 expected = (frame + .5) / r['fps']
                 assert abs(p.evaluate('video.currentTime') - expected) < .05
+        if compressed:
+            from playwright.sync_api import expect
+            with p.expect_download() as exported:
+                p.click('#offlineReport')
+            view=browser.new_page()
+            view.context.set_offline(True)
+            view.set_content(exported.value.path().read_text())
+            assert view.locator('article').count()==2
+            media=view.locator('video')
+            expect(media).to_have_js_property('duration',22)
+            for i,ids in enumerate(calls):
+                card=view.locator('article').nth(i)
+                for j,frame in enumerate((ids[0],ids[-1]),start=1):
+                    card.locator('button').nth(j).click()
+                    expect(media).to_have_js_property('seeking',False)
+                    assert abs(media.evaluate('v=>v.currentTime')-(frame+.5)/10)<.05
+                    expect(view.locator('i')).to_be_visible()
+            view.close()
+            print('Offline video export verified')
         print(n, 'verified citation seeks', 2 * len(calls))
         p.close()
     browser.close()
