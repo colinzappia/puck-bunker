@@ -501,7 +501,7 @@ def conflicting_tracks(rows, tracks, number, fps):
                    for word,t in times.items())}
 
 
-def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None, trace=None):
+def support(rows, pans, number, fps, eligible=None, *, transforms=None, features=None, trace=None, fragments=None):
     """Track outward from unique repeated OCR hits. Never mark predicted positions."""
     tracks = link_players(rows,pans)
     excluded = conflicting_tracks(rows,tracks,number,fps) if transforms is not None else set()
@@ -610,6 +610,13 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             if len(choices)>1 and choices[1][0]-cost<.13:
                 other = rows[i][choices[1][1]][0]
                 if len(paths)>4 and np.linalg.norm(center(other)-center(rows[i][k][0]))<.35*typical:
+                    continue
+                # Skip split proposals only after two independent crop sizes agree.
+                # The following detection still has to pass the missed-frame guards.
+                if (fragments and len(paths)>4 and gap==1 and i not in seeds
+                        and (len(choices)==2 or choices[2][0]-cost>=.13)
+                        and tracks[i][choices[1][1]] not in excluded
+                        and fragments(i,rows[i][k],rows[i][choices[1][1]])):
                     continue
                 if trace is not None:
                     endings.append((last+direction, 'competing skaters'))
@@ -975,6 +982,59 @@ def pan_crops(video,detect,targets,start,stride):
     return result
 
 
+def single_skater(frame, detect, union):
+    """Both wider views must show one white skater enclosing the fragments."""
+    x,y,u,v = union
+    scale = max(u-x,v-y)
+    pos = center(union).astype(int)
+    found = []
+    for side in (3*scale, int(3.5*scale)):
+        l,t = pos-side//2
+        if l<0 or t<0 or l+side>frame.shape[1] or t+side>frame.shape[0]:
+            return False
+        boxes = [(np.asarray(b)+[l,t,l,t]).tolist()
+                 for b in detect(frame[t:t+side,l:l+side])]
+        close = [b for b in boxes if np.linalg.norm(center(b)-pos)<.85*scale]
+        if len(close)!=1:
+            return False
+        a,c,r,s = close[0]
+        if (max(a-x,c-y,u-r,v-s)>.08*scale or r-a>1.12*scale or
+                not .9*scale<=s-c<=1.35*scale):
+            return False
+        white,dark = uniform(frame[c:s,a:r])
+        if white<.15 or dark>.6:
+            return False
+        found.append(close[0])
+    return bool(np.max(np.abs(np.subtract(*found)))<=.1*scale)
+
+
+def fragment_check(video, detect, stride):
+    cache = {}
+    def check(i, first, second):
+        if any(reads or white<.15 or dark>.6 for _,white,dark,reads in (first,second)):
+            return False
+        a,b = first[0],second[0]
+        union = (min(a[0],b[0]),min(a[1],b[1]),max(a[2],b[2]),max(a[3],b[3]))
+        w,h = union[2]-union[0],union[3]-union[1]
+        if (min(a[2],b[2])<=max(a[0],b[0]) or min(a[3],b[3])<=max(a[1],b[1])
+                or not 40<=h<=140 or not .65*h<=w<=1.1*h or min(height(a),height(b))>.75*h):
+            return False
+        key = (i,union)
+        if key not in cache:
+            if len(cache)>=4:
+                return False
+            cap = cv2.VideoCapture(str(video))
+            try:
+                ok = cap.set(cv2.CAP_PROP_POS_FRAMES,i*stride)
+                valid,frame = cap.read()
+                cache[key] = bool(ok and valid and cap.get(cv2.CAP_PROP_POS_FRAMES)==i*stride+1
+                                  and single_skater(frame,detect,union))
+            finally:
+                cap.release()
+        return cache[key]
+    return check
+
+
 def resolve(video, observations, number, *, zoom=None, trace=None):
     from combine import source_key, opportunities
     from dense import refine
@@ -986,11 +1046,14 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
     points,anchors = [],[]
     bounds = [0,*observations['cuts'],len(rows)]
     segment = 0
+    check = fragment_check(video,zoom,stride) if zoom and observations["frames"]<=30*fps else None
     for start,end in zip(bounds,bounds[1:]):
         extra = {key:observations[key][start:end] for key in ('transforms','features') if key in observations}
         if trace is not None:
             local = {}
             extra['trace'] = local
+        if check and "transforms" in extra:
+            extra["fragments"] = lambda i,a,b: check(start+i,a,b)
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
         from pan_reentry import before_pan, after_conflict, two_sample_gaps
         targets = {}
