@@ -38,7 +38,10 @@ def summarize(pairs, *, black_number=None):
     highlights = sum(r['highlights'] for r in summaries)
     precision = correct/highlights if highlights else None
     coverage = correct/visible if visible else None
-    return dict(clips=summaries,correct=correct,visible=visible,highlights=highlights,
+    returns = [event for clip in summaries for event in clip['returns_after_gap']]
+    return dict(return_counts={identity: sum(event['identity']==identity for event in returns)
+                               for identity in ('target','opponent','teammate','other','uncertain')},
+                clips=summaries,correct=correct,visible=visible,highlights=highlights,
                 precision=precision,coverage=coverage,
                 threshold_comparison=(precision>=.95 and coverage>=.90)
                     if precision is not None and coverage is not None else None,

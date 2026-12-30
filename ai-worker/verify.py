@@ -54,6 +54,7 @@ def audit(result, labels):
         raise ValueError('Review every highlight, including absences')
     errors = []
     switches = []
+    returns = []
     last = None
     for key in sorted(predictions,key=int):
         identity = decisions[key]
@@ -68,13 +69,19 @@ def audit(result, labels):
             errors.append([int(key),identity])
         if last and int(key)-last[0]==result['stride'] and last[1]=='target' and identity in ('opponent','teammate'):
             switches.append(int(key))
+        # Score the first marker after a break separately from adjacent switches.
+        if last and last[1]=='target' and int(key)-last[0]>result['stride']:
+            returns.append(dict(previous_frame=last[0], frame=int(key),
+                                seconds=int(key)/result['fps'], identity=identity,
+                                visible=labels['targets'][key] is not None,
+                                skipped_samples=(int(key)-last[0])//result['stride']-1))
         last = int(key),identity
     hits = len(predictions)-len(errors)
     return dict(visible=geometry['visible'],correct=hits,highlights=len(predictions),
                 precision=hits/len(predictions) if predictions else None,
                 coverage=hits/geometry['visible'] if geometry['visible'] else None,
                 interruptions=interruptions(result, labels) if result['stride']==1 else None,
-                errors=errors,switches_from_target=switches,stride=result['stride'])
+                returns_after_gap=returns, errors=errors,switches_from_target=switches,stride=result['stride'])
 
 
 if __name__=='__main__':
