@@ -55,6 +55,11 @@ async function request(path,options={}) {
     path='https://engine.puckbunker.com'+path.slice('/engine'.length);
   const response=await fetch(path,{...options,redirect:'error',cache:'no-store',
     headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}});
+  if(!response.ok && response.status===502 && path==='/api/studio-analyze'){
+    const info=await response.json().catch(()=>null);
+    if(info?.code==='draft_failed' && typeof info.error==='string' && info.error.length<=300)
+      throw Object.assign(Error(info.error),{status:response.status});
+  }
   if(!response.ok) throw Object.assign(Error(response.status===413?'This video exceeds the upload limit.':
     response.status===507?'The private video processor is low on storage. Once space is available, select the same files and options to resume.':
     [401,403].includes(response.status)?'Admin access required. Sign in through Admin.':

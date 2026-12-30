@@ -49,6 +49,43 @@ async function verifiedDraft() {
   await check([1],403);
   process.env.STUDIO_BETA_DRAFTS='1';
   await verifiedDraft();
+  for (const [status, message, expected] of [
+    [400,'credit balance is too low',/credit balance/],
+    [400,'invalid format',/evidence format/],
+    [401,'bad key',/authentication/],
+    [404,'model not found',/model/],
+    [403,'forbidden',/permissions/],
+    [429,'slow down',/usage limit/],
+    [413,'payload',/too large/],
+    [529,'overloaded',/temporarily/]
+  ]) {
+    const previous=global.fetch;
+    let attempts=0, response;
+    global.fetch=async (url,options)=>{
+      if(!url.startsWith('https://api.anthropic.com/'))return previous(url,options);
+      attempts++;
+      return {ok:false,status,json:async()=>({error:{message:message+' PRIVATE_FIXTURE'}})};
+    };
+    const res={setHeader(){},end(value){response=JSON.parse(value)}};
+    await analyze({method:'POST',headers:{authorization:'Bearer test'},body:{
+      mode:'evidence_report',moments:[{start:1,end:2,clip:'clip',text:'Example.'}]
+    }},res);
+    global.fetch=previous;
+    assert.equal(res.statusCode,502);
+    assert.equal(attempts,1);
+    assert.equal(response.code,'draft_failed');
+    assert.match(response.error,expected);
+    const source=require('node:fs').readFileSync('ai-scouting.js','utf8');
+    const body=source.slice(source.indexOf('async function request('),source.indexOf('function button('));
+    const request=Function('sb','fetch','let sessionOwner;'+body+';return request')(
+      {auth:{getSession:async()=>({data:{session:{access_token:'test'}}})}},
+      async()=>({ok:false,status:502,json:async()=>response}));
+    await assert.rejects(request('/api/studio-analyze'),expected);
+    await assert.rejects(request('/other'),/Request failed/);
+    delete response.code;
+    await assert.rejects(request('/api/studio-analyze'),/Request failed/);
+    assert.doesNotMatch(JSON.stringify(response),/PRIVATE_FIXTURE/);
+  }
   await check([1,1],200);
   await check([1],200,true,{kind:'development',area:'Skating',text:'Edgework could be cleaner in this sample.'},c=>{assert.equal(c.kind,'development');assert.equal(c.area,'Skating')});
   await check([1],200,true,{kind:'strength',area:'Made up area',text:'x'},c=>assert.equal(c.area,'Overall'));

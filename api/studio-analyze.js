@@ -86,6 +86,19 @@ function playerLine(p) {
   return line;
 }
 
+// Keep provider diagnostics (which can echo request data) on the server.
+function claudeFailure(status, detail) {
+  if (status === 402 || (status === 400 && /credit balance|insufficient credits|billing/i.test(detail)))
+    return "Claude could not write the report. Check the Anthropic API credit balance.";
+  if (status === 401) return "Claude authentication failed. Check the Studio API key configuration.";
+  if (status === 403 || status === 404)
+    return "Claude access failed. Check the configured Studio model and Anthropic workspace permissions.";
+  if (status === 429) return "Claude reached a usage limit. Wait before retrying the draft.";
+  if (status === 413) return "The evidence was too large for Claude. Try a shorter sequence.";
+  if (status >= 500) return "Claude is temporarily unavailable. Try drafting again later.";
+  return "Claude could not accept this request. Check the Studio model and evidence format.";
+}
+
 async function callClaude(content, maxTokens) {
   const key = process.env.ANTHROPIC_API_KEY;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -100,8 +113,8 @@ async function callClaude(content, maxTokens) {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const msg = (data && data.error && data.error.message) || ("Anthropic API error " + r.status);
-    const err = new Error(msg); err.status = r.status; throw err;
+    const msg = claudeFailure(r.status, data?.error?.message || "");
+    throw Object.assign(new Error(msg), {status:r.status, studioDraftFailure:true});
   }
   const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
   return { text, usage: data.usage || null };
@@ -483,6 +496,7 @@ module.exports = async (req, res) => {
 
     return send(res, 400, { error: "Unknown mode." });
   } catch (e) {
+    if (e.studioDraftFailure) return send(res,502,{code:"draft_failed",error:e.message});
     console.error("studio-analyze failed:", e);
     return send(res, e.status && e.status < 600 ? 502 : 500, { error: String(e.message || e).slice(0, 300) });
   }
