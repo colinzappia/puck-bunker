@@ -30,6 +30,9 @@ def reason(item):
         return 'possible merged players'
     if item['consensus'] is not None:
         return 'identity guard'
+    if item.get('path_stops') and not item['votes']:
+        causes = item['path_stops']
+        return next(iter(causes)) if len(causes)==1 else 'multiple path stop reasons'
     return 'split or weak votes' if item['votes'] else 'no supporting paths'
 
 

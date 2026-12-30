@@ -542,7 +542,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             last_confirmed = i
 
     # A single isolated read cannot establish or redirect a track.
-    def walk(start, direction):
+    stops = defaultdict(Counter)
+    def walk(start, direction, endings):
         last = start
         origin = tracks[start][seeds[start]]
         bounded = direction<0 and origin in restarts
@@ -555,9 +556,13 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         pan = np.zeros(2)
         for i in range(start+direction,len(rows) if direction>0 else -1,direction):
             if bounded and origin not in tracks[i]:
+                if trace is not None:
+                    endings.append((last+direction, 'restart boundary'))
                 break
             gap = abs(i-last)
             if gap>max(2,round(.8*fps)) or i in blocked or abs(i-start)>fps*17:
+                if trace is not None:
+                    endings.append((last+direction, 'multiple number matches' if i in blocked else 'tracking horizon' if abs(i-start)>fps*17 else 'detection gap'))
                 break
             shift = pans[max(i,i-direction)]
             if transforms is not None:
@@ -599,18 +604,26 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
             # Keep competing tracks in the distance ranking. Removing the
             # closest skater could promote an unrelated runner-up.
             if tracks[i][k] in excluded or (bounded and tracks[i][k]!=origin):
+                if trace is not None:
+                    endings.append((last+direction, 'excluded identity' if tracks[i][k] in excluded else 'restart boundary'))
                 break
             if len(choices)>1 and choices[1][0]-cost<.13:
                 other = rows[i][choices[1][1]][0]
                 if len(paths)>4 and np.linalg.norm(center(other)-center(rows[i][k][0]))<.35*typical:
                     continue
+                if trace is not None:
+                    endings.append((last+direction, 'competing skaters'))
                 break
             if i in seeds and k!=seeds[i] and votes[tracks[i][seeds[i]]]>=2:
+                if trace is not None:
+                    endings.append((last+direction, 'different confirmed track'))
                 break
             candidate,_,_,reads = rows[i][k]
             conflict = any(len(word)>=len(number) and word!=number and p>=.93
                            for word,p in reads.items())
             if conflict and reads.get(number,0)<.79:
+                if trace is not None:
+                    endings.append((last+direction, 'conflicting jersey'))
                 break
             # A missed detection breaks continuity. Do not transfer the
             # marker onto a much darker uniform merely because it is close.
@@ -618,6 +631,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
                 previous = rows[last][paths[last]]
                 current = rows[i][k]
                 if previous[1]-current[1] > .22 and current[2]-previous[2] > .18:
+                    if trace is not None:
+                        endings.append((last+direction, 'uniform change'))
                     break
             delta = (center(candidate)-pos-pan)/gap
             velocity = .45*velocity+.55*delta
@@ -631,10 +646,13 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
     paths = {}
     accepted = []
     for start in seeds:
-        path = {**walk(start,1),**walk(start,-1)}
+        endings = []
+        path = {**walk(start,1,endings),**walk(start,-1,endings)}
         if not any(0<abs(i-start)<=fps*1.5 and seeds.get(i)==k for i,k in path.items()):
             continue
         accepted.append(start)
+        for boundary, cause in endings:
+            stops[boundary][cause] += 1
         for i,k in path.items():
             paths.setdefault(i,[]).append(k)
     consensus = {}
@@ -646,7 +664,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         for i,row in enumerate(rows):
             trace[i] = dict(detections=len(row), team_candidates=[k for k in range(len(row)) if teammate(i,k)],
                             ambiguous_number=i in blocked, votes=dict(Counter(paths.get(i,[]))),
-                            consensus=consensus.get(i))
+                            consensus=consensus.get(i), path_stops=dict(stops.get(i,{})))
     if transforms is not None:
         if not accepted and not blocked and eligible is None:
             if trace is not None:
