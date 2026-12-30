@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const src=require('node:fs').readFileSync('ai-scouting.js','utf8');
+const section=(from,to)=>src.slice(src.indexOf('function '+from+'('),src.indexOf('function '+to+'('));
+const {buildClips,draftBarrier}=Function('archive',
+  section('buildClips','showRinkCues')+section('directRead','support')+
+  section('draftBarrier','autoCandidates')+'return {buildClips,draftBarrier}')(null);
+const sample={frames:24,fps:10,ocr_frames:[4,16],
+  points:Array.from({length:12},(_,i)=>({frame:i*2,x:.4,y:.5,track_id:7}))};
+assert.equal(draftBarrier(buildClips(sample)[0]),'');
+for(const cut of [11,12]){
+  const clips=buildClips({...sample,cut_frames:[cut,0,cut]});
+  assert.deepEqual(clips.map(c=>c.points[0].frame),[0,12]);
+  assert.ok(clips.every(c=>draftBarrier(c).includes('two jersey reads')));
+}
+const stopped={start_frame:11,end_frame:11,clock:'clock_stopped'};
+const withClock=interval=>buildClips({...sample,review_groups:[interval]})[0];
+assert.match(draftBarrier(withClock(stopped)),/clock was stopped/);
+assert.equal(draftBarrier(withClock({...stopped,start_frame:23,end_frame:23})),'');

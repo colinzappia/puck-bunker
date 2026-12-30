@@ -870,6 +870,8 @@ function syncPanel(){
 function buildClips(r){
   const intervals=Array.isArray(r.review_intervals)?r.review_intervals:Array.isArray(r.review_groups)?r.review_groups:[];
   const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
+  const cuts=Array.isArray(r.cut_frames)?r.cut_frames.filter(Number.isInteger).sort((a,b)=>a-b):[];
+  let cut=0;
   const out=[];
   let prev;
   for(const point of r.points){
@@ -877,21 +879,27 @@ function buildClips(r){
        (prev&&point.frame<=prev.frame)||![point.x,point.y].every(x=>Number.isFinite(x)&&x>=0&&x<=1))
       return null;
     const t=point.frame/r.fps;
+    // A cut can occur between samples even when the tracker reuses an ID.
+    while(cut<cuts.length&&prev&&cuts[cut]<=prev.frame)cut++;
+    const crossedCut=cut<cuts.length&&cuts[cut]<=point.frame;
     const curated=r===archive && Number.isInteger(point.review);
     if(!prev || (curated ? point.review!==prev.review :
-      point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-out.at(-1).start>=8)){
+      crossedCut||point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-out.at(-1).start>=8)){
       const draft=r===archive?r.notes?.[curated?point.review:out.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
       out.push({group,clockState,appearance:intervals[group],possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
-    if(curated && intervals.some(g=>g.clock==='clock_stopped' && g.start_frame<=point.frame && point.frame<=g.end_frame))
-      out.at(-1).clockState='clock_stopped';
     out.at(-1).points.push({...point,t,read:point.source!=='repeated_frame'&&reads.has(point.frame)});
     out.at(-1).end=(point.frame+1)/r.fps;
     prev=point;
   }
-  for(const clip of out)clip.rinkWindows=rinkWindows(r,clip);
+  const stopped=intervals.filter(g=>g.clock==='clock_stopped');
+  for(const clip of out){
+    if(stopped.some(g=>g.start_frame<=clip.points.at(-1).frame&&g.end_frame>=clip.points[0].frame))
+      clip.clockState='clock_stopped';
+    clip.rinkWindows=rinkWindows(r,clip);
+  }
   return out;
 }
 function rinkWindows(result,clip){
