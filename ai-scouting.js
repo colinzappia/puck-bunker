@@ -1098,14 +1098,20 @@ function reportTime(seconds){
   const ms=Math.round(seconds*1000);
   return clock(ms/1000)+(ms%1000?'.'+String(ms%1000).padStart(3,'0'):'');
 }
+function reportSource(entry){
+  const origin=entry.item?null:trimOrigins.get(file);
+  const offset=origin?.offset||0;
+  return {clip:origin?.name||entry.name,start:offset+entry.clip.start,end:offset+entry.clip.end};
+}
 function appendEvidence(parent,entry,many){
   const c=entry.clip;
   const origin=entry.item?null:trimOrigins.get(file);
+  const source=reportSource(entry);
   const offset=origin?.offset||0;
   const label=origin?origin.name+' · original video · ':many||entry.item?entry.name+' · ':'';
   const span=document.createElement('span');
   span.className='reportEvidence';
-  span.append(button(label+reportTime(offset+c.start)+' – '+reportTime(offset+c.end),
+  span.append(button(label+reportTime(source.start)+' – '+reportTime(source.end),
     ()=>goTo(entry,true)));
   if(c.citations?.length){
     span.append(' Cited frames ');
@@ -1418,7 +1424,7 @@ $('compose').onclick=async()=>{
   drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
   try{
     const draft=await claude('evidence_report',{scope:(names.size>1?names.size+' source videos':'Single source video')+'. Scout-verified intervals only.',
-      moments:approved.map(e=>({clip:e.name,start:e.clip.start,end:e.clip.end,text:e.clip.text}))});
+      moments:approved.map(e=>({...reportSource(e),text:e.clip.text}))});
     if(version!==revision)return;
     const fragment=document.createDocumentFragment();
     const heading=document.createElement('h3');

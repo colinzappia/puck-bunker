@@ -16,3 +16,11 @@ const stopped={start_frame:11,end_frame:11,clock:'clock_stopped'};
 const withClock=interval=>buildClips({...sample,review_groups:[interval]})[0];
 assert.match(draftBarrier(withClock(stopped)),/clock was stopped/);
 assert.equal(draftBarrier(withClock({...stopped,start_frame:23,end_frame:23})),'');
+
+// Keep report citations in original video time while seeking the local trim.
+const file={}, origins=new WeakMap([[file,{name:'period.mp4',offset:73.5}]]);
+const reportSource=Function('file','trimOrigins',section('reportSource','appendEvidence')+'return reportSource')(file,origins);
+const entry={name:'trim.mp4',clip:{start:1,end:3.25}};
+assert.deepEqual(reportSource(entry),{clip:'period.mp4',start:74.5,end:76.75});
+assert.deepEqual(reportSource({...entry,item:{}}),{clip:'trim.mp4',start:1,end:3.25});
+assert.equal(entry.clip.start,1);
