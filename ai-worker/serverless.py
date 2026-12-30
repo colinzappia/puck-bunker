@@ -80,6 +80,7 @@ def handle(job, device="cuda"):
             output["analysis"]["review_cues"] = review_cues(video, result)[:12]
         output["analysis"]["colour"] = colour
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
+        output["analysis"]["cut_frames"] = result.get("cut_frames", [])
         output["analysis"]["points"] = [
             {k: p[k] for k in ("frame", "x", "y", "track_id")} for p in result["points"]]
         for point, public in zip(result["points"], output["analysis"]["points"]):
