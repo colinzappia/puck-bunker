@@ -104,6 +104,14 @@ Open review.html in the generated private folder. Keep the JPEGs alongside it. T
 
 The Studio candidate importer also accepts blue_white_19 runs on pilot clips up to 64 MiB. It verifies the linked source with a local SHA-256 digest, so private working copies can be renamed. The digit-center coordinates differ from player boxes. Each moment remains unapproved and requires human review. Keep candidate files outside the public repository.
 
+### Score a private white #19 review
+
+For a single offline file, use `python ai-worker/label.py /private/game.mp4 /private/run/dense.json /private/review.html --standalone`. Keep the HTML private because it contains the footage. Complete visibility first, then check every circle. After **Verify and export**, the page shows the clip scores and links to questionable markers. Editing a decision hides those scores until the next export.
+
+Run `python ai-worker/benchmark.py --pair /private/run/dense.json /private/game.mp4.labels.json` on the exported labels. Add a separate `--pair` for each distinct source. Precision uses all markers as the denominator. Coverage uses all visible frames. Both count only correct identities in the numerator. A clip used to tune the tracker cannot establish performance on new games.
+
+When reviewing a revised run of the same clip, use `python ai-worker/resume_review.py OLD_RESULT OLD_LABELS NEW_RESULT NEW_PROGRESS`. Open the new review and load NEW_PROGRESS with **Resume**. The same reviewer must inspect new and moved circles and export again. Keep the old labels for comparison.
+
 ## Combined offline game workflow
 
 Use a local constant-frame-rate source. A 50 fps example with all optional readers follows. The number-specific ONNX mode supports only white and blue #19. Omit `--digits` for other numbers. Omit `--jersey-weights` for EasyOCR throughout the player detector.

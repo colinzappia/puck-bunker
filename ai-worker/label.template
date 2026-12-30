@@ -10,6 +10,7 @@ canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-actio
 <strong>PuckBunker / Private frame review</strong>
 <span id="status"></span>
 <p id="instructions"></p>
+<section id="score" role="status" hidden></section>
 <canvas></canvas>
 <button id="play" disabled>Replay nearby action</button>
 <button id="back">Previous</button><button id="next">Next</button>
@@ -105,6 +106,7 @@ function agrees(i,value,boxes=targets){
 function record(value){
   if(!ready)return;
   if(locked&&!agrees(current(),value))return alert('Highlight outside visibility label. Check the source and resolve independently.');
+  el('score').hidden=true;
   data()[current()]=value;
   const pending=locked&&meta.previous_prediction_sha256?highlights.findIndex(i=>!Object.hasOwn(identities,i)):-1;
   if(pending>=0)index=pending;
@@ -130,9 +132,45 @@ canvas.onpointerup=e=>{
   record([Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)]);
 };
 el('back').onclick=()=>{index--;show()};el('next').onclick=()=>{index++;show()};
+function showScore(){
+  const visible=all.filter(i=>targets[i]!==null);
+  const correct=highlights.filter(i=>identities[i]==='target').length;
+  const ratio=n=>n?(100*correct/n).toFixed(2)+'% ('+correct+'/'+n+')':'unavailable';
+  const verdict=!highlights.length||!visible.length?'Insufficient evidence':
+    correct/highlights.length>=.95&&correct/visible.length>=.90?'Both thresholds met':'Below threshold';
+  const panel=el('score');
+  panel.replaceChildren();
+  const heading=document.createElement('strong');
+  heading.textContent='This clip · '+(meta.stride===1?verdict:'Sampled frames only');
+  const summary=document.createElement('p');
+  summary.textContent='Identity precision '+ratio(highlights.length)+' · Visible-player coverage '+ratio(visible.length)+
+    ' · '+visible.filter(i=>!Object.hasOwn(predictions,i)).length+' visible without a marker.';
+  panel.append(heading,summary);
+  for(const kind of ['teammate','opponent','other','uncertain']){
+    const frames=highlights.filter(i=>identities[i]===kind);
+    if(!frames.length)continue;
+    const row=document.createElement('details'),title=document.createElement('summary');
+    title.textContent=kind+' · '+frames.length;
+    row.append(title);
+    for(const f of frames){
+      const jump=document.createElement('button');
+      jump.textContent=(f/meta.fps).toFixed(3)+' s';
+      jump.onclick=()=>{index=highlights.indexOf(f);show()};
+      row.append(jump);
+    }
+    panel.append(row);
+  }
+  panel.append('Targets are 95% precision and 90% coverage. Uncertain markers count as errors. This result depends on the submitted review.');
+  panel.hidden=false;
+}
 function save(manual){
   const reviewer=el('name').value.trim();
   if(manual&&!reviewer)return alert('Enter reviewer identifier.');
+  if(manual){
+    if(!locked||!all.every(i=>validTarget(targets[i]))||
+       !highlights.every(i=>agrees(i,identities[i])))return alert('Complete both review passes before scoring.');
+    showScore();
+  }
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify({...meta,targets,identities,locked,index,manual,reviewer})],{type:'application/json'}));
   a.download=meta.video+(manual?'.labels.json':'.progress.json');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -176,6 +214,7 @@ el('load').onchange=async e=>{
     delete meta.previous_prediction_sha256;
     if(d.locked&&typeof d.previous_prediction_sha256==='string'&&/^[a-f0-9]{64}$/.test(d.previous_prediction_sha256))
       meta.previous_prediction_sha256=d.previous_prediction_sha256;
+    el('score').hidden=true;
     targets=d.targets;identities=d.locked?d.identities:{};locked=d.locked;index=d.index;el('name').value=d.reviewer;show();
   }catch{alert('Invalid progress file or different review run.')}
   e.target.value='';

@@ -96,6 +96,14 @@ class Corpus(TestCase):
                     identities={str(i):'target' for i in range(hits)})
         return result,labels
 
+    def test_unlocked_or_differently_sampled_review_is_rejected(self):
+        from verify import audit
+        result,labels=self.pair('clip',3,2)
+        for change in (dict(locked=False),dict(locked=None),dict(stride=2),dict(stride=True)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                audit(result,dict(labels,**change))
+        self.assertEqual(audit(result,dict(labels,locked=True,stride=1))['correct'],2)
+
     def test_interruption_timing(self):
         from verify import audit, interruptions
         result,labels=self.pair('clip',7,4)

@@ -42,6 +42,11 @@ def interruptions(result, labels=None):
 
 
 def audit(result, labels):
+    # Older manual exports predate the lock and sample-stride fields.
+    if labels.get('locked', True) is not True:
+        raise ValueError('Visibility review is not locked')
+    if 'stride' in labels and (type(labels['stride']) is not int or labels['stride']!=result['stride']):
+        raise ValueError('Review is for a different sample stride')
     if result.get('colour','white') != labels.get('colour','white'):
         raise ValueError('Review is for a different jersey colour')
     source = result.get('source_key') or result.get('sha256')

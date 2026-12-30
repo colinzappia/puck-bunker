@@ -48,12 +48,15 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     attach()
     page.wait_for_function('locked && ready')
     assert page.evaluate('identities')=={}
+    assert page.is_hidden("#score")
     assert page.is_disabled('#finish')
     page.get_by_role('button',name='target',exact=True).click()
     page.fill('#name','Synthetic test only')
     with page.expect_download() as download:
         page.click('#finish')
     review=json.loads(download.value.path().read_text())
+    assert 'Both thresholds met' in page.inner_text('#score')
+    assert 'Identity precision 100.00% (1/1)' in page.inner_text('#score')
     assert review['source_key']==meta['source_key']
     assert review['prediction_sha256']==prediction_digest(result)
     for invalid in [dict(colour='maroon'),dict(identities={'1':'invalid'}),dict(targets={'0':None,'1':None,'2':None}),
@@ -82,6 +85,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     page.wait_for_function("ready && locked && current()===0 && identities[1]==='target'",timeout=3000)
     page.get_by_role('button',name='other',exact=True).click()
     page.wait_for_function('ready && current()===2',timeout=3000)
+    assert page.is_hidden("#score")
     assert page.is_disabled('#finish')
     page.get_by_role('button',name='other',exact=True).click()
     with page.expect_download() as updated:
@@ -89,6 +93,18 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     final=json.loads(updated.value.path().read_text())
     assert final['previous_prediction_sha256']==prediction_digest(result)
     assert audit(revised,final)['correct']==1
+    assert 'Below threshold' in page.inner_text('#score')
+    assert 'Identity precision 33.33% (1/3)' in page.inner_text('#score')
+    assert 'coverage 100.00% (1/1)' in page.inner_text('#score')
+    page.click('#score summary')
+    page.locator('#score button').first.click()
+    page.wait_for_function('ready && current()===0')
+    page.get_by_role('button',name='uncertain',exact=True).click()
+    assert page.is_hidden('#score')
+    with page.expect_download() as changed:
+        page.click('#finish')
+    assert 'uncertain · 1' in page.inner_text('#score')
+    assert audit(revised,json.loads(changed.value.path().read_text()))['precision']==1/3
     standalone=root/'private.html'
     prepare(video,result,standalone,standalone=True)
     offline=browser.new_page()
