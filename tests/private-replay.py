@@ -33,6 +33,9 @@ def serve(route):
             assert set(ids) <= {point['frame'] for point in r['points']}
             assert not any(ids[0] < cut <= ids[-1] for cut in r.get('cut_frames', []))
             print(n,'evidence',ids,flush=True)
+            attempts.append(ids)
+            if n=='22' and len(attempts)==2:
+                return route.fulfill(status=502,json=dict(code='draft_failed',error='Claude is temporarily unavailable.'))
             calls.append(ids)
             return route.fulfill(json={'ok':True,'result':dict(identity_supported=True,frame_refs=[1,6],confidence='high',what_he_does='Test fixture')})
         if body['mode']=='evidence_report':
@@ -44,8 +47,9 @@ def serve(route):
     return route.abort()
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
-    for n in ('22','19'):
+    for n, stale in [('22',False),('22',True),('19',False)]:
         calls=[]
+        attempts=[]
         r=json.loads((root / f'boardtrial{n}.json').read_text())
         p=browser.new_page()
         p.route('**/*',serve)
@@ -58,6 +62,18 @@ with sync_playwright() as pw:
         assert p.evaluate('digest') == r['source_key']
         assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
+        if n=='22':
+            assert 'Claude is temporarily unavailable' in p.inner_text('#autoStatus')
+            assert p.locator('#firstPass button').count()==1 and len(attempts)==2
+            if stale:
+                p.evaluate("document.getElementById('number').value='19'")
+            p.get_by_role('button',name='Retry unfinished drafts').click()
+            if stale:
+                assert 'not resent' in p.inner_text('#autoStatus') and len(attempts)==2
+                p.close()
+                continue
+            p.wait_for_function('!drafting')
+            assert len(attempts)==3 and attempts[1]==attempts[2]!=attempts[0]
         assert len(calls)==(2 if n=='22' else 1),p.inner_text('#autoStatus')
         if n=='22':
             print(p.inner_text('#overview')[:220])

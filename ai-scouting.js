@@ -1305,27 +1305,45 @@ async function writeFirstPass(){
     status.textContent='No sequence had enough consistent jersey evidence for an automatic draft. No Claude request sent.';
     return;
   }
-  const version=revision;
-  let done=0,uncertain=0,uncited=0;
+  await runAutoQueue(queue);
+}
+async function runAutoQueue(queue){
+  const status=$('autoStatus'),version=revision;
+  const number=$('number').value,team=colour();
+  const current=()=>version===revision&&number===$('number').value&&team===colour();
+  let done=0,uncertain=0,uncited=0,processed=0;
   drafting=true;draftControls();
   $('stopDrafts').hidden=false;
   try{
     for(const [i,entry] of queue.entries()){
-      if(version!==revision)break;
+      if(!current())break;
       status.textContent='Writing scouting observations · '+(i+1)+' of '+queue.length;
-      if(!await draftClip(entry.clip,()=>revision===version,entry))break;
+      if(!await draftClip(entry.clip,current,entry))break;
+      processed++;
       if(entry.clip.withheld==='identity')uncertain++;
       else if(entry.clip.withheld==='citations')uncited++;
       else if(entry.clip.automatic)done++;
       update();
     }
-    status.textContent=(revision===version?'First pass complete. ':'Stopped. ')+done+
+    status.textContent=(current()?'First pass complete. ':'Stopped. ')+done+
       ' of '+queue.length+' observations drafted. '+
       (uncertain?uncertain+' withheld for uncertain identity or low confidence. ':'')+
       (uncited?uncited+' withheld for missing or invalid frame references. ':'')+
       (done?'Check each linked play before approval.':'No usable draft returned.');
   }catch(e){
-    status.textContent=done+' drafts saved. Writing stopped. '+e.message;
+    if(version!==revision)return;
+    const remaining=queue.slice(processed);
+    status.textContent=done+(done===1?' draft kept':' drafts kept')+' in this tab. Writing stopped. '+e.message+' ';
+    if(remaining.length)status.append(button('Retry unfinished drafts',async()=>{
+      if(drafting||active||!access.drafts)return;
+      if(!current()||remaining.some(entry=>draftBarrier(entry.clip)||
+         !sources().some(s=>s.clips.includes(entry.clip)&&(s.item?s.item.copy:file)===entry.source))){
+        status.textContent='Review changed. Previous draft requests were not resent.';
+        return;
+      }
+      if(confirm('Retry '+remaining.length+' unfinished sequence(s) with Claude? Requests may incur additional charges.'))
+        await runAutoQueue(remaining);
+    }));
   }finally{
     drafting=false;$('stopDrafts').hidden=true;update();
   }
