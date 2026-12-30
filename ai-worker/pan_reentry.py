@@ -277,6 +277,46 @@ def short_bridge(images, boxes, pans):
     return True
 
 
+def isolated_pan_bridge(video, start, a, rows, tracks, pans, matches, stride, number):
+    """Check a persistent track during a rapid pan using screen-relative flow."""
+    tid = tracks[a][matches[a]]
+    span = range(a,a+4)
+    if tracks[a+3][matches[a+3]]!=tid or any(tracks[i].count(tid)!=1 for i in span):
+        return {}
+    keys = [tracks[i].index(tid) for i in span]
+    samples = [rows[i][k] for i,k in zip(span,keys)]
+    boxes = [sample[0] for sample in samples]
+    scale = float(np.median([v-y for x,y,u,v in boxes]))
+    if scale<60 or len(number)!=2:
+        return {}
+    motion = pans[a+1:a+4]
+    if any(p is None or not .4*scale<=abs(p[0])<=scale or abs(p[1])>.2*scale
+           or p[0]*motion[0][0]<=0 for p in motion):
+        return {}
+    for i,k,(box,white,dark,words) in zip(span,keys,samples):
+        if (white<.12 or dark>.6 or not isolated_box(rows[i],k,scale,number)
+                or any(w!=number and (len(w)>=2 or s>=.9) for w,s in words.items())
+                or any(j!=k and np.linalg.norm(torso(other[0])-torso(box))<scale
+                       for j,other in enumerate(rows[i]))):
+            return {}
+    images = sample_images(video,start,a,a+3,stride)
+    if not images:
+        return {}
+    for i in range(a,a+3):
+        x,y = torso(boxes[i-a]),torso(boxes[i-a+1])
+        if np.linalg.norm(y-x)>.4*scale:
+            return {}
+        # Start at zero displacement so neither the pan nor a candidate
+        # location supplies the motion that we are attempting to verify.
+        left = step(images[i],images[i+1],x,np.zeros(2),scale)
+        right = step(images[i+1],images[i],y,np.zeros(2),scale)
+        if (left is None or right is None or np.linalg.norm(left-y)>.21*scale
+                or np.linalg.norm(right-x)>.21*scale
+                or np.linalg.norm((left-x)+(right-y))>.05*scale):
+            return {}
+    return {a+1:keys[1],a+2:keys[2]}
+
+
 def two_sample_gaps(video, data, start, end, matches, reads, number):
     """Recover two isolated detector boxes on the returning skater's track."""
     stride = data['stride']
@@ -292,6 +332,14 @@ def two_sample_gaps(video, data, start, end, matches, reads, number):
     for a,b in zip(ordered,ordered[1:]):
         if b-a!=3 or a-1 not in matches:
             continue
+        if (tracks[a-1][matches[a-1]]==tracks[a][matches[a]]
+                and sum(b<=i<=b+5*fps and i in matches and rows[i][matches[i]][3].get(number,0)>=.79
+                        for i in reads)>=2):
+            bridge = isolated_pan_bridge(video,start,a,rows,tracks,data['pans'][start:end],
+                                         matches,stride,number)
+            if bridge:
+                result.update(bridge)
+                continue
         if (tracks[a-1][matches[a-1]]!=tracks[a][matches[a]]
                 or sum(a-3*fps<=i<=a and i in matches for i in reads)<2):
             continue

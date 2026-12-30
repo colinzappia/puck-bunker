@@ -150,6 +150,37 @@ class ShortBridgeTest(unittest.TestCase):
         with patch('pan_reentry.sample_images',return_value=self.images):
             return two_sample_gaps(None,self.data,0,5,{0:0,1:0,4:0},[0,1],'19')
 
+    def test_pan_recovery_needs_stable_isolated_track_and_later_reads(self):
+        from pan_reentry import two_sample_gaps
+        self.data['pans']=[[45,0]]*6
+        self.data['tracklets']=[[1] for _ in range(6)]
+        self.data['frames']=18
+        self.data['rows'].append([[[80,40,116,130],.3,.3,{'19':.96}]])
+        for i in (0,1):
+            self.data['rows'][i][0][3]={}
+        self.data['rows'][4][0][3]={'19':.97}
+        def check():
+            with patch('pan_reentry.sample_images',return_value=self.images):
+                return two_sample_gaps(None,self.data,0,6,{0:0,1:0,4:0,5:0},[4,5],'19')
+        self.assertEqual(check(),{2:0,3:0})
+        self.data['rows'][5][0][3]={}
+        self.assertEqual(check(),{})
+        self.data['rows'][5][0][3]={'19':.96}
+        self.data['tracklets'][3]=[9]
+        self.assertEqual(check(),{})
+        self.data['tracklets'][3]=[1]
+        self.data['rows'][2].append([[122,40,158,130],.4,.4,{}])
+        self.assertEqual(check(),{})
+        self.data['rows'][2].pop()
+        self.data['rows'][3][0][3]={'12':.8}
+        self.assertEqual(check(),{})
+        self.data['rows'][3][0][3]={}
+        self.data['pans'][2]=[-45,0]
+        self.assertEqual(check(),{})
+        self.data['pans'][2]=[45,0]
+        self.images[2][:]=0
+        self.assertEqual(check(),{})
+
     def test_two_way_confirmation(self):
         self.assertEqual(self.recover(),{2:0,3:0})
         self.images[3][:]=0
