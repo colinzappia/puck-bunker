@@ -43,11 +43,15 @@ def blue_line(frame):
 def crossings(samples, fps):
     previous = None
     missing_line = False
+    prior_crossing = last_sample = None
     for sample in samples:
         if sample is None:
-            previous = None
+            prior_crossing = previous = None
             continue
         f,track,a,c,d = sample
+        if prior_crossing and (track!=prior_crossing[0] or not 0<f-last_sample<=.31*fps):
+            prior_crossing = None
+        last_sample = f
         if a is None:
             # Permit one occluded stripe sample, never an absent player or cut.
             if missing_line or (previous and previous[1]!=track):
@@ -60,9 +64,18 @@ def crossings(samples, fps):
             if track!=tid or f-start>.31*fps or abs(a-m)>.15 or abs(c-k)>min(90,400*(f-start)/fps):
                 previous = None
             elif d*offset<0 and abs(d)>=6:
-                yield dict(kind="possible_blue_line_crossing", track_id=track,
+                cue = dict(kind="possible_blue_line_crossing", track_id=track,
                            start_frame=start, end_frame=f, seconds=round(f/fps,3),
                            offsets_in_480px_view=[round(offset,1),round(d,1)])
+                # A second stripe seen at the opposite angle is a review cue.
+                # The camera-relative offsets do not establish puck control.
+                if prior_crossing:
+                    _,last,slope,side = prior_crossing
+                    if (1.2*fps<=f-last<=6*fps and side*d>0 and slope*a<0
+                            and min(abs(slope),abs(a))>=.2):
+                        cue['previous_crossing_frame'] = last
+                prior_crossing = track,f,a,d
+                yield cue
         if abs(d)>=6:
             previous = sample
 

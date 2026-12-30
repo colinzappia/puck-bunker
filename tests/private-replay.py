@@ -17,7 +17,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
 parser.add_argument('--compressed19',type=Path,metavar='RUNPOD_JSON',
                     help='Also replay pb19gpu.mp4 and verify both supported sequences')
+parser.add_argument('--line-result',type=Path,help='Matching full worker output to compute optional blue-line cues locally')
 args = parser.parse_args()
+if args.line_result and not args.compressed19:
+    parser.error('--line-result requires --compressed19')
 root = args.directory
 
 
@@ -63,6 +66,14 @@ with sync_playwright() as pw:
         if compressed:
             r=json.loads(args.compressed19.read_text())['output']['analysis']
             assert r['colour']=='white'
+            if args.line_result:
+                import sys
+                sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ai-worker'))
+                from blue_line import review_cues
+                result=json.loads(args.line_result.read_text())
+                assert all(result[k]==r[k] for k in ('source_key','number','frames','fps','size'))
+                assert r['points']==[{k:p[k] for k in ('frame','x','y','source','track_id')} for p in result['points']]
+                r['review_cues']=review_cues(root/'pb19gpu.mp4',result)
         else:
             r=json.loads((root / f'boardtrial{n}.json').read_text())
         p=browser.new_page()
@@ -77,6 +88,10 @@ with sync_playwright() as pw:
         assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
         if compressed:
             p.evaluate('r=>{access.drafts=false;review(r)}',r)
+            if args.line_result:
+                p.get_by_role('button',name='Replay possible transition · 2.00 s between crossings').click()
+                p.wait_for_function('!video.paused && video.currentTime>=6.1 && video.currentTime<8.6')
+                p.evaluate('video.pause()')
             evidence=p.locator('.jerseyEvidence')
             assert evidence.locator('p').count()==2
             assert '4 jersey reads' in evidence.inner_text()
@@ -89,6 +104,8 @@ with sync_playwright() as pw:
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
         if compressed:
             assert not p.locator('.jerseyEvidence').count()
+            if args.line_result:
+                assert [65,66,84,86,102,108] in calls
         if n=='22':
             assert 'Claude is temporarily unavailable' in p.inner_text('#autoStatus')
             assert p.locator('.jerseyEvidence p').count()==1

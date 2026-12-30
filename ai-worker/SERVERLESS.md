@@ -123,6 +123,23 @@ for white jerseys. The default is off. When enabled, Studio receives up to
 screen-space cue for reviewing adjacent frames. It cannot establish puck
 possession, attacking direction or a successful zone entry.
 
+Two crossings in the same screen direction 1.2–6 seconds apart can
+produce a possible transition replay. The stripe slopes must have
+opposite signs and the track must continue between the two cues.
+Studio suppresses this replay on stopped clocks, edited tracks and
+intervals containing motion estimates. The elapsed time is measured
+between the second frames of each crossing pair. With six distinct
+samples, the automatic draft can include four line views and two jersey
+reads. The model receives no inferred transition label.
+
+To check the paired cues locally, run the following from the repository
+root with the fixtures described in `tests/private-replay.py`. The full
+worker result must match the compressed Runpod output frame for frame.
+
+```sh
+python tests/private-replay.py /private/fixtures --compressed19 /private/job.json --line-result /private/studio.json
+```
+
 A requested reel uses the original 960-pixel-wide H.264 export first. If
 that exceeds the inline 1,800,000-byte limit, the worker retries at 720
 pixels wide with a bitrate budget based on the actual reel duration. It

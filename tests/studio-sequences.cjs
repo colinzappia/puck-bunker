@@ -64,3 +64,18 @@ for(const citations of [[10],[10,10],[30,10],[10,20],[10,25],null])
   assert.throws(()=>observation({...entry,clip:{...draft,citations}}));
 for(const edit of [{fromDescription:true},{modelDraft:false}])
   assert.ok(!('citedSeconds' in observation({...entry,clip:{...draft,...edit}})));
+
+const indices=Function(section('directRead','support')+section('evidenceIndices','capture').replace(/async\s*$/,'')+'return evidenceIndices')();
+const crossing=(a,b,prev)=>({kind:'possible_blue_line_crossing',track_id:2,start_frame:a,end_frame:b,previous_crossing_frame:prev});
+const sequence={frames:70,fps:10,ocr_frames:[50,55],
+  points:Array.from({length:70},(_,frame)=>({frame,track_id:2,x:.3,y:.5,source:'detector'})),
+  review_cues:[crossing(10,11),crossing(29,31,11)]};
+const play=buildClips(sequence)[0];
+assert.deepEqual(play.transition,[10,11,29,31]);
+assert.deepEqual(indices(play,true,6),[10,11,29,31,50,55]);
+for(const changed of [
+  {cut_frames:[22]},
+  {review_groups:[{start_frame:20,end_frame:30,clock:'clock_stopped'}]},
+  {review_cues:[crossing(10,11),crossing(29,31,12)]},
+  {points:sequence.points.map(p=>p.frame===18?{...p,source:'bidirectional_gap'}:p)}
+])assert.ok(buildClips({...sequence,...changed}).every(c=>!c.transition));

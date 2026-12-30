@@ -63,3 +63,16 @@ class BlueLine(unittest.TestCase):
                 review_cues(path,dict(result,source_key='wrong'))
             result['points'][1]['source']='bidirectional_flow'
             self.assertEqual(review_cues(path,result),[])
+
+    def test_transition_needs_opposite_angles_and_continuous_track(self):
+        def run(slope=-.5,side=-1,interrupt=False):
+            sequence=[(0,1,.5,180,12),(1,1,.5,205,-12)]
+            sequence.extend((i,1,None,None,None) for i in range(2,20))
+            sequence.extend([(20,1,slope,180,-12*side),(21,1,slope,205,12*side)])
+            if interrupt:
+                sequence[11]=None
+            return list(crossings(sequence,10))[-1].get('previous_crossing_frame')
+        self.assertEqual(run(),1)
+        self.assertIsNone(run(slope=.5))
+        self.assertIsNone(run(side=1))
+        self.assertIsNone(run(interrupt=True))
