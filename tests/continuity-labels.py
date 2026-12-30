@@ -64,6 +64,24 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         assert page.evaluate("identities[1]==='target' && targets[1]!==null")
     assert alerts.count('Invalid progress file or different review run.')==4
     assert audit(result,review)['correct']==1
+    from resume_review import resume
+    revised=dict(result,points=[dict(frame=i,x=.5,y=.5) for i in range(3)])
+    progress=resume(result,review,revised)
+    prepare(video,revised,root/'changed.html',standalone=True)
+    page.route('https://test.local/changed.html',lambda r:r.fulfill(path=root/'changed.html'))
+    page.goto('https://test.local/changed.html')
+    page.set_input_files('#load',dict(name='resume.json',mimeType='application/json',
+                         buffer=json.dumps(progress).encode()))
+    page.wait_for_function("ready && locked && current()===0 && identities[1]==='target'",timeout=3000)
+    page.get_by_role('button',name='other',exact=True).click()
+    page.wait_for_function('ready && current()===2',timeout=3000)
+    assert page.is_disabled('#finish')
+    page.get_by_role('button',name='other',exact=True).click()
+    with page.expect_download() as updated:
+        page.click('#finish')
+    final=json.loads(updated.value.path().read_text())
+    assert final['previous_prediction_sha256']==prediction_digest(result)
+    assert audit(revised,final)['correct']==1
     standalone=root/'private.html'
     prepare(video,result,standalone,standalone=True)
     offline=browser.new_page()

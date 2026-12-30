@@ -106,7 +106,9 @@ function record(value){
   if(!ready)return;
   if(locked&&!agrees(current(),value))return alert('Highlight outside visibility label. Check the source and resolve independently.');
   data()[current()]=value;
-  if(index+1<list().length)index++;
+  const pending=locked&&meta.previous_prediction_sha256?highlights.findIndex(i=>!Object.hasOwn(identities,i)):-1;
+  if(pending>=0)index=pending;
+  else if(index+1<list().length)index++;
   else {const missing=list().findIndex(i=>!Object.hasOwn(data(),i));if(missing>=0)index=missing;}
   show();
 }
@@ -171,6 +173,9 @@ el('load').onchange=async e=>{
        !Number.isInteger(d.index)||d.index<0||d.index>=Math.max(1,(d.locked?highlights:all).length)||
        !d.targets||!d.identities||!Object.values(d.targets).every(validTarget)||
        (d.locked&&!all.every(i=>Object.hasOwn(d.targets,i))))throw Error();
+    delete meta.previous_prediction_sha256;
+    if(d.locked&&typeof d.previous_prediction_sha256==='string'&&/^[a-f0-9]{64}$/.test(d.previous_prediction_sha256))
+      meta.previous_prediction_sha256=d.previous_prediction_sha256;
     targets=d.targets;identities=d.locked?d.identities:{};locked=d.locked;index=d.index;el('name').value=d.reviewer;show();
   }catch{alert('Invalid progress file or different review run.')}
   e.target.value='';

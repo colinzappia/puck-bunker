@@ -65,6 +65,26 @@ class ManualAudit(TestCase):
             audit(result,labels)
 
 class Corpus(TestCase):
+    def test_resume_only_same_displayed_markers(self):
+        from resume_review import resume
+        from verify import audit
+        old,labels = self.pair('source',5,4)
+        labels.update(locked=True,stride=1)
+        new = dict(old,points=[old['points'][0],dict(frame=1,x=.51,y=.5),
+                               old['points'][3],dict(frame=4,x=.5,y=.5)])
+        progress = resume(old,labels,new)
+        self.assertEqual(progress['identities'],{'0':'target','3':'target'})
+        self.assertEqual(progress['index'],1)
+        self.assertFalse(progress['manual'])
+        with self.assertRaises(ValueError):
+            audit(new,progress)
+        for change in [dict(source_key='other'),dict(colour='black'),dict(fps=10)]:
+            with self.assertRaises(ValueError):
+                resume(old,labels,dict(new,**change))
+        for change in [dict(manual=False),dict(locked=False),dict(prediction_sha256='wrong')]:
+            with self.assertRaises(ValueError):
+                resume(old,dict(labels,**change),new)
+
     def pair(self, name, n, hits):
         from verify import prediction_digest
         common=dict(video=name,frames=n,fps=50,number='19')
