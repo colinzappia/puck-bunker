@@ -1220,9 +1220,10 @@ function evidenceIndices(clip,automatic,n){
   }
   return [...indices].sort((a,b)=>a-b);
 }
-async function capture(clip,source=file,automatic=false){
+async function capture(clip,source=file,automatic=false,described=false){
   clip={...clip,points:clip.points.filter(p=>p.source!=='repeated_frame')};
   if(!clip.points.length)throw Error('No distinct frames for review.');
+  if(!described&&clip.points.length<2)throw Error('At least two distinct frames are required for a draft.');
   const src=document.createElement('video'), canvas=document.createElement('canvas');
   const url=URL.createObjectURL(source);
   src.muted=true;src.preload='auto';
@@ -1347,8 +1348,9 @@ function citedFrames(refs,frames){
   const unique=[...new Set(refs)].sort((a,b)=>a-b);
   return unique.length>=2?unique.map(i=>frames[i-1].frame):[];
 }
+class MissingCitations extends Error {}
 async function draftClip(clip,current,{described='',about='',source=file,name='Source video',automatic=false}={}){
-    const frames=await capture(clip,source,automatic);
+    const frames=await capture(clip,source,automatic,!!described);
     if(!current())return false;
     const playback=support(clip);
     const samples=playback.markedFrames-playback.repeatedFrames;
@@ -1360,7 +1362,9 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
       ...(about?{about}:{}),
       categories:['Skating','Puck skills','Transition','Defence','Offence','Other']}});
     if(!current())return false;
-    const citations=citedFrames(result.frame_refs,frames);
+    const citations=described?[]:citedFrames(result.frame_refs,frames);
+    if(!automatic&&!described&&!citations.length)
+      throw new MissingCitations('Draft withheld. Claude must cite at least two supplied frames. Your notes are unchanged.');
     clip.withheld=null;
     if(automatic){
       if(result.identity_supported!==true||!['high','medium'].includes(result.confidence))clip.withheld='identity';
@@ -1369,7 +1373,7 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
     }
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
     clip.citations=citations;
-    clip.modelDraft=true;clip.markerChanged=false;
+    clip.modelDraft=true;clip.fromDescription=!!described;clip.markerChanged=false;
     clip.automatic=automatic;
     clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
       .filter(x=>typeof x==='string'&&x.trim()).join(' ').slice(0,800);
@@ -1388,16 +1392,22 @@ $('draftBatch').onclick=async()=>{
   const version=revision;
   const status=$('batchStatus');
   drafting=true;draftControls();
-  let done=0;
+  let done=0,uncited=0;
   try{
     for(const entry of queue){
-      status.textContent='Drafting '+(done+1)+' of '+queue.length;
-      if(version!==revision || !await draftClip(entry.clip,()=>version===revision,{about:entry.about,source:entry.source,name:entry.name})){
-        status.textContent='Paused after an edit. '+done+' drafts saved for review.';return;
+      status.textContent='Drafting '+(done+uncited+1)+' of '+queue.length;
+      try{
+        if(version!==revision || !await draftClip(entry.clip,()=>version===revision,{about:entry.about,source:entry.source,name:entry.name})){
+          status.textContent='Paused after an edit. '+done+' drafts saved for review.';return;
+        }
+        done++;update();
+      }catch(e){
+        if(!(e instanceof MissingCitations))throw e;
+        uncited++;
       }
-      done++;update();
     }
-    status.textContent=done+' drafts ready. Check each observation before approving.';
+    status.textContent=done+(done===1?' draft ready. ':' drafts ready. ')+
+      (uncited?uncited+' withheld for missing frame citations. ':'')+'Check each observation before approving.';
   }catch(e){status.textContent=done+' drafted. '+e.message;}
   finally{drafting=false;draftControls();}
 };
@@ -1424,7 +1434,7 @@ $('compose').onclick=async()=>{
   drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
   try{
     const draft=await claude('evidence_report',{scope:(names.size>1?names.size+' source videos':'Single source video')+'. Scout-verified intervals only.',
-      moments:approved.map(e=>({...reportSource(e),text:e.clip.text}))});
+      moments:approved.map(e=>({...reportSource(e),text:e.clip.text,fromDescription:!!e.clip.fromDescription}))});
     if(version!==revision)return;
     const fragment=document.createDocumentFragment();
     const heading=document.createElement('h3');
@@ -1492,6 +1502,7 @@ function update(){
     const measured=document.createElement('small');
     measured.className='frameCounts';
     measured.textContent=trackingSummary(e.clip);
+    if(e.clip.fromDescription)p.append(' · From scout description · ');
     p.append('  '+e.clip.text,measured);
     $('report').append(p);
   }
@@ -1601,7 +1612,7 @@ function drawOverview(){
 $('verified').onchange=$('note').oninput=()=>{
   if(selected.text!==$('note').value){
     selected.citations=[];
-    selected.automatic=false;selected.modelDraft=false;
+    selected.automatic=false;selected.modelDraft=false;selected.fromDescription=false;
     selected.detail='';
     selected.withheld=selected.skipped=null;
   }

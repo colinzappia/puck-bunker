@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 return route.fulfill(status=500, json={"error": "must not be called"})
             if payload["mode"] == "moment":
                 moments.append(payload)
-                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft example."}})
+                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft example.", "frame_refs": [1,1] if len(moments)==1 else [1,3]}})
             return route.fulfill(json={"admin": True, "drafts": True, "serverless": True, "dedicatedWorker": False,
                 "archive": {"bytes": 849367349, "number": "12", "sealed": "x"},
                 "oshawa": {"bytes": 852728953, "number": "12", "sealed": "x"}})
@@ -78,6 +78,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.evaluate("selected.points.length===3 && selected.scout===true")
     page.click("#markMode")
     page.check("#verified")
+    page.click("#suggest")
+    page.wait_for_function("document.querySelector('#decision').textContent.includes('Draft withheld')")
+    assert page.input_value("#note") == ""
+    assert page.is_disabled("#approve")
     page.click("#suggest")
     page.wait_for_function("document.querySelector('#note').value==='Draft example.'")
     assert moments[-1]["player"]["colour"] == "burgundy and teal"

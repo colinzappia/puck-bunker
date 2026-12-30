@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert {4,24} <= {int(f["label"].split()[-1]) for f in payload["frames"]}
                     return route.fulfill(json={"ok": True, "result": {"identity_supported":True, "frame_refs":[1,6] if len(moments)==1 else [0,99],
                         "confidence":"high","what_he_does":"Candidate play."}})
-                return route.fulfill(json={"ok": True, "result": {"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
+                return route.fulfill(json={"ok": True, "result": {"frame_refs":[1,1] if len(moments)==1 else [1,6],"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
             if payload["mode"] == "evidence_report":
                 reports.append(payload)
                 return route.fulfill(json={"ok": True, "result": {"claims": [
@@ -97,8 +97,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click("#lookRight")
     assert "(2)" in page.inner_text("#draftBatch"), page.inner_text("#draftBatch")
     page.click("#draftBatch")
-    page.wait_for_function("document.querySelector('#batchStatus').textContent.startsWith('2 drafts ready')")
+    page.wait_for_function("document.querySelector('#batchStatus').textContent.includes('1 withheld for missing frame citations')")
     assert len(moments) == 2
+    assert page.input_value("#note") == "Draft for b.mp4."
+    assert "(1)" in page.inner_text("#draftBatch")
+    page.click("#draftBatch")
+    page.wait_for_function("document.querySelector('#batchStatus').textContent.startsWith('1 draft ready')")
+    assert len(moments)==3 and moments[-1]["context"]["clip"]=="a.mp4"
     by_clip = {m["context"]["clip"]: m["context"] for m in moments}
     assert by_clip["a.mp4"]["about"] == "Starts behind the net, scores at the end"
     assert "about" not in by_clip["b.mp4"]
@@ -117,14 +122,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     r = reports[-1]
     assert r["scope"].startswith("2 source videos"), r["scope"]
     assert sorted(m["clip"] for m in r["moments"]) == ["a.mp4", "b.mp4"]
-    assert page.locator("#claims button").count() == 2
+    assert page.locator("#claims button").count() == 6
     assert page.inner_text("#claims h3")=="Draft interpretation"
     assert page.inner_text("#report h3")=="Approved observations"
     assert page.locator("#report .frameCounts").all_text_contents()==[
         "Frame counts · 45 marked · 0 unmarked · 2 jersey reads · 1 repeated"]*2
     assert "Frame counts" not in str(r["moments"])
     # The report survives switching clips, and its buttons open the right clip.
-    page.locator("#claims button").nth(1).click()
+    page.locator("#claims button").nth(3).click()
     page.wait_for_function("viewing===batch[1]")
     assert page.is_visible("#claims") and "One summary." in page.inner_text("#claims")
     # A change clears the stale report.

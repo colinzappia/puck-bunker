@@ -163,4 +163,5 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click("#approve")
     assert "Draft example." in page.inner_text("#report")
     assert not errors, errors
+    assert "From scout description" in page.inner_text("#report")
     print("mark and describe passed")

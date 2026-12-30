@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     assert evidence["unmarkedFrames"] == 0
                     assert len(evidence["time_normalizedXY"]) == 6
                     assert payload["context"]["evidence"]["identity"] == "Scout verified"
-                    return route.fulfill(json={"ok":True,"result":{"what_he_does":"Draft example."}})
+                    return route.fulfill(json={"ok":True,"result":{"what_he_does":"Draft example.","frame_refs":[1,2]}})
                 if mode == "resume" and payload["mode"] == "evidence_report":
                     assert [m["text"] for m in payload["moments"]] == ["Test note"]
                     return route.fulfill(json={"ok":True,"result":{"claims":[
