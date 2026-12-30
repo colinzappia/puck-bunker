@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from game import review_game, write_json
-from reel import render
+from reel import studio_reel
 
 
 def checkpoint(folder, percent):
@@ -57,7 +57,7 @@ def pipeline(folder, number, reel, colour='white'):
     checkpoint(folder,75)
     if reel and result['points']:
         raw = folder/'raw'
-        expected = render(video,result,raw,context=True)
+        expected = studio_reel(video,result,raw)
         checkpoint(folder,90)
         subprocess.run(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(raw/'review.mp4'),
                         '-an','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',

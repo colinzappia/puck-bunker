@@ -60,6 +60,12 @@ def draw_candidate(frame, box, source):
     return 'ESTIMATE'
 
 
+def studio_reel(video, result, output):
+    """Keep short broadcast clips intact. Preserve legacy and long-game reels."""
+    return render(video, result, output, context=True,
+                  full=result['method'] != 'white_blue_v1' and result['frames'] <= 30*result['fps'])
+
+
 def render(video, result, output, *, context=False, full=False):
     if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','black_gold_v1','broadcast_maroon_v1') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):

@@ -5,7 +5,7 @@ import json
 
 import cv2
 import numpy as np
-from reel import draw_candidate, render
+from reel import draw_candidate, render, studio_reel
 
 
 class FullClip(TestCase):
@@ -30,7 +30,25 @@ class FullClip(TestCase):
                         stride=1,fps=10,frames=40,method='broadcast_white_v2',number='19',
                         points=[dict(frame=3,box=[.25,.25,.75,.75],source='bidirectional_gap')])
             self.assertEqual(render(video,result,root/'short'),1)
-            self.assertEqual(render(video,result,root/'full',full=True),40)
+            self.assertEqual(studio_reel(video,result,root/'full'),40)
             mapping=json.loads((root/'full'/'sources.json').read_text())['frames']
             self.assertEqual([m['source_frame'] for m in mapping if m['marked']],[3])
             self.assertTrue(mapping[3]['estimated'])
+
+    def test_duration_boundary(self):
+        from unittest.mock import patch
+        with patch('reel.render') as render_mock:
+            for count in (300,301):
+                data=dict(frames=count,fps=10,method='broadcast_white_v2')
+                studio_reel('video',data,'out')
+                render_mock.assert_called_with('video',data,'out',context=True,full=count==300)
+
+    def test_incomplete_inline_video_is_never_published(self):
+        from unittest.mock import patch
+        from serverless import inline_reel
+        with TemporaryDirectory() as d:
+            directory=Path(d)
+            for filename in ('review.mp4','compact.mp4'):
+                (directory/filename).write_bytes(b'fixture')
+            with patch('serverless.subprocess.run'), patch('serverless.subprocess.check_output',return_value=b'219\n'):
+                self.assertIsNone(inline_reel(directory/'source.mp4',directory,220,10))
