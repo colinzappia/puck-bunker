@@ -47,3 +47,10 @@ const interrupted={frames:27,fps:10,ocr_frames:[1,8,15,24],
 const sides=buildClips(interrupted);
 assert.deepEqual(sides.map(c=>[c.start,c.end,draftBarrier(c)]),[[0,1.2,''],[1.5,2.7,'']]);
 assert.deepEqual(buildClips({...interrupted,ocr_frames:[8,15]}).map(c=>draftBarrier(c).includes('two jersey reads')),[true,true]);
+
+const ending=Function(section('untrackedEnding','drawOverview')+'return untrackedEnding')();
+const finish={frames:220,fps:10,points:[{frame:211},{frame:200}]};
+assert.equal(ending(finish),21.2);
+assert.equal(ending({...finish,manual:true}),null);
+assert.equal(ending({...finish,points:[]}),null);
+assert.equal(ending({...finish,frames:214}),null);

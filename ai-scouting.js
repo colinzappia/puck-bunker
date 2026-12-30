@@ -1582,6 +1582,11 @@ function markGap(item,start){
   video.currentTime=start;
   setMarking(true);
 }
+function untrackedEnding(r){
+  if(r.manual||!r.points.length)return null;
+  const start=r.points.reduce((f,p)=>Math.max(f,p.frame+1),0);
+  return r.frames-start>=r.fps*.25 ? start/r.fps : null;
+}
 function drawOverview(){
   const rows=[];
   for(const s of sources()){
@@ -1600,6 +1605,11 @@ function drawOverview(){
       }else row.append(button('Mark '+time,()=>markGap(s.item,g.start)),' ');
     }
     if(r.manual){rows.push(row);continue;}
+    const ending=untrackedEnding(r);
+    if(ending!==null){
+      row.append(' · AI tracking ends at '+Number(ending.toFixed(2))+'s. ',
+        button('Replay ending',()=>replayReturn(s.item,ending)));
+    }
     const stats=trackingBreakdown(r);
     const details=document.createElement('details'),summary=document.createElement('summary');
     summary.textContent=stats.label;
