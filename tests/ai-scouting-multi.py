@@ -53,6 +53,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 return route.fulfill(json={"ok": True, "result": {"frame_refs":[1,1] if len(moments)==1 else [1,6],"what_he_does": "Draft for " + payload["context"]["clip"] + "."}})
             if payload["mode"] == "evidence_report":
                 reports.append(payload)
+                if len(reports)==1:
+                    page.evaluate("document.getElementById('number').value='19'")
                 return route.fulfill(json={"ok": True, "result": {"claims": [
                     {"kind": "summary", "area": "Overall", "text": "One summary.", "refs": [1, 2]}]}})
             return route.fulfill(json={"admin": True, "drafts": True, "serverless": True, "dedicatedWorker": False,
@@ -124,6 +126,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.click("#lookRight")  # approves a; nothing left
     assert "Every sequence is approved" in page.inner_text("#decision")
 
+    # Reject stale player and video references without requesting a report.
+    page.evaluate("document.getElementById('number').value='19'")
+    page.click("#compose")
+    assert 'player or source' in page.inner_text('#reportStatus') and not reports
+    page.evaluate("document.getElementById('number').value='22'")
+    page.evaluate("window.originalCopy=batch[1].copy; batch[1].copy=new File([new Uint8Array(originalCopy.size)],originalCopy.name)")
+    page.click("#compose")
+    assert 'player or source' in page.inner_text('#reportStatus') and not reports
+    page.evaluate("batch[1].copy=window.originalCopy")
+    # A player change while the provider is responding must discard that response.
+    page.click("#compose")
+    page.wait_for_function("!drafting && document.getElementById('number').value==='19'")
+    assert len(reports)==1 and page.is_hidden('#claims')
+    assert 'player or source' in page.inner_text('#reportStatus')
+    page.evaluate("document.getElementById('number').value='22'")
     # One report across both clips.
     assert page.inner_text("#report").count("Draft for") == 2
     page.click("#compose")
@@ -137,6 +154,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert page.locator("#report .frameCounts").all_text_contents()==[
         "Frame counts · 45 marked · 0 unmarked · 2 jersey reads · 1 repeated"]*2
     assert "Frame counts" not in str(r["moments"])
+    for note in r["moments"]:
+        assert len(note["citedSeconds"])==2
+        assert all(note["start"]<=t<note["end"] for t in note["citedSeconds"])
     # The report survives switching clips, and its buttons open the right clip.
     page.locator("#claims button").nth(3).click()
     page.wait_for_function("viewing===batch[1]")

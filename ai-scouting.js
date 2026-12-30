@@ -1,6 +1,7 @@
 const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const hashedFiles=new WeakMap();
 async function sourceKey(file) {
   const blocks = [];
   const size = 4*1024*1024;
@@ -9,7 +10,9 @@ async function sourceKey(file) {
     blocks.push(...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)));
   }
   const hash = await crypto.subtle.digest('SHA-256',new Uint8Array(blocks));
-  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  const key=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  hashedFiles.set(file,key);
+  return key;
 }
 
 const $=id=>document.getElementById(id), video=$('video');
@@ -1112,6 +1115,20 @@ function reportSource(entry){
   const offset=origin?.offset||0;
   return {clip:origin?.name||entry.name,start:offset+entry.clip.start,end:offset+entry.clip.end};
 }
+function reportObservation(entry){
+  const c=entry.clip;
+  const source=reportSource(entry);
+  const observation={...source,text:c.text,fromDescription:!!c.fromDescription};
+  if(!c.modelDraft||c.fromDescription)return observation;
+  const refs=c.citations;
+  const frames=new Set(c.points.filter(p=>p.source!=='repeated_frame').map(p=>p.frame));
+  if(!Array.isArray(refs)||refs.length<2||refs.length>6||
+     refs.some((f,i)=>!Number.isInteger(f)||!frames.has(f)||(i&&f<=refs[i-1])))
+    throw Error('Review the linked frames again before drafting this report.');
+  const offset=entry.item?0:trimOrigins.get(file)?.offset||0;
+  observation.citedSeconds=refs.map(f=>offset+f/c.fps);
+  return observation;
+}
 function appendEvidence(parent,entry,many){
   const c=entry.clip;
   const origin=entry.item?null:trimOrigins.get(file);
@@ -1453,17 +1470,35 @@ $('suggest').onclick=async()=>{
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}
 };
+function reportGuard(approved){
+  const number=$('number').value,team=colour();
+  const inputs=approved.map(({item,clip})=>({
+    item,clip,analysis:item?item.analysis:lastR,source:item?item.copy:file,key:item?item.key:digest
+  }));
+  return ()=>number===$('number').value&&team===colour()&&inputs.every(({item,clip,analysis,source,key})=>
+    source&&analysis&&key&&hashedFiles.get(source)===key&&analysis.source_key===key&&analysis.size===source.size&&
+    analysis.number===number&&(analysis.colour??'white')===team&&clip.state==='Approved'&&
+    (item?batch.includes(item)&&item.copy===source&&item.analysis===analysis&&item.key===key:
+      file===source&&lastR===analysis&&digest===key));
+}
 $('compose').onclick=async()=>{
   if(drafting||$('compose').disabled||!access.drafts)return;
   const approved=approvedAll();
+  const current=reportGuard(approved);
+  const stale=()=>{
+    changed();
+    $('reportStatus').textContent='The player or source video changed. Check the approved observations before drafting again.';
+  };
+  if(!current())return stale();
   const names=new Set(approved.map(e=>e.name));
   if(!confirm('Send '+approved.length+' approved observations from '+names.size+' clip'+(names.size===1?'':'s')+' and their timestamps to Claude for a draft report? Usage charges apply.'))return;
   const version=revision;
   drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
   try{
     const draft=await claude('evidence_report',{scope:(names.size>1?names.size+' source videos':'Single source video')+'. Scout-verified intervals only.',
-      moments:approved.map(e=>({...reportSource(e),text:e.clip.text,fromDescription:!!e.clip.fromDescription}))});
+      moments:approved.map(reportObservation)});
     if(version!==revision)return;
+    if(!current())return stale();
     const fragment=document.createDocumentFragment();
     const heading=document.createElement('h3');
     heading.textContent='Draft interpretation';

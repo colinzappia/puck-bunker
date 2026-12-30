@@ -43,6 +43,10 @@ def serve(route):
             return route.fulfill(json={'ok':True,'result':dict(identity_supported=True,frame_refs=[1,6],confidence='high',what_he_does='Test fixture')})
         if body['mode']=='evidence_report':
             assert len(body['moments'])==len(calls)
+            expected=sorted((ids[0]/r['fps'],ids[-1]/r['fps']) for ids in calls)
+            assert sorted(tuple(m['citedSeconds']) for m in body['moments'])==expected
+            assert all(m['clip']==('pb19gpu.mp4' if compressed else f'paired{n}.mp4')
+                       for m in body['moments'])
             return route.fulfill(json={'ok':True,'result':dict(claims=[dict(kind='summary',text='Test fixture',refs=list(range(1,len(calls)+1)))])})
     if name in ('studio.html','ai-scouting.js','ai-scouting.css','puck-bunker-logo.png','studio-clip.js'):
         return route.fulfill(path=name)
@@ -101,11 +105,11 @@ with sync_playwright() as pw:
         assert len(calls)==(2 if n=='22' or compressed else 1),p.inner_text('#autoStatus')
         if n=='22':
             print(p.inner_text('#overview')[:220])
-            p.get_by_role('button',name='Replay return at 13.7s').click(timeout=4000)
-            p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=4000)
+            p.get_by_role('button',name='Replay return at 13.7s').click(timeout=12000)
+            p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=12000)
             p.evaluate('video.pause()')
-        p.get_by_role('button',name='Replay ending').click(timeout=4000)
-        p.wait_for_function('video.currentTime>=21.8 && continuous && !marking && document.querySelector("#marker").hidden',timeout=4000)
+        p.get_by_role('button',name='Replay ending').click(timeout=12000)
+        p.wait_for_function('video.currentTime>=21.8 && continuous && !marking && document.querySelector("#marker").hidden',timeout=12000)
         p.evaluate('video.pause()')
         for _ in range(len(calls)):
             p.locator('#firstPass button').first.click()

@@ -54,3 +54,13 @@ assert.equal(ending(finish),21.2);
 assert.equal(ending({...finish,manual:true}),null);
 assert.equal(ending({...finish,points:[]}),null);
 assert.equal(ending({...finish,frames:214}),null);
+
+const observation=Function('file','trimOrigins',section('reportSource','appendEvidence')+'return reportObservation')(file,origins);
+const draft={...entry.clip,modelDraft:true,text:'Draft',fps:10,citations:[10,30],
+  points:[{frame:10},{frame:20,source:'repeated_frame'},{frame:30}]};
+assert.deepEqual(observation({...entry,clip:draft}).citedSeconds,[74.5,76.5]);
+assert.deepEqual(observation({...entry,item:{},clip:draft}).citedSeconds,[1,3]);
+for(const citations of [[10],[10,10],[30,10],[10,20],[10,25],null])
+  assert.throws(()=>observation({...entry,clip:{...draft,citations}}));
+for(const edit of [{fromDescription:true},{modelDraft:false}])
+  assert.ok(!('citedSeconds' in observation({...entry,clip:{...draft,...edit}})));
