@@ -43,7 +43,24 @@ def reel_segments(mapping, cuts, fps):
     return sections
 
 
-def render(video, result, output, *, context=False):
+def draw_candidate(frame, box, source):
+    """Keep motion estimates visibly distinct in downloaded footage."""
+    h,w=frame.shape[:2]
+    x,y,u,v=(int(value*dim) for value,dim in zip(box,(w,h,w,h)))
+    gold=(0,210,255)
+    if source not in ('bidirectional_gap','bidirectional_flow'):
+        cv2.rectangle(frame,(x,y),(u,v),gold,3)
+        return 'REVIEW'
+    for top in (y,v):
+        for i in range(x,u,16):
+            cv2.line(frame,(i,top),(min(i+8,u),top),gold,3)
+    for left in (x,u):
+        for i in range(y,v,16):
+            cv2.line(frame,(left,i),(left,min(i+8,v)),gold,3)
+    return 'ESTIMATE'
+
+
+def render(video, result, output, *, context=False, full=False):
     if (result['stride'] != 1 or result['method'] not in ('white_blue_v1','broadcast_white_v2','black_gold_v1','broadcast_maroon_v1') or video.name != result['video']
             or video.stat().st_size != result['size'] or not result['points']):
         raise ValueError('Require matching source and nonempty guarded results')
@@ -58,13 +75,13 @@ def render(video, result, output, *, context=False):
     source = cv2.VideoCapture(str(video))
     writer = cv2.VideoWriter(str(output/'review.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),fps,(width,height))
     mapping = []
-    ranges = iter(review_ranges(result) if context else [[0,result['frames']]])
+    ranges = iter(review_ranges(result) if context and not full else [[0,result['frames']]])
     start, end = next(ranges)
     try:
         if not writer.isOpened() or not math.isclose(source.get(cv2.CAP_PROP_FPS),fps):
             raise ValueError('Check source fps and MP4 encoder')
         def timeline():
-            if not context or result['method']!='black_gold_v1':
+            if full or not context or result['method']!='black_gold_v1':
                 yield from range(result['frames'])
                 return
             # The full scan already decoded the entire source. Only revisit
@@ -81,7 +98,7 @@ def render(video, result, output, *, context=False):
                 raise ValueError('Video ended early or changed resolution')
             if i >= end:
                 start, end = next(ranges, (result['frames'], result['frames']))
-            if i < start or (not context and i not in points):
+            if i < start or (not full and not context and i not in points):
                 continue
             if i not in points:
                 mapping.append(dict(reel_frame=len(mapping),source_frame=i,marked=False))
@@ -93,9 +110,10 @@ def render(video, result, output, *, context=False):
             x,y,u,v = p['box']
             if not (0<=x<u<=1 and 0<=y<v<=1):
                 raise ValueError('Invalid candidate box')
-            cv2.rectangle(frame,(int(x*width),int(y*height)),(int(u*width),int(v*height)),(0,210,255),3)
-            mapping.append(dict(reel_frame=len(mapping),source_frame=i,marked=True))
-            cv2.putText(frame,f"REVIEW #{result['number']}  {i/fps:.3f}s",(10,height-15),
+            label = draw_candidate(frame,p['box'],p.get('source'))
+            mapping.append(dict(reel_frame=len(mapping),source_frame=i,marked=True,
+                                estimated=label=='ESTIMATE'))
+            cv2.putText(frame,f"{label} #{result['number']}  {i/fps:.3f}s",(10,height-15),
                         cv2.FONT_HERSHEY_SIMPLEX,.7,(0,140,240),2)
             writer.write(frame)
     finally:
@@ -111,6 +129,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     for key in ('video','result','output'):
         parser.add_argument(key,type=Path)
+    parser.add_argument('--full',action='store_true',help='Keep every source frame including tracking gaps')
     args = parser.parse_args()
     os.umask(0o077)
-    render(args.video,json.loads(args.result.read_text()),args.output)
+    render(args.video,json.loads(args.result.read_text()),args.output,full=args.full)
