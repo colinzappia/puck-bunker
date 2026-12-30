@@ -884,7 +884,7 @@ function buildClips(r){
     const crossedCut=cut<cuts.length&&cuts[cut]<=point.frame;
     const curated=r===archive && Number.isInteger(point.review);
     if(!prev || (curated ? point.review!==prev.review :
-      crossedCut||point.track_id!==prev.track_id||(point.frame-prev.frame)/r.fps>.75||t-out.at(-1).start>=8)){
+      crossedCut||point.track_id!==prev.track_id||point.frame-prev.frame>(r===archive ? .75*r.fps:Math.max(1,.25*r.fps))||t-out.at(-1).start>=8)){
       const draft=r===archive?r.notes?.[curated?point.review:out.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;

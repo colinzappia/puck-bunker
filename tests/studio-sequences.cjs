@@ -40,3 +40,10 @@ for(const change of [{manual:true},{cut_frames:[20]},{points:edge.points.slice(1
   ...[{source:'scout_mark'},{track_id:5},{x:.01}].map(p=>({points:edge.points.map((q,i)=>i===1?{...q,...p}:q)}))]){
   assert.equal(edgeGap({...edge,...change},gap),'');
 }
+
+// A break that prevents one continuous draft must leave both valid sides usable.
+const interrupted={frames:27,fps:10,ocr_frames:[1,8,15,24],
+  points:Array.from({length:24},(_,i)=>({frame:i<12?i:i+3,x:.4,y:.5,track_id:7}))};
+const sides=buildClips(interrupted);
+assert.deepEqual(sides.map(c=>[c.start,c.end,draftBarrier(c)]),[[0,1.2,''],[1.5,2.7,'']]);
+assert.deepEqual(buildClips({...interrupted,ocr_frames:[8,15]}).map(c=>draftBarrier(c).includes('two jersey reads')),[true,true]);
