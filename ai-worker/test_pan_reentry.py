@@ -164,3 +164,24 @@ class ShortBridgeTest(unittest.TestCase):
         self.data['rows'][3][0][3]={}
         self.data['tracklets'][2]=[3]
         self.assertEqual(self.recover(),{})
+
+
+class CropConfirmationTest(unittest.TestCase):
+    def run_crop(self, other=None, colour=(.4,.3)):
+        from broadcast import pan_crop
+        frame=np.zeros((480,640,3),np.uint8)
+        def detect(crop):
+            side=len(crop)
+            box=[side//2-20,side//2-50,side//2+20,side//2+50]
+            if side==300 and other:
+                return other(box)
+            return [box]
+        with patch('broadcast.uniform',return_value=colour):
+            return pan_crop(frame,detect,np.array([320.,200.]),100)
+
+    def test_needs_consistent_detections(self):
+        self.assertEqual(self.run_crop()[0],[300,167,340,267])
+        self.assertIsNone(self.run_crop(lambda b:[]))
+        self.assertIsNone(self.run_crop(lambda b:[b,b]))
+        self.assertIsNone(self.run_crop(lambda b:[np.array(b)+[13,0,13,0]]))
+        self.assertIsNone(self.run_crop(colour=(-.1,.7)))

@@ -64,7 +64,7 @@ def nearby(row, pos, scale, number):
     return indices
 
 
-def recover(images, rows, tracks, pans, number, right, index, fps):
+def recover(images, rows, tracks, pans, number, right, index, fps, crop_targets=None):
     box,white,dark,_ = rows[right][index]
     scale = box[3]-box[1]
     if scale<72 or white<.15 or dark>.65:
@@ -108,11 +108,23 @@ def recover(images, rows, tracks, pans, number, right, index, fps):
                     or nearby(rows[j],torso(candidate),v-y,number)!=[k]):
                 break
             run[j] = k
-        return run if len(run)>=.6*fps else {}
+        if len(run)<.6*fps:
+            return {}
+        if crop_targets is not None:
+            for j in range(i+1,min(i+4,right)):
+                if tracks[j].count(tid)!=1:
+                    break
+                k=tracks[j].index(tid)
+                box,w,d,words=rows[j][k]
+                if (nearby(rows[j],reverse[j],scale,number)!=[k] or words
+                        or w<.15 or d>.65 or not .75*scale<=box[3]-box[1]<=1.25*scale):
+                    break
+                crop_targets[j]=(reverse[j],scale)
+        return run
     return {}
 
 
-def before_pan(video, data, start, end, matches, reads, number):
+def before_pan(video, data, start, end, matches, reads, number, crop_targets=None):
     """Require repeated jersey evidence both before the absence and after re-entry."""
     fps = data['fps']/data['stride']
     if (not 8<=fps<=12 or data['frames']>30*data['fps'] or
@@ -144,9 +156,12 @@ def before_pan(video, data, start, end, matches, reads, number):
         first = right-round(1.3*fps)
         images = sample_images(video,start,first,right,data['stride'])
         if images:
-            run = recover(images,rows,tracks,pans,number,right,matches[right],fps)
+            targets = {}
+            run = recover(images,rows,tracks,pans,number,right,matches[right],fps,targets)
             if run and min(run)>left+1:
                 recovered.update(run)
+                if crop_targets is not None:
+                    crop_targets.update(targets)
     return recovered
 
 

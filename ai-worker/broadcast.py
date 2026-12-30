@@ -905,6 +905,58 @@ def zoom_gaps(video, observations, matches, start, end, number, detector):
     return additions
 
 
+
+def pan_crop(frame, detect, pos, scale):
+    """Two crop sizes must locate the same white torso."""
+    from pan_reentry import torso as pan_torso
+    h,w=frame.shape[:2]
+    found=[]
+    for factor in (2.2,3.0):
+        side=int(scale*factor)
+        if side>min(h,w):
+            return None
+        left=min(w-side,max(0,round(pos[0])-side//2))
+        top=min(h-side,max(0,round(pos[1]+scale/6)-side//2))
+        boxes=[(np.array(box)+[left,top,left,top]).tolist()
+               for box in detect(frame[top:top+side,left:left+side])]
+        near=[box for box in boxes if height(box)>.5*scale and
+              np.linalg.norm(pan_torso(box)-pos)<.55*scale]
+        if len(near)!=1:
+            return None
+        box=near[0]
+        x,y,u,v=box
+        if (not .7*scale<=v-y<=1.2*scale or u-x>.7*scale or
+                np.linalg.norm(pan_torso(box)-pos)>.16*scale):
+            return None
+        white,dark=uniform(frame[y:v,x:u])
+        if white<.12 or dark>.62:
+            return None
+        found.append((box,white,dark))
+    if np.linalg.norm(center(found[0][0])-center(found[1][0]))>.1*scale:
+        return None
+    return found[0]
+
+
+def pan_crops(video,detect,targets,start,stride):
+    if not targets:
+        return {}
+    cap=cv2.VideoCapture(str(video))
+    result={}
+    try:
+        for j,(pos,scale) in sorted(targets.items())[:6]:
+            index=(start+j)*stride
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES,index):
+                continue
+            ok,frame=cap.read()
+            if ok and cap.get(cv2.CAP_PROP_POS_FRAMES)==index+1:
+                hit=pan_crop(frame,detect,pos,scale)
+                if hit:
+                    result[j]=hit
+    finally:
+        cap.release()
+    return result
+
+
 def resolve(video, observations, number, *, zoom=None, trace=None):
     from combine import source_key, opportunities
     from dense import refine
@@ -923,7 +975,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
             extra['trace'] = local
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
         from pan_reentry import before_pan, after_conflict, two_sample_gaps
-        earlier = before_pan(video,observations,start,end,matches,reads,number) if zoom else {}
+        targets = {}
+        earlier = before_pan(video,observations,start,end,matches,reads,number,targets) if zoom else {}
         tail = after_conflict(video,observations,start,end,matches,reads,number) if zoom else {}
         earlier.update(tail)
         if zoom:
@@ -931,6 +984,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
         anchors.extend((start+i)*stride for i in reads)
         previous = None
         recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}
+        if targets:
+            recovered.update(pan_crops(video,zoom,targets,start,stride))
         if trace is not None:
             for j,item in local.items():
                 item['selected'] = matches.get(j)
