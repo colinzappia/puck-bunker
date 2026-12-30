@@ -15,7 +15,10 @@ from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
-root = parser.parse_args().directory
+parser.add_argument('--compressed19',type=Path,metavar='RUNPOD_JSON',
+                    help='Also replay pb19gpu.mp4 and verify both supported sequences')
+args = parser.parse_args()
+root = args.directory
 
 
 def serve(route):
@@ -47,17 +50,24 @@ def serve(route):
     return route.abort()
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
-    for n, stale in [('22',False),('22',True),('19',False)]:
+    cases = [('22',False,False),('22',True,False),('19',False,False)]
+    if args.compressed19:
+        cases.append(('19',False,True))
+    for n, stale, compressed in cases:
         calls=[]
         attempts=[]
-        r=json.loads((root / f'boardtrial{n}.json').read_text())
+        if compressed:
+            r=json.loads(args.compressed19.read_text())['output']['analysis']
+            assert r['colour']=='white'
+        else:
+            r=json.loads((root / f'boardtrial{n}.json').read_text())
         p=browser.new_page()
         p.route('**/*',serve)
         p.on('dialog',lambda d:d.accept())
         p.goto('https://test.local/studio.html')
         p.wait_for_function("notice.textContent!=='Checking admin access…'")
         p.fill('#number',n)
-        p.set_input_files('#file',root / f'paired{n}.mp4')
+        p.set_input_files('#file',root / ('pb19gpu.mp4' if compressed else f'paired{n}.mp4'))
         p.wait_for_function('digest!==null && video.readyState>=1')
         assert p.evaluate('digest') == r['source_key']
         assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
@@ -74,7 +84,7 @@ with sync_playwright() as pw:
                 continue
             p.wait_for_function('!drafting')
             assert len(attempts)==3 and attempts[1]==attempts[2]!=attempts[0]
-        assert len(calls)==(2 if n=='22' else 1),p.inner_text('#autoStatus')
+        assert len(calls)==(2 if n=='22' or compressed else 1),p.inner_text('#autoStatus')
         if n=='22':
             print(p.inner_text('#overview')[:220])
             p.get_by_role('button',name='Replay return at 13.7s').click(timeout=4000)
