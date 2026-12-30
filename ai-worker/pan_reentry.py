@@ -241,3 +241,60 @@ def sample_images(video, start, first, last, stride):
         return images
     finally:
         cap.release()
+
+
+def short_bridge(images, boxes, pans):
+    """Check torso motion both ways using one scale when a skate is cropped."""
+    scale = np.median([b[3]-b[1] for b in boxes])
+    if scale<60 or any(not .6*scale<=b[3]-b[1]<=1.25*scale for b in boxes):
+        return False
+    centers = [np.array([(x+u)/2,y+scale/3]) for x,y,u,_ in boxes]
+    for start,direction in ((0,1),(3,-1)):
+        pos = centers[start]
+        for j in range(start+direction,start+4*direction,direction):
+            k = j-direction
+            pan = pans[max(j,k)]
+            if pan is None:
+                return False
+            pos = step(images[k],images[j],pos,direction*np.asarray(pan),scale)
+            if pos is None or np.linalg.norm(pos-centers[j])>.18*scale:
+                return False
+    return True
+
+
+def two_sample_gaps(video, data, start, end, matches, reads, number):
+    """Recover two isolated detector boxes on the returning skater's track."""
+    stride = data['stride']
+    fps = data['fps']/stride
+    if (not 8<=fps<=12 or data['frames']>30*data['fps'] or len(reads)<2
+            or 'transforms' not in data or 'tracklets' not in data
+            or data['width']>1920 or data['height']>1080):
+        return {}
+    rows = data['rows'][start:end]
+    tracks = data['tracklets'][start:end]
+    result = {}
+    ordered = sorted(matches)
+    for a,b in zip(ordered,ordered[1:]):
+        if b-a!=3 or a-1 not in matches:
+            continue
+        if (tracks[a-1][matches[a-1]]!=tracks[a][matches[a]]
+                or sum(a-3*fps<=i<=a and i in matches for i in reads)<2):
+            continue
+        tid = tracks[b][matches[b]]
+        if any(tracks[i].count(tid)!=1 for i in (a+1,a+2)):
+            continue
+        keys = [matches[a],tracks[a+1].index(tid),tracks[a+2].index(tid),matches[b]]
+        samples = [rows[a+j][k] for j,k in enumerate(keys)]
+        if any(w<.07 or dark>.65 or words for _,w,dark,words in samples[1:3]):
+            continue
+        if any(samples[i][1]<.15 or samples[i][2]>.65 for i in (0,3)):
+            continue
+        boxes = [r[0] for r in samples]
+        scale = boxes[-1][3]-boxes[-1][1]
+        if any(not isolated_box(rows[a+j],keys[j],scale,number) for j in (1,2,3)):
+            continue
+        images = sample_images(video,start,a,b,stride)
+        if images and short_bridge([images[i] for i in range(a,b+1)],boxes,
+                                   data['pans'][start+a:start+b+1]):
+            result.update({a+1:keys[1],a+2:keys[2]})
+    return result

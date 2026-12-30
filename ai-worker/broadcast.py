@@ -922,10 +922,12 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
             local = {}
             extra['trace'] = local
         matches,reads = support(rows[start:end],pans[start:end],number,fps/stride,**extra)
-        from pan_reentry import before_pan, after_conflict
+        from pan_reentry import before_pan, after_conflict, two_sample_gaps
         earlier = before_pan(video,observations,start,end,matches,reads,number) if zoom else {}
         tail = after_conflict(video,observations,start,end,matches,reads,number) if zoom else {}
         earlier.update(tail)
+        if zoom:
+            earlier.update(two_sample_gaps(video,observations,start,end,matches,reads,number))
         anchors.extend((start+i)*stride for i in reads)
         previous = None
         recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}

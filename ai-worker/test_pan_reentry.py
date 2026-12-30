@@ -131,3 +131,36 @@ class SourceRateTest(unittest.TestCase):
         with patch('dense.cv2.VideoCapture') as cap:
             cap.return_value.get.side_effect = [30,960,540]
             self.assertEqual(refine(video,result)['points'],result['points'])
+
+
+class ShortBridgeTest(unittest.TestCase):
+    def setUp(self):
+        texture = np.random.default_rng(82).integers(0,255,(90,36),dtype=np.uint8)
+        self.images = {}
+        self.data = dict(rows=[],tracklets=[[1],[1],[2],[2],[2]],transforms=[],
+                         fps=30,stride=3,frames=15,width=240,height=180,pans=[[6,0]]*5)
+        for i in range(5):
+            x=50+6*i
+            self.images[i]=np.zeros((180,240),np.uint8)
+            self.images[i][40:130,x:x+36]=texture
+            self.data['rows'].append([[[x,40,x+36,130],.25,.35,{'19':.99} if i<2 else {}]])
+
+    def recover(self):
+        from pan_reentry import two_sample_gaps
+        with patch('pan_reentry.sample_images',return_value=self.images):
+            return two_sample_gaps(None,self.data,0,5,{0:0,1:0,4:0},[0,1],'19')
+
+    def test_two_way_confirmation(self):
+        self.assertEqual(self.recover(),{2:0,3:0})
+        self.images[3][:]=0
+        self.assertEqual(self.recover(),{})
+
+    def test_crossing_competing_read_or_track_break(self):
+        self.data['rows'][2].append([[85,40,120,130],.4,.3,{}])
+        self.assertEqual(self.recover(),{})
+        self.data['rows'][2].pop()
+        self.data['rows'][3][0][3]={'12':.9}
+        self.assertEqual(self.recover(),{})
+        self.data['rows'][3][0][3]={}
+        self.data['tracklets'][2]=[3]
+        self.assertEqual(self.recover(),{})
