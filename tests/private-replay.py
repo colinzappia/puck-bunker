@@ -1,0 +1,84 @@
+"""Offline browser regression on the paired 10 Hz white #19 and #22 fixtures.
+
+From repository root run python tests/private-replay.py DIRECTORY with Playwright
+and Chromium installed. Keep paired19.mp4, paired22.mp4 and their matching
+boardtrial19.json and boardtrial22.json worker results outside the repo.
+Auth, worker availability and Claude responses are simulated. All HTTP requests
+are intercepted locally. This checks selection, playback and report citations,
+not model accuracy or whether the player scored.
+"""
+import argparse
+import shutil
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("directory", type=Path)
+root = parser.parse_args().directory
+
+
+def serve(route):
+    name=route.request.url.split('/')[-1].split('?')[0]
+    if 'supabase-js' in route.request.url:
+        return route.fulfill(content_type='application/javascript',body="window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{access_token:'local',user:{id:'a'}}}})}})}")
+    if name=='studio-analyze':
+        body=route.request.post_data_json
+        if body['mode']=='engine_access':
+            return route.fulfill(json=dict(admin=True,serverless=False,dedicatedWorker=True,drafts=True))
+        if body['mode']=='moment':
+            ids=[f['frame'] for f in body['frames']]
+            assert len(set(ids)&set(r['ocr_frames']))>=2
+            assert ids == sorted(set(ids)) and len(ids) == 6
+            assert set(ids) <= {point['frame'] for point in r['points']}
+            assert not any(ids[0] < cut <= ids[-1] for cut in r.get('cut_frames', []))
+            print(n,'evidence',ids,flush=True)
+            calls.append(ids)
+            return route.fulfill(json={'ok':True,'result':dict(identity_supported=True,frame_refs=[1,6],confidence='high',what_he_does='Test fixture')})
+        if body['mode']=='evidence_report':
+            assert len(body['moments'])==len(calls)
+            return route.fulfill(json={'ok':True,'result':dict(claims=[dict(kind='summary',text='Test fixture',refs=list(range(1,len(calls)+1)))])})
+    if name in ('studio.html','ai-scouting.js','ai-scouting.css','puck-bunker-logo.png','studio-clip.js'):
+        return route.fulfill(path=name)
+    if name=='jobs':return route.fulfill(json=dict(enabled=True,jobs=[]))
+    return route.abort()
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
+    for n in ('22','19'):
+        calls=[]
+        r=json.loads((root / f'boardtrial{n}.json').read_text())
+        p=browser.new_page()
+        p.route('**/*',serve)
+        p.on('dialog',lambda d:d.accept())
+        p.goto('https://test.local/studio.html')
+        p.wait_for_function("notice.textContent!=='Checking admin access…'")
+        p.fill('#number',n)
+        p.set_input_files('#file',root / f'paired{n}.mp4')
+        p.wait_for_function('digest!==null && video.readyState>=1')
+        assert p.evaluate('digest') == r['source_key']
+        assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
+        p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
+        assert len(calls)==(2 if n=='22' else 1),p.inner_text('#autoStatus')
+        if n=='22':
+            print(p.inner_text('#overview')[:220])
+            p.get_by_role('button',name='Replay return at 13.7s').click(timeout=4000)
+            p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=4000)
+            p.evaluate('video.pause()')
+        p.get_by_role('button',name='Replay ending').click(timeout=4000)
+        p.wait_for_function('video.currentTime>=21.8 && continuous && !marking && document.querySelector("#marker").hidden',timeout=4000)
+        p.evaluate('video.pause()')
+        for _ in range(len(calls)):
+            p.locator('#firstPass button').first.click()
+            p.click('#lookRight')
+        p.click('#compose')
+        p.wait_for_selector('#claims button')
+        assert p.locator('#claims button').count()==3*len(calls)
+        for index, ids in enumerate(calls):
+            for button, frame in enumerate((ids[0], ids[-1]), start=1):
+                p.locator('#claims button').nth(3 * index + button).click()
+                p.wait_for_function('video.paused && !video.seeking')
+                expected = (frame + .5) / r['fps']
+                assert abs(p.evaluate('video.currentTime') - expected) < .05
+        print(n, 'verified citation seeks', 2 * len(calls))
+        p.close()
+    browser.close()
