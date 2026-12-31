@@ -9,6 +9,7 @@
 // content, same as the individual report pages.
 
 const { buildConsensus, SPLIT_GAP } = require("../../scout-consensus.js");
+const pbBio = require("../../ncs-bio.js");
 
 const SUPABASE_URL = "https://bwexpvzstgkllkjaitzy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_AqjW7wYPhZ6OTpM1W-jVew_1L18nkZE";
@@ -231,7 +232,7 @@ function renderPlayerPage(reports, slug, cardHtml) {
   const name = latest.name || "Unnamed Prospect";
   const n = reports.length;
   const canonicalUrl = `${SITE_URL}/player/${slug}`;
-  const metaLine = [latest.position, latest.team, latest.league, latest.nation].filter(Boolean).map(escapeHtml).join(" · ");
+  const metaLine = [latest.position, latest.team, latest.league, latest.nation, pbBio.text(latest.name)].filter(Boolean).map(escapeHtml).join(" · ");
   const pageTitle = `${name} — ${n} Scouting Report${n === 1 ? "" : "s"} | Puck Bunker`;
   const flatNote = (latest.notes || "").replace(/\s+/g, " ").trim();
   const description = flatNote ? flatNote.slice(0, 200) + (flatNote.length > 200 ? "…" : "") : `Every scouting report on ${name}.`;
