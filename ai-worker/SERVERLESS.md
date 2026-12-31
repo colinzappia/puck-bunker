@@ -195,3 +195,28 @@ audio and footage outside the approved intervals. Anyone with the downloaded
 file can play it without signing in. Keep it in private storage. The export
 supports clips up to 30 seconds and a combined 32 MB of source media to
 bound browser memory use. Print / Save PDF remains available for longer games.
+
+### Optional review recovery
+
+After tracking one short clip, **Save progress in tab** keeps a snapshot
+for up to 30 minutes. This is separate from pending-job recovery and is
+off by default. Saving replaces the previous snapshot. Save again after
+edits. Only one completed review at a time is supported, with a maximum
+of 30 seconds and 32 MB. Batches, manual-only sessions and archived games
+are excluded.
+
+After refreshing, sign in with the same account, select the same MP4,
+colour and jersey number, then choose **Resume saved review**. If Studio
+prepared a trim it downloads the matching MP4 at save time. Keep that
+private file and choose it to restore the original timestamps. Re-encoding
+may produce different bytes.
+
+The snapshot includes tracking, sequence decisions, marker edits and
+observation text. For a trim it also includes the original name and offset.
+It excludes video bytes, access tokens, report interpretations, reels and
+spending consent. Tab storage contains the owner, clip fingerprint, jersey,
+colour and expiry alongside the encrypted payload. The key is derived
+from the MP4, so anyone with both the MP4 and stored data could read it.
+Clear saved progress before leaving a shared device. Storage restrictions
+and closing the tab can prevent recovery. Export approved observations
+separately for long-term use.

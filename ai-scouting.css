@@ -87,7 +87,7 @@ nav #tools + a{margin-left:0}
 #firstPass button{margin-right:.5rem}
 #autoStatus:not(:empty){margin:12px 0;font-weight:600}
 #confirmAnalysis{max-width:min(32rem,92vw)}
-@media print{#exportStatus,#firstPass,#autoStatus,#stopDrafts,#queueList,#overview{display:none!important}}
+@media print{#reviewBackup,#exportStatus,#firstPass,#autoStatus,#stopDrafts,#queueList,#overview{display:none!important}}
 .reportEvidence{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;margin:4px 8px 4px 0;max-width:100%}
 .reportEvidence button{padding:7px 10px;font-size:13px;overflow-wrap:anywhere;max-width:100%;font-variant-numeric:tabular-nums}
 @media print{#claims p{break-inside:avoid}.reportEvidence button{padding:2px;font-size:10pt}}

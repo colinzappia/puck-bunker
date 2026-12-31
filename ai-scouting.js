@@ -183,6 +183,7 @@ function sampleWhite(){
   return colour()==='white'&&$('sampleWhite').checked;
 }
 function ready(){
+  progressControls();
   if($('draftChoice'))$('draftChoice').hidden=!online||savedMatch()||kind()==='other';
   if($('includeDraft'))$('includeDraft').disabled=!!active;
   $('aboutLabel').hidden=batch.length>0;
@@ -239,6 +240,7 @@ function ready(){
   if(fileError)return tell(fileError);
   if(needsCopy())return tell('Prepare a silent copy on this device. Review it before sending it for analysis.');
   if(!digest)return;
+  if(!$('resumeReview').hidden)return tell('Saved progress is available in this tab. Resume it without submitting a new analysis.');
   if(!online)return tell(match?'Saved review found. Your video stays on this device.':'No saved review for this player. Use Editing Tools to track and clip the video.');
   if(access.serverless&&!match&&pendingJob(digest)){
     $('start').textContent='Check existing job →';
@@ -1014,7 +1016,118 @@ function showUnconfirmed(result){
   }
 }
 let lastR;
-function review(r,reel=false){
+// Optional snapshots are separate from paid job recovery. Never resume a queue
+// or restore spending consent from a saved review.
+const reviewSlot='studio.review.v1',reviewTTL=30*60*1000;
+let expiryTimer;
+async function sameReviewer(){
+  const {data}=await sb.auth.getSession();
+  return !!sessionOwner&&data.session?.user?.id===sessionOwner;
+}
+function reviewScope(){
+  if(!sessionOwner||!file||!digest||hashedFiles.get(file)!==digest||batch.length||
+     file.size>32000000||archive)return null;
+  return JSON.stringify([sessionOwner,digest,colour(),$('number').value]);
+}
+function savedProgress(){
+  try{
+    const entry=JSON.parse(sessionStorage.getItem(reviewSlot));
+    if(!entry)return null;
+    const remaining=entry.until-Date.now();
+    if(!(remaining>0&&remaining<=reviewTTL)){
+      sessionStorage.removeItem(reviewSlot);
+      return null;
+    }
+    clearTimeout(expiryTimer);
+    expiryTimer=setTimeout(()=>{
+      const expired=entry.scope===reviewScope()&&!savedProgress();
+      if(expired)$('reviewStatus').textContent='Saved progress expired. The open review is unchanged.';
+      progressControls();
+    },remaining+100);
+    return entry.scope===reviewScope()&&entry.scope?entry:null;
+  }catch{return null;}
+}
+function progressControls(){
+  const stored=savedProgress();
+  $('resumeReview').hidden=!stored||!!active;
+  $('clearReview').hidden=!stored;
+}
+async function snapshotKey(source){
+  // The actual MP4 is required to decrypt. Never use the public source key.
+  const bytes=await new Blob(['PuckBunker review v1\0',source]).arrayBuffer();
+  const raw=await crypto.subtle.digest('SHA-256',bytes);
+  return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+}
+function snapshotParams(scope,until,iv){
+  return {name:'AES-GCM',iv,additionalData:new TextEncoder().encode(JSON.stringify([scope,until]))};
+}
+$('keepReview').onclick=async()=>{
+  const scope=reviewScope(),source=file,r=lastR,status=$('reviewStatus');
+  if(!scope||!r||!clips.length||active||drafting)return;
+  if(r.source_key!==digest||r.number!==$('number').value||(r.colour??'white')!==colour())return;
+  const origin=trimOrigins.get(source);
+  const how=origin?'Download the private prepared MP4 now and choose that downloaded copy after refresh.':'Choose this same MP4 after refresh.';
+  if(!confirm('Keep tracking, notes and decisions in this tab for 30 minutes? This replaces the previous snapshot. '+how+' Use the same jersey and account. Tab storage excludes video.'))return;
+  const changes=revision;
+  $('keepReview').disabled=true;
+  try{
+    const analysis={};
+    for(const name of ['source_key','size','fps','frames','number','colour','points','ocr_frames','review_cues','review_intervals','review_groups','cut_frames'])
+      if(r[name]!=null)analysis[name]=r[name];
+    const bytes=new TextEncoder().encode(JSON.stringify({analysis,clips,origin,index:clips.indexOf(selected)}));
+    const until=Date.now()+reviewTTL,iv=crypto.getRandomValues(new Uint8Array(12));
+    const encrypted=await crypto.subtle.encrypt(snapshotParams(scope,until,iv),await snapshotKey(source),bytes);
+    const body=await encodeClip(new Blob([encrypted]));
+    if(!await sameReviewer()||scope!==reviewScope()||source!==file||changes!==revision||r!==lastR||drafting)
+      throw Error('Review changed');
+    sessionStorage.setItem(reviewSlot,JSON.stringify({scope,until,iv:Array.from(iv),body}));
+    status.textContent='Progress saved for 30 minutes in this tab. Save again after edits.';
+    if(origin){
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(source);
+      link.download='PuckBunker-'+digest.slice(0,12)+'.mp4';
+      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      status.textContent+=' Reopen '+link.download+' after refresh to match this trim.';
+    }
+    progressControls();
+  }catch{status.textContent='Could not save progress. Keep this review open or export approved observations.';}
+  finally{$('keepReview').disabled=false;}
+};
+$('clearReview').onclick=()=>{
+  if(!savedProgress())return;
+  try{
+    clearTimeout(expiryTimer);
+    sessionStorage.removeItem(reviewSlot);
+    $('reviewStatus').textContent='Saved progress cleared. The open review is unchanged.';
+    progressControls();
+  }catch{$('reviewStatus').textContent='Could not clear tab storage.';}
+};
+$('resumeReview').onclick=async()=>{
+  const saved=savedProgress(),source=file;
+  if(active||!saved)return progressControls();
+  busy(true);
+  try{
+    const bytes=Uint8Array.from(atob(saved.body),c=>c.charCodeAt(0));
+    const plain=await crypto.subtle.decrypt(snapshotParams(saved.scope,saved.until,new Uint8Array(saved.iv)),
+      await snapshotKey(source),bytes);
+    const data=JSON.parse(new TextDecoder().decode(plain)),r=data.analysis;
+    if(!await sameReviewer()||source!==file||savedProgress()?.body!==saved.body||!Array.isArray(data.clips)||
+       !data.clips[data.index]||r.number!==$('number').value||r.source_key!==digest||
+       r.size!==source.size||(r.colour??'white')!==colour()||!buildClips(r)?.length)throw Error();
+    if(data.origin){
+      if(!Number.isFinite(data.origin.offset)||data.origin.offset<0||typeof data.origin.name!=='string')throw Error();
+      trimOrigins.set(source,data.origin);
+    }
+    autoConsent=false;gpuReel=null;job=null;
+    review(r,false,data);
+    $('reviewStatus').textContent='Restored saved progress. No processing or writing requested.';
+  }catch{
+    busy(false);
+    return tell('This snapshot cannot be opened. Check the original file and player. Nothing was submitted.');
+  }
+  busy(false);
+};
+function review(r,reel=false,restored=null){
   if(!file||!digest||(r.colour??'white')!==colour()||r.source_key!==digest||r.number!==$('number').value||r.size!==file.size||
      !Number.isFinite(r.fps)||r.fps<=0||!Array.isArray(r.points))return tell('Select the exact original MP4 and matching jersey number and colour.');
   lastR=r;selected=null;
@@ -1023,6 +1136,10 @@ function review(r,reel=false){
   clips=built;
   if(!clips.length&&!r.manual)return tell(noMatch());
   if(viewing?.notes)clips=viewing.notes;
+  if(restored)clips=restored.clips;
+  $('reviewBackup').hidden=!reviewScope()||r.manual||r.frames/r.fps>30.1;
+  $('reviewStatus').textContent='';
+  progressControls();
   $('setup').hidden=$('history').hidden=$('library').hidden=true;
   window.scrollTo(0,0);
   video.pause();$('results').hidden=false;
@@ -1049,8 +1166,8 @@ function review(r,reel=false){
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
   $('fullClip').hidden=r===archive||r.manual||r.frames/r.fps>30.1;
-  select(0,false);
-  if(!$('fullClip').hidden)fullPlayback(false);
+  select(restored?.index??0,false);
+  if(!restored&&!$('fullClip').hidden)fullPlayback(false);
   if(r.manual){
     $('summary').textContent='No automatic tracking for '+colour()+' jerseys. Choose Mark him here, then tap him on the frames you want Claude to look at, at least three per play.';
     $('interval').textContent='No sequences yet';$('topic').textContent='Mark him to start a sequence';

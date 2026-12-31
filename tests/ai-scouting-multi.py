@@ -320,6 +320,55 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('studio.pending.'))")
     assert not errors, errors
     print("refresh recovery passed")
+    page.fill("#note","Private observation for recovery")
+    page.check("#verified")
+    page.click("#approve")
+    page.click("#keepReview")
+    page.wait_for_function("document.querySelector('#reviewStatus').textContent.includes('Progress saved')")
+    stored=page.evaluate("sessionStorage.getItem(reviewSlot)")
+    assert "Private observation" not in stored and clips[0].name not in stored
+    choose_single()
+    page.wait_for_selector("#resumeReview")
+    page.fill("#number","19")
+    assert page.is_hidden("#resumeReview")
+    page.fill("#number","22")
+    page.evaluate("sessionOwner='other';ready()")
+    assert page.is_hidden("#resumeReview")
+    page.evaluate("sessionOwner='fixture';ready()")
+    page.evaluate("window.originalSession=sb.auth.getSession;sb.auth.getSession=async()=>({data:{session:null}})")
+    page.click('#resumeReview')
+    page.wait_for_function("document.querySelector('#status').textContent.includes('cannot be opened')")
+    assert page.is_hidden('#results')
+    page.evaluate("sb.auth.getSession=window.originalSession;ready()")
+    page.evaluate("""const bad=JSON.parse(sessionStorage.getItem(reviewSlot));
+        bad.body=(bad.body[0]==='A'?'B':'A')+bad.body.slice(1);
+        sessionStorage.setItem(reviewSlot,JSON.stringify(bad))""")
+    page.click("#resumeReview")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('cannot be opened')")
+    assert page.is_hidden('#results')
+    page.evaluate("s=>{sessionStorage.setItem(reviewSlot,s);ready()}",stored)
+    page.click("#resumeReview")
+    page.wait_for_selector("#results")
+    assert 'Private observation for recovery' in page.inner_text('#report')
+    assert page.evaluate("selected.state==='Approved' && !autoConsent")
+    assert len(uploads)==1 and not moments
+    # A trimmed review must use the exact prepared MP4 and preserve source times.
+    page.evaluate("trimOrigins.set(file,{name:'period.mp4',offset:42.5})")
+    with page.expect_download() as copy:
+        page.click('#keepReview')
+    assert copy.value.path().read_bytes()==clips[0].read_bytes()
+    choose_single()
+    page.click('#resumeReview')
+    page.wait_for_selector('#results')
+    assert page.evaluate("reportSource(approvedAll()[0]).start===42.5")
+    assert 'period.mp4' in page.inner_text('#report')
+    assert len(uploads)==1 and not moments
+    page.click('#clearReview')
+    assert not page.evaluate("sessionStorage.getItem(reviewSlot)")
+    page.evaluate("s=>{const row=JSON.parse(s);row.until=Date.now()-1;sessionStorage.setItem(reviewSlot,JSON.stringify(row));ready()}",stored)
+    assert not page.evaluate("sessionStorage.getItem(reviewSlot)")
+    assert not errors,errors
+    print("encrypted opt-in review recovery passed")
 
     # A failed private job must be retried explicitly. Simulate the server
     # committing the retry but losing its response. Refresh must only probe.

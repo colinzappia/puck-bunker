@@ -52,6 +52,7 @@
 <label>Clip length in seconds<input type="number" min="1" max="30" step="1" value="30" id="length"></label>
 <small id="range"></small>
 </div>
+<button type="button" id="resumeReview" hidden>Resume saved review · No charge</button>
 <button id="start" class="primary" aria-describedby="availability status" disabled>Analyze Player →</button>
 <div id="status" tabindex="-1" role="status" aria-live="polite">Add video to begin.</div>
 <progress id="progress" max="100" hidden></progress>
@@ -68,6 +69,7 @@
 <section id="results" hidden>
 <div class="bar"><h2 id="title"></h2><button id="editSequence">Edit sequence</button><button id="reset">New analysis</button><button id="save" hidden>Download reel</button></div>
 <p id="summary"></p>
+<div class="bar" id="reviewBackup" hidden><button id="keepReview">Save progress in tab</button><button id="clearReview" hidden>Clear saved progress</button><small id="reviewStatus" role="status"></small></div>
 <div id="autoStatus" role="status"></div>
 <button id="stopDrafts" hidden>Stop writing</button>
 <div id="firstPass"></div>
