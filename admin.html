@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="article-format.js"></script>
+<script src="wj-data.js"></script>
 <style>
   :root{
     --black:#0B0C0D;
@@ -695,6 +696,21 @@
             <div id="boardStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
 
             <div id="boardList" style="margin-top:18px;"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>World Juniors Scores</h2></div>
+          <div class="panel-body">
+            <p style="font-size:13px; color:var(--ice-dim); margin-bottom:14px;">
+              Type the final score and press Save. The World Juniors page and its standings update straight away.
+              Scores are in the same order as the teams are listed. For an overtime or shootout game, choose OT or SO.
+            </p>
+            <label style="font-size:13px; display:block; margin-bottom:12px;">
+              <input type="checkbox" id="wjOnlyDue" checked> Only show games that have started and have no score
+            </label>
+            <div id="wjStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
+            <div id="wjList"></div>
           </div>
         </div>
 
@@ -2673,7 +2689,81 @@
   document.getElementById('optScanBtn').addEventListener('click', optScan);
   document.getElementById('optRunBtn').addEventListener('click', optRun);
 
+  // ============ WORLD JUNIORS SCORES ============
+  let wjRows = {};
+  const wjStarted = g => Date.parse(g.d + 'T' + g.mt + ':00-07:00') <= Date.now();
+  async function wjLoad(){
+    const box = document.getElementById('wjList');
+    if (!window.PB_WJ){ box.textContent = 'The schedule did not load.'; return; }
+    const { data, error } = await sb.from('puckbunker_wj_scores').select('*');
+    if (error){
+      box.innerHTML = '<div style="font-size:12px; color:var(--ice-dim);">Could not load scores: ' + escapeHtml(error.message) +
+        '. Run supabase-migration-wj-scores.sql in the Supabase SQL Editor first.</div>';
+      return;
+    }
+    wjRows = {};
+    (data || []).forEach(r => { wjRows[r.game_id] = r; });
+    wjRender();
+  }
+  function wjRender(){
+    const D = window.PB_WJ, T = D.teams;
+    const only = document.getElementById('wjOnlyDue').checked;
+    const games = D.games.filter(g => !only || (!wjRows[g.id] && !g.score && wjStarted(g)));
+    const box = document.getElementById('wjList');
+    if (!games.length){
+      box.innerHTML = '<div style="font-size:13px; color:var(--ice-dim);">' +
+        (only ? 'Nothing waiting. Every game that has started has a score.' : 'No games.') + '</div>';
+      return;
+    }
+    box.innerHTML = games.map(g => {
+      const row = wjRows[g.id] || (g.score ? { score_a: g.score[0], score_b: g.score[1], ot: g.ot || '' } : null);
+      const a = row ? row.score_a : '', b = row ? row.score_b : '', ot = row ? (row.ot || '') : '';
+      const num = (cls, v) => '<input type="number" min="0" max="30" class="' + cls + '" value="' + v + '" style="width:64px; display:inline-block; margin:0 6px;">';
+      return '<div class="wjrow" data-id="' + g.id + '" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 0; border-top:1px solid var(--line, #2a2d31);">' +
+        '<span class="mono" style="font-size:11px; width:92px; color:var(--ice-dim);">' + g.d.slice(5) + ' · ' + g.mt + ' MT</span>' +
+        '<strong style="min-width:96px;">' + escapeHtml(T[g.t[0]].name) + '</strong>' + num('wja', a) + '<span>–</span>' + num('wjb', b) +
+        '<strong style="min-width:96px;">' + escapeHtml(T[g.t[1]].name) + '</strong>' +
+        '<select class="wjot" style="width:auto; display:inline-block; margin:0 6px;">' +
+          ['', 'OT', 'SO'].map(o => '<option value="' + o + '"' + (o === ot ? ' selected' : '') + '>' + (o || 'Regulation') + '</option>').join('') + '</select>' +
+        '<button class="btn btn-primary" type="button" data-wj="save">Save</button>' +
+        (wjRows[g.id] ? '<button class="btn btn-ghost" type="button" data-wj="clear">Clear</button>' : '') +
+        '<span class="wjmsg mono" style="font-size:11px; color:var(--ice-dim);"></span></div>';
+    }).join('');
+  }
+  async function wjAct(e){
+    const btn = e.target.closest('button[data-wj]');
+    if (!btn) return;
+    const rowEl = btn.closest('.wjrow'), id = rowEl.dataset.id, msg = rowEl.querySelector('.wjmsg');
+    if (btn.dataset.wj === 'clear'){
+      const { error } = await sb.from('puckbunker_wj_scores').delete().eq('game_id', id);
+      if (error){ msg.textContent = 'Failed: ' + error.message; return; }
+      delete wjRows[id];
+      document.getElementById('wjStatus').textContent = 'Cleared.';
+      wjRender();
+      return;
+    }
+    const a = parseInt(rowEl.querySelector('.wja').value, 10), b = parseInt(rowEl.querySelector('.wjb').value, 10);
+    const ot = rowEl.querySelector('.wjot').value || null;
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 30 || b > 30 || a === b){
+      msg.textContent = 'Enter both scores. A game cannot end tied.'; return;
+    }
+    if (ot && Math.abs(a - b) !== 1){
+      msg.textContent = 'An overtime or shootout game is decided by one goal. Check the score.'; return;
+    }
+    btn.disabled = true;
+    const row = { game_id: id, score_a: a, score_b: b, ot, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('puckbunker_wj_scores').upsert(row);
+    btn.disabled = false;
+    if (error){ msg.textContent = 'Failed: ' + error.message; return; }
+    wjRows[id] = row;
+    document.getElementById('wjStatus').textContent = 'Saved ' + a + '–' + b + (ot ? ' ' + ot : '') + '. The World Juniors page now shows it.';
+    wjRender();
+  }
+  document.getElementById('wjList').addEventListener('click', wjAct);
+  document.getElementById('wjOnlyDue').addEventListener('change', wjRender);
+
   async function initAdmin(){
+    wjLoad();
     initArticles();
     await loadDrafts();
     renderDraftsList();
