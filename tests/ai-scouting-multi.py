@@ -1,7 +1,7 @@
 """Offline test: several clips in one review (context lines, overview and gaps, next to review, looks right,
 draft all, one combined report). Mocked network only, no paid calls."""
 
-import base64, hashlib, os, subprocess, tempfile
+import base64, hashlib, json, os, subprocess, tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -84,6 +84,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert gaps.count() == 2
     evidence = page.locator(".jerseyEvidence")
     assert evidence.count() == 2
+    # Export a different source from the one playing, without scout notes or paid calls.
+    with page.expect_download(timeout=10000) as measured:
+        page.locator('.saveMeasurements').nth(1).click()
+    embedded=measured.value.path().read_text().split('id="data">',1)[1].split('</script>',1)[0]
+    payload=json.loads(embedded)
+    assert payload['measured'] and len(payload['videos'])==1 and len(payload['notes'])==1
+    assert base64.b64decode(payload['videos'][0])==clips[1].read_bytes()
+    assert payload['notes'][0]['label'].startswith('b.mp4')
+    assert [r['frame'] for r in payload['notes'][0]['refs']]==[4,24]
+    assert 'scores at the end' not in embedded and not moments and not reports
     # Only actual detector reads appear. The repeated frame cannot be cited.
     assert evidence.nth(1).locator("button").count() == 3
     evidence.nth(1).locator("button").last.click()

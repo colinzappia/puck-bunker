@@ -120,6 +120,28 @@ with sync_playwright() as pw:
                 p.wait_for_function('video.paused && !video.seeking')
                 assert abs(p.evaluate('video.currentTime')-(frame+.5)/10)<.05
             assert not attempts and not p.evaluate('approvedAll().length')
+            if args.line_result:
+                from playwright.sync_api import expect
+                save=p.get_by_role('button',name='Save tracking evidence with video')
+                p.evaluate("document.querySelector('#number').value='22'")
+                save.click()
+                assert 'Check the player' in p.inner_text('#overview')
+                p.evaluate("document.querySelector('#number').value='19'")
+                with p.expect_download(timeout=10000) as tracking:
+                    save.click()
+                page=browser.new_page()
+                page.set_content(tracking.value.path().read_text())
+                assert 'Unverified tracking only' in page.inner_text('body')
+                assert '2.00 s apart' in page.inner_text('article:first-child')
+                assert page.locator('article').count()==3
+                for index,frame in [(0,65),(1,112),(2,196)]:
+                    page.locator('article').nth(index).locator('button').nth(1).click()
+                    expect(page.locator('video')).to_have_js_property('seeking',False)
+                    assert abs(page.evaluate("document.querySelector('video').currentTime")-(frame+.5)/10)<.05
+                    assert page.locator('i').is_visible()==(index!=2)
+                page.close()
+                assert not attempts and not p.evaluate('approvedAll().length')
+                print('Measured video export verified without Claude')
             p.evaluate('access.drafts=true')
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
         if compressed:

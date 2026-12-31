@@ -9,3 +9,8 @@ assert.equal(html.match(/<script/g).length,2);
 assert.deepEqual(JSON.parse(html.match(/id="data">(.+?)<\/script>/)[1]),data);
 assert.match(html,/default-src 'none'; media-src data:/);
 assert.doesNotMatch(html,/supabase|access_token|ANTHROPIC_API_KEY/);
+assert.match(html,/Approved observations only/);
+const measured=build({...data,measured:true});
+assert.match(measured,/Unverified tracking only/);
+assert.doesNotMatch(measured,/Approved observations only/);
+assert.equal(measured.includes(untrusted),false);

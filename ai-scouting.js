@@ -618,6 +618,7 @@ $('drop').ondrop=e=>{e.preventDefault();chooseFiles(e.dataTransfer.files);};
 $('colour').onchange=$('colour').oninput=$('number').oninput=ready;
 function syncEvidenceControls(){
   $('offlineReport').disabled=active||drafting||exporting||!approvedAll().length;
+  for(const b of document.querySelectorAll('.saveMeasurements'))b.disabled=!!active||drafting||exporting;
   for(const b of document.querySelectorAll('.jerseyEvidence button'))b.disabled=!!active||drafting;
 }
 function busy(value){
@@ -1623,13 +1624,16 @@ $('suggest').onclick=async()=>{
   finally{drafting=false;draftControls();}
 };
 function reportGuard(approved){
+  return sourceGuard(approved,c=>c.state==='Approved');
+}
+function sourceGuard(approved,eligible){
   const number=$('number').value,team=colour();
   const inputs=approved.map(({item,clip})=>({
     item,clip,analysis:item?item.analysis:lastR,source:item?item.copy:file,key:item?item.key:digest
   }));
   return ()=>number===$('number').value&&team===colour()&&inputs.every(({item,clip,analysis,source,key})=>
     source&&analysis&&key&&hashedFiles.get(source)===key&&analysis.source_key===key&&analysis.size===source.size&&
-    analysis.number===number&&(analysis.colour??'white')===team&&clip.state==='Approved'&&
+    analysis.number===number&&(analysis.colour??'white')===team&&eligible(clip)&&
     (item?batch.includes(item)&&item.copy===source&&item.analysis===analysis&&item.key===key:
       file===source&&lastR===analysis&&digest===key));
 }
@@ -1802,6 +1806,58 @@ function untrackedEnding(r){
   const start=r.points.reduce((f,p)=>Math.max(f,p.frame+1),0);
   return r.frames-start>=r.fps*.25 ? start/r.fps : null;
 }
+function measuredSequence(c,offset){
+  const time=f=>reportTime(offset+f/c.fps);
+  const reads=support(c).numberReadFrames;
+  const timing='Jersey reads span '+time(reads[0])+'–'+time(reads.at(-1))+'.';
+  if(!c.transition)return timing;
+  const [,first,,second]=c.transition;
+  return 'Possible blue-line crossings at '+time(first)+' and '+time(second)+
+    ' ('+((second-first)/c.fps).toFixed(2)+' s apart). Puck possession is unverified. '+timing;
+}
+function measurementDownload(s,r,lamp){
+  const entries=autoCandidates(s.clips).sort((a,b)=>a.start-b.start).map(clip=>({...s,clip}));
+  const el=document.createElement('div'),msg=document.createElement('small');
+  msg.setAttribute('role','status');
+  const save=button('Save tracking evidence with video',async()=>{
+    if(exporting||active||drafting)return;
+    const src=s.item?s.item.copy:file,version=revision;
+    const valid=sourceGuard(entries,c=>!draftBarrier(c)&&!c.markerChanged);
+    const current=()=>version===revision&&valid()&&sources().some(other=>
+      other.item===s.item&&entries.every(e=>other.clips.includes(e.clip)));
+    if(!current()){msg.textContent='Check the player and source clip before saving.';return;}
+    if(src.size>32000000){msg.textContent='Embedded video supports clips up to 32 MB.';return;}
+    if(!confirm('Include the entire clip and its audio in a private HTML file? Anyone with the file can view it. This saves unverified tracking evidence only.'))return;
+    exporting=true;save.disabled=true;syncEvidenceControls();
+    msg.textContent='Preparing video…';
+    try{
+      const notes=entries.map(e=>{
+        const c=e.clip,range=reportSource(e),offset=range.start-c.start;
+        const frames=[...new Set([...(c.transition||[]),...support(c).numberReadFrames])].sort((a,b)=>a-b);
+        return {source:0,fps:c.fps,start:c.start,end:c.end,
+          label:range.clip+' · '+reportTime(range.start)+'–'+reportTime(range.end),
+          text:measuredSequence(c,offset),stats:trackingSummary(c),
+          refs:frames.map(frame=>({frame,label:reportTime(offset+frame/c.fps)})),
+          points:offlinePoints(c)};
+      });
+      if(lamp){
+        const range=reportSource(entries[0]),offset=range.start-entries[0].clip.start;
+        const t=lamp.start_frame/r.fps,label=reportTime(offset+t);
+        notes.push({source:0,fps:r.fps,start:Math.max(0,t-3),end:Math.min(t+2,r.frames/r.fps),
+          label:range.clip+' · '+label,text:'Red light detected. Goal and scorer unverified.',
+          stats:'Scene only · No player attribution',points:{},refs:[{frame:lamp.start_frame,label}]});
+      }
+      const videos=[await encodeClip(src)];
+      if(!current())throw Error('Review changed. Save the current evidence again.');
+      saveOffline({title:colour()+' #'+r.number+' · Tracking evidence',notes,videos,measured:true},'-tracking');
+      msg.textContent='Open the downloaded HTML in a browser. Keep it private.';
+    }catch(e){msg.textContent=e.message;}
+    finally{exporting=false;save.disabled=false;syncEvidenceControls();}
+  });
+  save.className='saveMeasurements';
+  el.append(save,' ',msg);
+  return el;
+}
 function jerseyEvidence(source){
   // Surface the strongest undrafted intervals even when writing is offline.
   const candidates=autoCandidates(source.clips).sort((a,b)=>a.start-b.start);
@@ -1817,7 +1873,7 @@ function jerseyEvidence(source){
     const play=button('Replay '+reportTime(range.start)+'–'+reportTime(range.end),()=>{
       if(!active&&!drafting)goTo(entry,true);
     });
-    row.append(play,' ',trackingSummary(clip),' · Pause on a read ');
+    row.append(play,' ',measuredSequence(clip,offset),' ',trackingSummary(clip),' · Pause on a read ');
     for(const frame of support(clip).numberReadFrames){
       row.append(button(reportTime(offset+frame/clip.fps),()=>{
         if(active||drafting)return;
@@ -1871,7 +1927,7 @@ function drawOverview(){
     details.append(summary,'Counts include motion estimates, exclude manual edits and do not measure identity accuracy.');
     if(stats.intervals.length)details.append(' No saved position at '+stats.intervals.join(', ')+'.');
     const evidence=jerseyEvidence(s);
-    if(evidence)rows.push(evidence);
+    if(evidence)rows.push(evidence,measurementDownload(s,r,lamp));
     rows.push(row,details);
   }
   $('overview').replaceChildren(...rows);
@@ -1968,8 +2024,18 @@ button{background:#e4bc81;color:#101820;border:0;border-radius:4px;padding:.7em;
 @media(max-width:760px){main{display:block}section{position:static}}
 </style><header>PUCK BUNKER · PRIVATE REVIEW</header><h1></h1>
 <main><section><div><video playsinline controls muted></video><i hidden></i></div>
-<p id="status"></p><small>Approved observations only. Dashed circles indicate estimated positions. Missing markers do not establish player absence. Frame counts describe tracking, not ice time.</small></section><aside></aside></main>
+<p id="status"></p><small>${data.measured?'Unverified tracking only. No scouting grades or approved observations.':'Approved observations only.'} Dashed circles indicate estimated positions. Missing markers do not establish player absence. Frame counts describe tracking, not ice time.</small></section><aside></aside></main>
 <script type="application/json" id="data">${safe}</script><script>(${playOfflineReport.toString()})();</script></html>`;
+}
+function offlinePoints(c){
+  return Object.fromEntries(c.points.map(p=>[p.frame,[p.x,p.y,['bidirectional_gap','bidirectional_flow'].includes(p.source)]]));
+}
+function saveOffline(data,suffix=''){
+    const html=offlineDocument(data);
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+    a.download='PuckBunker-'+colour()+'-'+$('number').value+suffix+'.html';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
 let exporting=false;
 $('offlineReport').onclick=async()=>{
@@ -1996,16 +2062,12 @@ $('offlineReport').onclick=async()=>{
         label:m.clip+' · '+reportTime(m.start)+'–'+reportTime(m.end),text:m.text,
         stats:(m.fromDescription?'Scout description · ':'')+trackingSummary(c),
         refs:(m.citedSeconds||[]).map((t,i)=>({label:reportTime(t),frame:c.citations[i]})),
-        points:Object.fromEntries(c.points.map(p=>[p.frame,[p.x,p.y,['bidirectional_gap','bidirectional_flow'].includes(p.source)]]))};
+        points:offlinePoints(c)};
     });
     const videos=[];
     for(const f of files)videos.push(await encodeClip(f));
     if(version!==revision||!current())throw Error('Review changed. Export again with the current observations.');
-    const html=offlineDocument({title,notes,videos});
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-    a.download='PuckBunker-'+colour()+'-'+$('number').value+'.html';
-    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    saveOffline({title,notes,videos});
     status.textContent='Open the downloaded HTML in a browser. Keep the file private.';
   }catch(e){status.textContent=e.message;}
   finally{exporting=false;syncEvidenceControls();}
