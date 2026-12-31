@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="article-format.js"></script>
 <script src="wj-data.js"></script>
+<script src="ncs-bio.js"></script>
 <style>
   :root{
     --black:#0B0C0D;
@@ -696,6 +697,22 @@
             <div id="boardStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
 
             <div id="boardList" style="margin-top:18px;"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>Player Heights &amp; Weights</h2></div>
+          <div class="panel-body">
+            <p style="font-size:13px; color:var(--ice-dim); margin-bottom:14px;">
+              Heights and weights come from NHL Central Scouting automatically. For anyone it does not cover, type them in here and press Save.
+              They then show on that player's report, prospect card and the draft board. A number you type here replaces the Central Scouting one.
+              Players are listed from your draft board and your reports. To add someone else, use the row at the top.
+            </p>
+            <label style="font-size:13px; display:block; margin-bottom:12px;">
+              <input type="checkbox" id="bioOnlyMissing" checked> Only show players with no height or weight
+            </label>
+            <div id="bioStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
+            <div id="bioList"></div>
           </div>
         </div>
 
@@ -2788,8 +2805,84 @@
   document.getElementById('wjList').addEventListener('click', wjAct);
   document.getElementById('wjOnlyDue').addEventListener('change', wjRender);
 
+  // ============ PLAYER HEIGHTS & WEIGHTS ============
+  let bioNames = [];
+  const bioParse = h => { const m = /^(\d+)'(\d+(?:\.\d+)?)"$/.exec(h || ''); return m ? [m[1], m[2]] : ['', '']; };
+  async function bioLoad(){
+    const box = document.getElementById('bioList');
+    if (!window.pbBio){ box.textContent = 'ncs-bio.js did not load.'; return; }
+    const [m, b, r] = await Promise.all([
+      sb.from('puckbunker_player_bio').select('*'),
+      sb.from('puckbunker_draft_board').select('name,rank').order('rank', { ascending: true }),
+      sb.from('puckbunker_reports').select('name'),
+    ]);
+    if (m.error){
+      box.innerHTML = '<div style="font-size:12px; color:var(--ice-dim);">Could not load: ' + escapeHtml(m.error.message) +
+        '. Run supabase-migration-player-bio.sql in the Supabase SQL Editor first.</div>';
+      return;
+    }
+    pbBio.merge(m.data);
+    const seen = {}; bioNames = [];
+    const add = n => { const k = pbBio.nameKey(n); if (k && !seen[k]){ seen[k] = true; bioNames.push(n.trim()); } };
+    (b.data || []).forEach(x => add(x.name || ''));
+    (r.data || []).forEach(x => add(x.name || ''));
+    (m.data || []).forEach(x => add(x.name || ''));
+    bioRender();
+  }
+  function bioRender(){
+    const only = document.getElementById('bioOnlyMissing').checked;
+    const box = document.getElementById('bioList');
+    const field = (cls, v, w, ph, step) => '<input type="number" class="' + cls + '" value="' + v + '" placeholder="' + ph + '" min="0" step="' + step +
+      '" style="width:' + w + 'px; display:inline-block; margin:0 4px;">';
+    const row = (i, name, nameCell) => {
+      const found = name ? pbBio.find(name) : null, src = name ? pbBio.source(name) : null;
+      const man = name ? pbBio.manual()[pbBio.nameKey(name)] : null;
+      const [ft, inch] = bioParse(man ? man.height : (found ? found[0] : ''));
+      const lb = man ? man.weight : (found ? found[1] : '');
+      return '<div class="bio-row" data-i="' + i + '" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 0; border-top:1px solid var(--line, #2a2d31);">' +
+        nameCell +
+        field('bft', ft, 60, 'ft', '1') + '<span>′</span>' + field('bin', inch, 64, 'in', '0.25') + '<span>″</span>' +
+        field('blb', lb, 72, 'lb', '1') + '<span>lb</span>' +
+        '<button class="btn btn-primary" type="button" data-bio="save">Save</button>' +
+        (man ? '<button class="btn btn-ghost" type="button" data-bio="clear">Remove mine</button>' : '') +
+        '<span class="mono" style="font-size:11px; color:var(--ice-dim);">' + (src === 'manual' ? 'entered by you' : src === 'file' ? 'Central Scouting' : 'missing') + '</span>' +
+        '<span class="bmsg mono" style="font-size:11px; color:var(--ice-dim);"></span></div>';
+    };
+    const addRow = row(-1, '', '<input type="text" class="bname" placeholder="Add another player: first and last name" style="width:260px; display:inline-block; margin-right:6px;">');
+    const list = bioNames.map((n, i) => ({ n, i })).filter(x => !only || !pbBio.find(x.n));
+    box.innerHTML = addRow + (list.length ? list.map(x => row(x.i, x.n, '<strong style="min-width:220px;">' + escapeHtml(x.n) + '</strong>')).join('') :
+      '<div style="font-size:13px; color:var(--ice-dim); padding-top:12px;">' + (only ? 'Everyone on your board and in your reports has a height and weight.' : 'No players yet.') + '</div>');
+  }
+  async function bioAct(e){
+    const btn = e.target.closest('button[data-bio]'); if (!btn) return;
+    const rowEl = btn.closest('.bio-row'), i = +rowEl.dataset.i, msg = rowEl.querySelector('.bmsg'), status = document.getElementById('bioStatus');
+    const name = i < 0 ? rowEl.querySelector('.bname').value.trim() : bioNames[i];
+    if (!name){ msg.textContent = 'Type the player\'s name.'; return; }
+    const key = pbBio.nameKey(name);
+    if (btn.dataset.bio === 'clear'){
+      const { error } = await sb.from('puckbunker_player_bio').delete().eq('name_key', key);
+      if (error){ msg.textContent = 'Failed: ' + error.message; return; }
+      status.textContent = 'Removed. Reload the page to see the Central Scouting numbers again.';
+      return bioLoad();
+    }
+    const ft = parseInt(rowEl.querySelector('.bft').value, 10), inch = parseFloat(rowEl.querySelector('.bin').value || '0'), lb = parseInt(rowEl.querySelector('.blb').value, 10);
+    if (!(ft >= 4 && ft <= 7) || !(inch >= 0 && inch < 12) || !(lb >= 80 && lb <= 350)){
+      msg.textContent = 'Check the numbers: feet 4 to 7, inches 0 to 11.75, weight 80 to 350 lb.'; return;
+    }
+    const row = { name_key: key, name, height: ft + "'" + inch + '"', weight: lb, updated_at: new Date().toISOString() };
+    btn.disabled = true;
+    const { error } = await sb.from('puckbunker_player_bio').upsert(row);
+    btn.disabled = false;
+    if (error){ msg.textContent = 'Failed: ' + error.message; return; }
+    status.textContent = 'Saved ' + name + ': ' + pbBio.ht(row.height) + ', ' + lb + ' lb. It shows on the site within a few minutes.';
+    await bioLoad();
+  }
+  document.getElementById('bioOnlyMissing').addEventListener('change', bioRender);
+  document.getElementById('bioList').addEventListener('click', bioAct);
+
   async function initAdmin(){
     wjLoad();
+    bioLoad();
     initArticles();
     await loadDrafts();
     renderDraftsList();
