@@ -86,6 +86,8 @@ class RedLight(unittest.TestCase):
         self.assertIsNone(lamp_position(frame))
         frame[160:168,200:214] = (102,106,235)
         self.assertEqual(lamp_position(frame),(207,84))
+        frame[160:168,200:214] = (128,119,192)
+        self.assertEqual(lamp_position(frame),(207,84))
         frame[160:168,300:314] = (102,106,235)
         self.assertIsNone(lamp_position(frame))
 

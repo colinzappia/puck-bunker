@@ -1035,6 +1035,36 @@ def fragment_check(video, detect, stride):
     return check
 
 
+def ending_conflict(data, result):
+    """Describe conflicting reads without using them to extend the marker."""
+    tracks = data.get('tracklets')
+    if not tracks or not result['points'] or data['stride'] != 1:
+        return False
+    last = result['points'][-1]
+    i = last['frame']
+    rows = data['rows']
+    if (i+2 >= len(rows) or i+1 in data['cuts'] or i+2 in data['cuts']
+            or last.get('source') not in ('detector','bidirectional_gap')):
+        return False
+    box = np.array(last['box'])*([data['width'],data['height']]*2)
+    indices = [k for k,row in enumerate(rows[i]) if np.allclose(box,row[0])]
+    if len(indices)!=1:
+        return False
+    tid = tracks[i][indices[0]]
+    if tid is None or tid < 0 or tracks[i].count(tid)!=1:
+        return False
+    number = result['number']
+    for j in (i+1,i+2):
+        if tracks[j].count(tid)!=1:
+            return False
+        words = rows[j][tracks[j].index(tid)][3]
+        if words.get(number,0)>=.79 or not any(
+                len(word)==len(number) and word!=number and score>=.9
+                for word,score in words.items()):
+            return False
+    return True
+
+
 def resolve(video, observations, number, *, zoom=None, trace=None):
     from combine import source_key, opportunities
     from dense import refine
@@ -1106,6 +1136,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
                   status='candidate_review_required' if points else 'unresolved')
     if stride>1:
         result = refine(video,result)
+    if ending_conflict(observations,result):
+        result['ending_conflict_frame'] = points[-1]['frame']+1
     result['windows'] = group_windows(result['points'],1)
     result['review_groups'] = opportunities(result['windows'],fps,result['cut_frames'])
     return result

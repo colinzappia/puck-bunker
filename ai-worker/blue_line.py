@@ -84,7 +84,7 @@ def lamp_position(frame):
     """Small bright red/pink region in the boards band, excluding scoreboard."""
     image = cv2.resize(frame,(960,540))[80:285]
     b,g,r = cv2.split(image.astype(np.int16))
-    mask = (r>215)&(r-g>65)&(r-b>30)&(b>80)
+    mask = (r>175)&(r-g>45)&(r-b>18)&(b>80)
     stats = cv2.connectedComponentsWithStats(mask.astype(np.uint8))[2]
     hits = [(x+w/2,y+h/2) for x,y,w,h,n in stats[1:].tolist()
             if 35<=n<=160 and 6<=w<=21 and 4<=h<=15 and n>=.38*w*h]

@@ -216,3 +216,19 @@ class CropConfirmationTest(unittest.TestCase):
         self.assertIsNone(self.run_crop(lambda b:[b,b]))
         self.assertIsNone(self.run_crop(lambda b:[np.array(b)+[13,0,13,0]]))
         self.assertIsNone(self.run_crop(colour=(-.1,.7)))
+
+
+class EndingConflict(unittest.TestCase):
+    def test_conflict_requires_two_reads_on_same_path(self):
+        from broadcast import ending_conflict
+        row = [[10,10,40,70],0,0,{'23':.93}]
+        data = dict(rows=[[row],[row],[row]],tracklets=[[6],[6],[6]],
+                    stride=1,width=100,height=100,cuts=[])
+        result = dict(number='22',points=[dict(frame=0,source='bidirectional_gap',
+                                               box=[.1,.1,.4,.7])])
+        self.assertTrue(ending_conflict(data,result))
+        for changes in [dict(cuts=[1]),dict(tracklets=[[6],[7],[6]]),
+                        dict(stride=2),dict(width=200),dict(tracklets=None)]:
+            self.assertFalse(ending_conflict(dict(data,**changes),result))
+        data['rows'][2]=[[*row[:3],{'22':.92,'23':.94}]]
+        self.assertFalse(ending_conflict(data,result))

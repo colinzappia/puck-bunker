@@ -1072,7 +1072,7 @@ $('keepReview').onclick=async()=>{
   $('keepReview').disabled=true;
   try{
     const analysis={};
-    for(const name of ['source_key','size','fps','frames','number','colour','points','ocr_frames','review_cues','review_intervals','review_groups','cut_frames'])
+    for(const name of ['source_key','size','fps','frames','number','colour','points','ocr_frames','ending_conflict_frame','review_cues','review_intervals','review_groups','cut_frames'])
       if(r[name]!=null)analysis[name]=r[name];
     const bytes=new TextEncoder().encode(JSON.stringify({analysis,clips,origin,index:clips.indexOf(selected)}));
     const until=Date.now()+reviewTTL,iv=crypto.getRandomValues(new Uint8Array(12));
@@ -1861,6 +1861,8 @@ function drawOverview(){
     const ending=untrackedEnding(r);
     if(ending!==null){
       row.append(' · AI tracking ends at '+Number(ending.toFixed(2))+'s. ',
+        r.ending_conflict_frame===Math.round(ending*r.fps)
+          ? 'The next two jersey reads disagree with #'+r.number+'. Identity uncertain. ' : '',
         button('Replay ending',()=>replayReturn(s.item,ending,5)));
     }
     const stats=trackingBreakdown(r);

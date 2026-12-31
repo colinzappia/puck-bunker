@@ -72,6 +72,10 @@ with sync_playwright() as pw:
     cases = [('22',False,False),('22',True,False),('19',False,False)]
     if args.compressed19:
         cases.append(('19',False,True))
+    if args.line_result:
+        import sys
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ai-worker'))
+        from blue_line import review_cues
     for n, stale, compressed in cases:
         calls=[]
         attempts=[]
@@ -79,15 +83,16 @@ with sync_playwright() as pw:
             r=json.loads(args.compressed19.read_text())['output']['analysis']
             assert r['colour']=='white'
             if args.line_result:
-                import sys
-                sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ai-worker'))
-                from blue_line import review_cues
                 result=json.loads(args.line_result.read_text())
                 assert all(result[k]==r[k] for k in ('source_key','number','frames','fps','size'))
                 assert r['points']==[{k:p[k] for k in ('frame','x','y','source','track_id')} for p in result['points']]
                 r['review_cues']=review_cues(root/'pb19gpu.mp4',result)
         else:
             r=json.loads((root / f'boardtrial{n}.json').read_text())
+        if n=='22' and args.line_result and not stale:
+            r['review_cues']=review_cues(root/'paired22.mp4',r)
+            # Simulate the optional diagnostic from the newer worker.
+            r['ending_conflict_frame']=212
         p=browser.new_page()
         p.route('**/*',serve)
         p.on('dialog',lambda d:d.accept())
@@ -136,6 +141,11 @@ with sync_playwright() as pw:
             assert len(attempts)==3 and attempts[1]==attempts[2]!=attempts[0]
         assert len(calls)==(2 if n=='22' or compressed else 1),p.inner_text('#autoStatus')
         if n=='22':
+            if args.line_result:
+                assert 'next two jersey reads disagree with #22' in p.inner_text('#overview')
+                p.get_by_role('button',name='Replay red light at 19.2s').click()
+                p.wait_for_function('!video.paused && video.currentTime>=16.2 && video.currentTime<18')
+                p.evaluate('video.pause()')
             print(p.inner_text('#overview')[:220])
             p.get_by_role('button',name='Replay return at 13.7s').click(timeout=12000)
             p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=12000)

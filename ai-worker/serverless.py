@@ -83,6 +83,8 @@ def handle(job, device="cuda"):
         if colour == "white" and os.getenv("PB_BLUE_LINE") == "1":
             from blue_line import review_cues
             output["analysis"]["review_cues"] = review_cues(video, result)[:12]
+        if "ending_conflict_frame" in result:
+            output["analysis"]["ending_conflict_frame"] = result["ending_conflict_frame"]
         output["analysis"]["colour"] = colour
         output["analysis"]["ocr_frames"] = result.get("ocr_frames", [])
         output["analysis"]["cut_frames"] = result.get("cut_frames", [])
