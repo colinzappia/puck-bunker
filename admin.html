@@ -2692,6 +2692,10 @@
   // ============ WORLD JUNIORS SCORES ============
   let wjRows = {};
   const wjStarted = g => Date.parse(g.d + 'T' + g.mt + ':00-07:00') <= Date.now();
+  // Group games plus playoff games. Playoff games get their two teams picked here.
+  const wjGames = () => window.PB_WJ.games.map(g => ({ ...g, ko: false }))
+    .concat(window.PB_WJ.knockout.map(g => ({ ...g, ko: true })));
+  const wjSoon = g => Date.parse(g.d + 'T12:00:00-07:00') - Date.now() < 2 * 86400000;
   async function wjLoad(){
     const box = document.getElementById('wjList');
     if (!window.PB_WJ){ box.textContent = 'The schedule did not load.'; return; }
@@ -2708,32 +2712,41 @@
   function wjRender(){
     const D = window.PB_WJ, T = D.teams;
     const only = document.getElementById('wjOnlyDue').checked;
-    const games = D.games.filter(g => !only || (!wjRows[g.id] && !g.score && wjStarted(g)));
+    const scored = g => (wjRows[g.id] && wjRows[g.id].score_a != null) || (g.score && !g.ko);
+    const games = wjGames().filter(g => !only || (!scored(g) && (g.ko ? wjSoon(g) : wjStarted(g))));
     const box = document.getElementById('wjList');
     if (!games.length){
       box.innerHTML = '<div style="font-size:13px; color:var(--ice-dim);">' +
         (only ? 'Nothing waiting. Every game that has started has a score.' : 'No games.') + '</div>';
       return;
     }
+    const teamName = c => (T[c] ? T[c].name : '');
     box.innerHTML = games.map(g => {
-      const row = wjRows[g.id] || (g.score ? { score_a: g.score[0], score_b: g.score[1], ot: g.ot || '' } : null);
-      const a = row ? row.score_a : '', b = row ? row.score_b : '', ot = row ? (row.ot || '') : '';
+      const saved = wjRows[g.id];
+      const row = saved || (g.score && !g.ko ? { score_a: g.score[0], score_b: g.score[1], ot: g.ot || '' } : null);
+      const a = row && row.score_a != null ? row.score_a : '', b = row && row.score_b != null ? row.score_b : '', ot = row ? (row.ot || '') : '';
       const num = (cls, v) => '<input type="number" min="0" max="30" class="' + cls + '" value="' + v + '" style="width:64px; display:inline-block; margin:0 6px;">';
-      return '<div class="wjrow" data-id="' + g.id + '" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 0; border-top:1px solid var(--line, #2a2d31);">' +
-        '<span class="mono" style="font-size:11px; width:92px; color:var(--ice-dim);">' + g.d.slice(5) + ' · ' + g.mt + ' MT</span>' +
-        '<strong style="min-width:96px;">' + escapeHtml(T[g.t[0]].name) + '</strong>' + num('wja', a) + '<span>–</span>' + num('wjb', b) +
-        '<strong style="min-width:96px;">' + escapeHtml(T[g.t[1]].name) + '</strong>' +
+      const pick = (cls, cur) => '<select class="' + cls + '" style="width:auto; min-width:130px; display:inline-block; margin:0 6px;"><option value="">Team…</option>' +
+        Object.keys(T).map(c => '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + escapeHtml(T[c].name) + '</option>').join('') + '</select>';
+      const curA = (saved && saved.team_a) || (g.t ? g.t[0] : ''), curB = (saved && saved.team_b) || (g.t ? g.t[1] : '');
+      const left = g.d.slice(5) + ' · ' + g.mt + ' MT' + (g.ko ? ' · ' + g.label : '');
+      const names = g.ko
+        ? pick('wjt0', curA) + num('wja', a) + '<span>–</span>' + num('wjb', b) + pick('wjt1', curB)
+        : '<strong style="min-width:96px;">' + escapeHtml(teamName(g.t[0])) + '</strong>' + num('wja', a) + '<span>–</span>' + num('wjb', b) +
+          '<strong style="min-width:96px;">' + escapeHtml(teamName(g.t[1])) + '</strong>';
+      return '<div class="wjrow" data-id="' + g.id + '" data-ko="' + (g.ko ? 1 : 0) + '" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 0; border-top:1px solid var(--line, #2a2d31);">' +
+        '<span class="mono" style="font-size:11px; min-width:' + (g.ko ? 230 : 92) + 'px; color:var(--ice-dim);">' + escapeHtml(left) + '</span>' + names +
         '<select class="wjot" style="width:auto; display:inline-block; margin:0 6px;">' +
           ['', 'OT', 'SO'].map(o => '<option value="' + o + '"' + (o === ot ? ' selected' : '') + '>' + (o || 'Regulation') + '</option>').join('') + '</select>' +
-        '<button class="btn btn-primary" type="button" data-wj="save">Save</button>' +
-        (wjRows[g.id] ? '<button class="btn btn-ghost" type="button" data-wj="clear">Clear</button>' : '') +
+        '<button class="btn btn-primary" type="button" data-wj="save">' + (g.ko ? 'Save matchup / score' : 'Save') + '</button>' +
+        (saved ? '<button class="btn btn-ghost" type="button" data-wj="clear">Clear</button>' : '') +
         '<span class="wjmsg mono" style="font-size:11px; color:var(--ice-dim);"></span></div>';
     }).join('');
   }
   async function wjAct(e){
     const btn = e.target.closest('button[data-wj]');
     if (!btn) return;
-    const rowEl = btn.closest('.wjrow'), id = rowEl.dataset.id, msg = rowEl.querySelector('.wjmsg');
+    const rowEl = btn.closest('.wjrow'), id = rowEl.dataset.id, ko = rowEl.dataset.ko === '1', msg = rowEl.querySelector('.wjmsg');
     if (btn.dataset.wj === 'clear'){
       const { error } = await sb.from('puckbunker_wj_scores').delete().eq('game_id', id);
       if (error){ msg.textContent = 'Failed: ' + error.message; return; }
@@ -2742,21 +2755,34 @@
       wjRender();
       return;
     }
-    const a = parseInt(rowEl.querySelector('.wja').value, 10), b = parseInt(rowEl.querySelector('.wjb').value, 10);
+    const rawA = rowEl.querySelector('.wja').value.trim(), rawB = rowEl.querySelector('.wjb').value.trim();
     const ot = rowEl.querySelector('.wjot').value || null;
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 30 || b > 30 || a === b){
-      msg.textContent = 'Enter both scores. A game cannot end tied.'; return;
+    const row = { game_id: id, ot, updated_at: new Date().toISOString() };
+    if (ko){
+      const ta = rowEl.querySelector('.wjt0').value, tb = rowEl.querySelector('.wjt1').value;
+      if (!ta || !tb || ta === tb){ msg.textContent = 'Choose two different teams.'; return; }
+      row.team_a = ta; row.team_b = tb;
     }
-    if (ot && Math.abs(a - b) !== 1){
-      msg.textContent = 'An overtime or shootout game is decided by one goal. Check the score.'; return;
+    if (ko && rawA === '' && rawB === ''){
+      row.score_a = null; row.score_b = null; row.ot = null;           // matchup only, no score yet
+    } else {
+      const a = parseInt(rawA, 10), b = parseInt(rawB, 10);
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 30 || b > 30 || a === b){
+        msg.textContent = 'Enter both scores. A game cannot end tied.'; return;
+      }
+      if (ot && Math.abs(a - b) !== 1){
+        msg.textContent = 'An overtime or shootout game is decided by one goal. Check the score.'; return;
+      }
+      row.score_a = a; row.score_b = b;
     }
     btn.disabled = true;
-    const row = { game_id: id, score_a: a, score_b: b, ot, updated_at: new Date().toISOString() };
     const { error } = await sb.from('puckbunker_wj_scores').upsert(row);
     btn.disabled = false;
     if (error){ msg.textContent = 'Failed: ' + error.message; return; }
     wjRows[id] = row;
-    document.getElementById('wjStatus').textContent = 'Saved ' + a + '–' + b + (ot ? ' ' + ot : '') + '. The World Juniors page now shows it.';
+    document.getElementById('wjStatus').textContent = row.score_a == null
+      ? 'Saved the matchup. The World Juniors page now shows it.'
+      : 'Saved ' + row.score_a + '–' + row.score_b + (row.ot ? ' ' + row.ot : '') + '. The World Juniors page now shows it.';
     wjRender();
   }
   document.getElementById('wjList').addEventListener('click', wjAct);
