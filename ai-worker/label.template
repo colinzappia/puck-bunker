@@ -10,6 +10,7 @@ canvas{display:block;max-width:100%;max-height:68vh;margin:.6em auto;touch-actio
 <strong>PuckBunker / Private frame review</strong>
 <span id="status"></span>
 <p id="instructions"></p>
+<p><small id="keys"></small></p>
 <section id="score" role="status" hidden></section>
 <canvas></canvas>
 <button id="play" disabled>Replay nearby action</button>
@@ -79,6 +80,9 @@ function show(){
   const f=current(), value=data()[f];
   el('status').textContent=' · White #'+meta.number+' · '+(f==null?'No highlights':'Frame '+f+' · '+(f/meta.fps).toFixed(3)+' s')+' · '+Object.keys(data()).length+'/'+list().length+' reviewed · '+(value===null?'absent':Array.isArray(value)?'visible':value||'');
   el('instructions').textContent=locked?'Identify the skater under the yellow circle. Use uncertain when identity cannot be resolved.':'Draw a rectangle around white #'+meta.number+' whenever visible, including partial views. Skip unresolved frames for later review.';
+  el('keys').textContent='← / → move · R replay · N next missing · '+(locked?
+    '1 target · 2 opponent · 3 teammate · 4 other · 5 uncertain':
+    'A absent · Shift-click the skater’s centre to reuse the previous box size when it still fits. Drag to resize.');
   el('finish').textContent=locked?'Verify and export':'Lock visibility labels';
   el('reuse').hidden=locked||!meta.source_key||Object.keys(targets).length>0;
   el('finish').disabled=!list().every(i=>Object.hasOwn(data(),i));
@@ -118,9 +122,35 @@ function position(e){
   const r=canvas.getBoundingClientRect();
   return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(x=>Math.min(1,Math.max(0,x)));
 }
-canvas.onpointerdown=e=>{if(ready&&!locked){canvas.setPointerCapture(e.pointerId);drag=position(e)}};
+// Use only a human-drawn size, never a predicted position.
+function priorSizeAt(e){
+  const last=targets[current()-1];
+  if(!Array.isArray(last)||!e.shiftKey||locked||!ready)return null;
+  const [x,y]=position(e),w=(last[2]-last[0])/2,h=(last[3]-last[1])/2;
+  const box=[x-w,y-h,x+w,y+h];
+  return validTarget(box)?box:null;
+}
+canvas.onpointerdown=e=>{
+  if(!ready||locked||e.button!==0||!e.isPrimary)return;
+  if(e.shiftKey){
+    const box=priorSizeAt(e);
+    if(box)record(box);
+    else el('instructions').textContent='Draw a fresh box. The previous frame has no usable size here.';
+    return;
+  }
+  canvas.setPointerCapture(e.pointerId);drag=position(e);
+};
 canvas.onpointermove=e=>{
-  if(!drag)return;
+  if(!drag){
+    if(!ready||locked)return;
+    paint();
+    const box=priorSizeAt(e);
+    if(box){
+      ctx.strokeStyle='#f0bf71';
+      ctx.strokeRect(box[0]*canvas.width,box[1]*canvas.height,(box[2]-box[0])*canvas.width,(box[3]-box[1])*canvas.height);
+    }
+    return;
+  }
   paint();const [x,y]=position(e);ctx.strokeStyle='#04e4bf';
   ctx.strokeRect(drag[0]*canvas.width,drag[1]*canvas.height,(x-drag[0])*canvas.width,(y-drag[1])*canvas.height);
 };
@@ -132,6 +162,25 @@ canvas.onpointerup=e=>{
   record([Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)]);
 };
 el('back').onclick=()=>{index--;show()};el('next').onclick=()=>{index++;show()};
+canvas.onpointerleave=()=>{if(!drag)paint()};
+document.addEventListener('keyup',e=>{if(e.key==='Shift'&&!drag)paint()});
+document.addEventListener('keydown',e=>{
+  if(!ready||drag||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.target.matches('input,textarea'))return;
+  const key=e.key.toLowerCase();
+  if(key==='arrowleft')el('back').click();
+  else if(key==='arrowright')el('next').click();
+  else if(key==='r')el('play').click();
+  else if(key==='n'){
+    const frames=list();
+    for(let n=1;n<=frames.length;n++){
+      const k=(index+n)%frames.length;
+      if(!Object.hasOwn(data(),frames[k])){index=k;show();break;}
+    }
+  }else if(!locked&&key==='a')record(null);
+  else if(locked&&/^[1-5]$/.test(key))el('choices').children[Number(key)-1].click();
+  else return;
+  e.preventDefault();
+});
 function showScore(){
   const visible=all.filter(i=>targets[i]!==null);
   const correct=highlights.filter(i=>identities[i]==='target').length;

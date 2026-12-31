@@ -231,7 +231,32 @@ def local_motion(matrix, pos, direction, fallback):
     return transform[:,:2]@pos+transform[:,2]-pos
 
 
-def suppress_merged_runs(matches, rows, fps):
+def crossing_rival(matches, rows, tracks, left, first, last, right):
+    """A short isolated run borrows a nearby rival's track on ingress and exits on a different skater."""
+    if tracks is None or last==first:
+        return False
+    incoming = tracks[first][matches[first]]
+    outgoing = tracks[last][matches[last]]
+    def separate(t, tid):
+        if tracks[t].count(tid)!=1 or tracks[t][matches[t]]==tid:
+            return False
+        box = rows[t][matches[t]][0]
+        other = rows[t][tracks[t].index(tid)][0]
+        scale = height(box)
+        return .6*scale<=height(other)<=1.6*scale and np.linalg.norm(center(box)-center(other))<1.4*scale
+    if not separate(left,incoming) or not separate(right,outgoing):
+        return False
+    # Colour while overlapping is unreliable. Check the incoming skater before contact.
+    if left<1 or tracks[left-1].count(incoming)!=1:
+        return False
+    for t in (left-1,left):
+        _,white,dark,_ = rows[t][tracks[t].index(incoming)]
+        if white>=0 or dark<.55:
+            return False
+    return True
+
+
+def suppress_merged_runs(matches, rows, fps, tracks=None):
     """Veto short isolated bursts when two nearby players collapse into one box."""
     ordered = sorted(matches)
     kept = dict(matches)
@@ -243,7 +268,13 @@ def suppress_merged_runs(matches, rows, fps):
         while last+1 in matches:
             last += 1
         right = last+2
-        if right not in matches or last-first+1 > .3*fps:
+        if right not in matches or last-first+1 > .5*fps:
+            continue
+        if crossing_rival(matches,rows,tracks,left,first,last,right):
+            for t in range(first,last+1):
+                kept.pop(t,None)
+            continue
+        if last-first+1 > .3*fps:
             continue
         a,b = (rows[t][matches[t]][0] for t in (left,right))
         # A nearby non-target skater must be visible on both missing samples.
@@ -684,7 +715,8 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         if trace is not None:
             for i,k in guarded.items():
                 trace[i]['guarded'] = k
-        return suppress_merged_runs(guarded, rows, fps), sorted(accepted)
+        kept = suppress_merged_runs(guarded, rows, fps, tracks)
+        return kept, sorted(i for i in accepted if i in kept)
     # Recover a single skipped sample only when one actual detection agrees
     # with both surrounding positions and their scale. Never invent a box.
     for i in sorted(set(consensus).intersection(j-2 for j in consensus)):

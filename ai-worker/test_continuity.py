@@ -190,6 +190,26 @@ class ContinuityTest(unittest.TestCase):
 
 
 class MergedRunTest(unittest.TestCase):
+    def test_rival_path_across_short_overlap(self):
+        from broadcast import suppress_merged_runs
+        rows = [[player(i),player(i,offset=80)] for i in range(9)]
+        for i in [0,1]:
+            rows[i][1][1:3] = [-.08,.62]
+        tracks = [[1,2],[1,2],[2,3],[2,4],[2,5],[2,6],[7,8],[7,8],[9,7]]
+        path = {i:0 for i in (0,1,3,4,5,6,8)}
+        def keep():
+            return suppress_merged_runs(path,rows,10,tracks)
+        self.assertEqual(keep(),{0:0,1:0,8:0})
+        self.assertEqual(len(path),7)
+        tracks[8]=[7,9]
+        self.assertEqual(keep(),path)
+        tracks[8]=[9,7]
+        rows[0][1][1]=.3
+        self.assertEqual(keep(),path)
+        rows[0][1][1]=-.08
+        rows[1][1][0]=[600,100,660,200]
+        self.assertEqual(keep(),path)
+
     def test_crowded_burst_only(self):
         from broadcast import suppress_merged_runs
         matches = {0:0,2:0,3:0,5:0}
