@@ -893,13 +893,13 @@
     rows = rows.filter(counted);
     if (!rows.length) return EMPTY;
     var withOpp = !!opts.opp, season = opts.season;
-    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Player</th><th>Team</th><th class="hide-sm">League</th>' + (withOpp ? '<th class="hide-sm">Opponent</th>' : "") +
+    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Player</th><th>Team</th><th class="hide-sm">League</th><th class="hide-sm" title="Height and weight, NHL Central Scouting (Oct 26 list)">Ht / Wt</th>' + (withOpp ? '<th class="hide-sm">Opponent</th>' : "") +
             '<th class="n">G</th><th class="n">A</th><th class="n">PTS</th>' +
             (season ? '<th class="n" title="' + esc(opts.seasonTip) + '">Season</th>' : "") + '</tr></thead><tbody>';
     rows.forEach(function (r) {
       var sv = season ? season[keyOf(r)] : null;
       h += "<tr><td>" + esc(r.player) + (r.confidence === "single-game" ? '<span class="tt-mark" title="From the season-total change; only one game was played">*</span>' : "") +
-           '</td><td class="dim">' + esc(r.team) + '</td><td class="dim hide-sm">' + esc(r.league) + "</td>" +
+           '</td><td class="dim">' + esc(r.team) + '</td><td class="dim hide-sm">' + esc(r.league) + "</td>" + bioCell(r.player) +
            (withOpp ? '<td class="dim hide-sm">' + esc(r.opponent) + "</td>" : "") +
            '<td class="n">' + r.g + '</td><td class="n">' + r.a + '</td><td class="n pts">' + (r.g + r.a) + "</td>" +
            (season ? '<td class="n season">' + (sv ? sv.g + sv.a : "–") + "</td>" : "") + "</tr>";
@@ -921,9 +921,9 @@
   function goalieTable(rows) {
     rows = rows.filter(function (g) { return g.qualifies; });
     if (!rows.length) return '<div class="tt-panel"><div class="tt-empty">None.</div></div>';
-    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Goalie</th><th>Team</th><th>Date</th><th class="hide-sm">Opponent</th><th class="n">Saves</th><th class="n">GA</th></tr></thead><tbody>';
+    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Goalie</th><th>Team</th><th class="hide-sm" title="Height and weight, NHL Central Scouting (Oct 26 list)">Ht / Wt</th><th>Date</th><th class="hide-sm">Opponent</th><th class="n">Saves</th><th class="n">GA</th></tr></thead><tbody>';
     rows.forEach(function (g) {
-      h += "<tr><td>" + esc(g.goalie) + '</td><td class="dim">' + esc(g.team) + "</td><td>" + label(g.date) + '</td><td class="dim hide-sm">' + esc(g.opponent) +
+      h += "<tr><td>" + esc(g.goalie) + '</td><td class="dim">' + esc(g.team) + "</td>" + bioCell(g.goalie) + "<td>" + label(g.date) + '</td><td class="dim hide-sm">' + esc(g.opponent) +
            '</td><td class="n">' + (g.shots == null ? "–" : g.saves + "/" + g.shots) + '</td><td class="n pts">' + g.ga + "</td></tr>";
     });
     return h + "</tbody></table></div>";
@@ -1045,6 +1045,10 @@
       if (c > baseline.through) baseline.through = c;
       baseline.players[nameKey(r.player)] = { player: r.player, team: r.team || "", league: r.league || "", g: r.g || 0, a: r.a || 0 };
     });
+  }
+  function bioCell(name) {
+    var bio = (window.PB_BIO || {})[nameKey(name)];
+    return '<td class="dim hide-sm">' + (bio ? esc(bio[0]) + " / " + bio[1] + " lb" : "–") + "</td>";
   }
   function nameKey(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
   function daysApart(a, b) { return Math.abs(Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400000; }
