@@ -724,7 +724,7 @@
               Scores are in the same order as the teams are listed. For an overtime or shootout game, choose OT or SO.
             </p>
             <div id="wjStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
-            <div id="wjList"></div>
+            <div id="wjList" style="overflow-x:auto;"></div>
           </div>
         </div>
 
@@ -2737,21 +2737,21 @@
       const saved = wjRows[g.id];
       const row = saved || (g.score && !g.ko ? { score_a: g.score[0], score_b: g.score[1], ot: g.ot || '' } : null);
       const a = row && row.score_a != null ? row.score_a : '', b = row && row.score_b != null ? row.score_b : '', ot = row ? (row.ot || '') : '';
-      const num = (cls, v) => '<input type="number" min="0" max="30" class="' + cls + '" value="' + v + '" style="width:64px; display:inline-block; margin:0 6px;">';
-      const pick = (cls, cur) => '<select class="' + cls + '" style="width:auto; min-width:130px; display:inline-block; margin:0 6px;"><option value="">Team…</option>' +
+      const num = (cls, v) => '<input type="number" min="0" max="30" class="' + cls + '" value="' + v + '" style="width:58px; display:inline-block; margin:0 2px;">';
+      const pick = (cls, cur) => '<select class="' + cls + '" style="width:auto; min-width:112px; display:inline-block; margin:0 2px;"><option value="">Team…</option>' +
         Object.keys(T).map(c => '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + escapeHtml(T[c].name) + '</option>').join('') + '</select>';
       const curA = (saved && saved.team_a) || (g.t ? g.t[0] : ''), curB = (saved && saved.team_b) || (g.t ? g.t[1] : '');
-      const left = g.d.slice(5) + ' · ' + g.mt + ' MT' + (g.ko ? ' · ' + g.label : '');
+      const ABBR = { 'ko-rel': 'REL', 'ko-qf1': 'QF1', 'ko-qf2': 'QF2', 'ko-qf3': 'QF3', 'ko-qf4': 'QF4', 'ko-sf1': 'SF1', 'ko-sf2': 'SF2', 'ko-bronze': 'BRONZE', 'ko-gold': 'GOLD' };
+      const left = g.d.slice(5) + ' · ' + g.mt + (g.ko ? ' · ' + (ABBR[g.id] || g.label) : '');
       const names = g.ko
         ? pick('wjt0', curA) + num('wja', a) + '<span>–</span>' + num('wjb', b) + pick('wjt1', curB)
-        : '<strong style="min-width:96px;">' + escapeHtml(teamName(g.t[0])) + '</strong>' + num('wja', a) + '<span>–</span>' + num('wjb', b) +
-          '<strong style="min-width:96px;">' + escapeHtml(teamName(g.t[1])) + '</strong>';
-      return '<div class="wjrow" data-id="' + g.id + '" data-ko="' + (g.ko ? 1 : 0) + '" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 0; border-top:1px solid var(--line, #2a2d31);">' +
-        '<span class="mono" style="font-size:11px; min-width:' + (g.ko ? 230 : 92) + 'px; color:var(--ice-dim);">' + escapeHtml(left) + '</span>' + names +
-        '<select class="wjot" style="width:auto; display:inline-block; margin:0 6px;">' +
-          ['', 'OT', 'SO'].map(o => '<option value="' + o + '"' + (o === ot ? ' selected' : '') + '>' + (o || 'Regulation') + '</option>').join('') + '</select>' +
-        '<button class="btn btn-primary" type="button" data-wj="save">' + (g.ko ? 'Save matchup / score' : 'Save') + '</button>' +
-        (saved ? '<button class="btn btn-ghost" type="button" data-wj="clear">Clear</button>' : '') +
+        : '<strong style="min-width:84px; text-align:right;">' + escapeHtml(teamName(g.t[0])) + '</strong>' + num('wja', a) + '<span>–</span>' + num('wjb', b) +
+          '<strong style="min-width:84px;">' + escapeHtml(teamName(g.t[1])) + '</strong>';
+      return '<div class="wjrow" data-id="' + g.id + '" data-ko="' + (g.ko ? 1 : 0) + '" style="display:flex; flex-wrap:nowrap; align-items:center; gap:4px; padding:8px 0; border-top:1px solid var(--line, #2a2d31); white-space:nowrap;">' +
+        '<span class="mono" style="font-size:11px; min-width:' + (g.ko ? 128 : 104) + 'px; color:var(--ice-dim);">' + escapeHtml(left) + '</span>' + names +
+        '<select class="wjot" style="width:auto; display:inline-block; margin:0 4px;">' +
+          ['', 'OT', 'SO'].map(o => '<option value="' + o + '"' + (o === ot ? ' selected' : '') + '>' + (o || 'Reg') + '</option>').join('') + '</select>' +
+        '<button class="btn btn-primary" type="button" data-wj="save">' + 'Save</button>' +
         '<span class="wjmsg mono" style="font-size:11px; color:var(--ice-dim);"></span></div>';
     }).join('');
   }
@@ -2759,14 +2759,6 @@
     const btn = e.target.closest('button[data-wj]');
     if (!btn) return;
     const rowEl = btn.closest('.wjrow'), id = rowEl.dataset.id, ko = rowEl.dataset.ko === '1', msg = rowEl.querySelector('.wjmsg');
-    if (btn.dataset.wj === 'clear'){
-      const { error } = await sb.from('puckbunker_wj_scores').delete().eq('game_id', id);
-      if (error){ msg.textContent = 'Failed: ' + error.message; return; }
-      delete wjRows[id];
-      document.getElementById('wjStatus').textContent = 'Cleared.';
-      wjRender();
-      return;
-    }
     const rawA = rowEl.querySelector('.wja').value.trim(), rawB = rowEl.querySelector('.wjb').value.trim();
     const ot = rowEl.querySelector('.wjot').value || null;
     const row = { game_id: id, ot, updated_at: new Date().toISOString() };
