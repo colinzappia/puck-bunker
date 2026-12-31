@@ -45,15 +45,15 @@ window.PB_WJ = {
   ],
   // Knockout rounds: matchups are set after the group stage (1A v 4B, 2A v 3B, 1B v 4A, 2B v 3A).
   knockout: [
-    { d:"2027-01-02", v:"EDM", mt:"10:00", label:"Relegation game", note:"5th in Group A vs. 5th in Group B" },
-    { d:"2027-01-02", v:"RD",  mt:"12:00", label:"Quarterfinal 1" },
-    { d:"2027-01-02", v:"EDM", mt:"14:30", label:"Quarterfinal 2" },
-    { d:"2027-01-02", v:"RD",  mt:"17:00", label:"Quarterfinal 3" },
-    { d:"2027-01-02", v:"EDM", mt:"19:30", label:"Quarterfinal 4" },
-    { d:"2027-01-04", v:"EDM", mt:"15:30", label:"Semifinal 1" },
-    { d:"2027-01-04", v:"EDM", mt:"19:30", label:"Semifinal 2" },
-    { d:"2027-01-05", v:"EDM", mt:"15:30", label:"Bronze medal game" },
-    { d:"2027-01-05", v:"EDM", mt:"19:30", label:"Gold medal game" }
+    { d:"2027-01-02", v:"EDM", mt:"10:00", id:"ko-rel", t:["NOR","GER"], label:"Relegation game" },
+    { d:"2027-01-02", v:"RD",  mt:"12:00", id:"ko-qf1", label:"Quarterfinal 1" },
+    { d:"2027-01-02", v:"EDM", mt:"14:30", id:"ko-qf2", label:"Quarterfinal 2" },
+    { d:"2027-01-02", v:"RD",  mt:"17:00", id:"ko-qf3", label:"Quarterfinal 3" },
+    { d:"2027-01-02", v:"EDM", mt:"19:30", id:"ko-qf4", label:"Quarterfinal 4" },
+    { d:"2027-01-04", v:"EDM", mt:"15:30", id:"ko-sf1", label:"Semifinal 1" },
+    { d:"2027-01-04", v:"EDM", mt:"19:30", id:"ko-sf2", label:"Semifinal 2" },
+    { d:"2027-01-05", v:"EDM", mt:"15:30", id:"ko-bronze", label:"Bronze medal game" },
+    { d:"2027-01-05", v:"EDM", mt:"19:30", id:"ko-gold", label:"Gold medal game" }
   ],
   // 2027 NHL Draft-eligible players to watch. status: "named" = on the announced or final roster,
   // "prelim" = on a preliminary roster (cuts still to come), "proj" = projected, roster not yet announced.
