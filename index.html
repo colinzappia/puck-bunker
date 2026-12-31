@@ -487,7 +487,7 @@
   @keyframes board-blink{ 0%,100%{ opacity:1; } 50%{ opacity:0.25; } }
   @media (prefers-reduced-motion:reduce){ .board-month .dot{ animation:none; } }
   .board-row{
-    display:grid; grid-template-columns:64px 1fr 110px 130px 140px; align-items:center;
+    display:grid; grid-template-columns:64px 1fr 130px 140px; align-items:center;
     padding:16px 20px; border-bottom:1px solid var(--steel); gap:14px;
     position:relative; transition:background .2s;
   }
@@ -503,12 +503,13 @@
   .board-row .name a{ color:inherit; text-decoration:none; border-bottom:1px dotted var(--steel); transition:color .15s, border-color .15s; }
   .board-row .name a:hover{ color:var(--hazard); border-color:var(--hazard); }
   .board-row .trend{ font-family:'JetBrains Mono',monospace; font-size:13px; }
-  .board-row .hw{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ice-dim); white-space:nowrap; }
+  .board-row .hw{ display:block; font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:400; letter-spacing:0.04em; color:var(--ice-dim); margin-top:4px; white-space:nowrap; }
+  .board-row .hw:empty{ display:none; }
   .trend-up{ color:var(--cyan); text-shadow:0 0 10px rgba(220,221,221,0.4); }
   .trend-flat{ color:var(--ice-dim); }
   .trend-down{ color:var(--red); }
   .grade-pill{ font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; padding:4px 10px; text-align:center; border:1px solid var(--steel); width:fit-content; }
-  @media (max-width:600px){ .board-row{ grid-template-columns:36px 1fr 70px; } .board-row .trend, .board-row .hw{ display:none; } }
+  @media (max-width:600px){ .board-row{ grid-template-columns:36px 1fr 70px; } .board-row .trend{ display:none; } }
 
   /* ---------- Method / gauges ---------- */
   .method-layout{ display:grid; grid-template-columns:1fr 1fr; gap:60px; margin-top:48px; align-items:start; }
@@ -634,7 +635,7 @@
   @media (max-width:600px){
     .tool-tiles{ grid-template-columns:minmax(0,1fr); }
     .join-card{ padding:28px 22px; }
-    .board-row.head span:nth-child(3), .board-row.head span:nth-child(4){ display:none; }   /* the Ht/Wt and Trend columns are hidden at this width, so hide their headers too */
+    .board-row.head span:nth-child(3){ display:none; }   /* the Trend column is hidden at this width, so hide its header too */
   }
 </style>
 <script src="/traffic.js"></script>
@@ -873,13 +874,12 @@
     </div>
     <div class="board-month reveal" id="boardMonth" hidden><span class="dot" aria-hidden="true"></span><span id="boardMonthText"></span></div>
     <div class="board mono reveal">
-      <div class="board-row head"><span>Rk</span><span>Prospect</span><span title="Height and weight, NHL Central Scouting">Ht / Wt</span><span>Trend</span><span>Grade</span></div>
+      <div class="board-row head"><span>Rk</span><span>Prospect</span><span>Trend</span><span>Grade</span></div>
       <div id="boardRows">
 
       <div class="board-row">
         <span class="rank">—</span>
         <span class="name" style="font-family:'Archivo',sans-serif;">Loading the live board…</span>
-        <span class="hw"></span>
         <span class="trend trend-flat"></span>
         <span class="grade-pill" style="color:var(--ice-dim);">—</span>
       </div>
@@ -1222,7 +1222,7 @@ pbLoadTicker();
         .order('rank', { ascending: true })
         .limit(32); // public board shows the top 32 only
       if (error || !data || !data.length) {
-        container.innerHTML = '<div class="board-row"><span class="rank">—</span><span class="name" style="font-family:\'Archivo\',sans-serif;">The board is updating. Check back shortly.</span><span class="hw"></span><span class="trend trend-flat"></span><span class="grade-pill" style="color:var(--ice-dim);">—</span></div>';
+        container.innerHTML = '<div class="board-row"><span class="rank">—</span><span class="name" style="font-family:\'Archivo\',sans-serif;">The board is updating. Check back shortly.</span><span class="trend trend-flat"></span><span class="grade-pill" style="color:var(--ice-dim);">—</span></div>';
         return;
       }
 
@@ -1252,8 +1252,7 @@ pbLoadTicker();
           : pbEscape(row.name);
         return `<div class="board-row">
           <span class="rank">${rankDisplay}</span>
-          <span class="name" style="font-family:'Archivo',sans-serif;">${nameHtml}${row.position ? ` <span class="pos">${pbEscape(row.position)}</span>` : ''}</span>
-          <span class="hw">${pbEscape(window.pbBio ? window.pbBio.text(row.name) : '') || '–'}</span>
+          <span class="name" style="font-family:'Archivo',sans-serif;">${nameHtml}${row.position ? ` <span class="pos">${pbEscape(row.position)}</span>` : ''}<span class="hw" title="Height and weight, NHL Central Scouting">${pbEscape(window.pbBio ? window.pbBio.text(row.name) : '')}</span></span>
           ${trendHtml}
           <span class="grade-pill" style="${gradeStyle}">${pbEscape(row.grade || '—')}</span>
         </div>`;
