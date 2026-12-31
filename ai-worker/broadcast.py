@@ -896,7 +896,76 @@ def zoom_candidate(frame, detect, left, right, row, number):
     return min(eligible,key=lambda item:distance(item[0]))
 
 
-def zoom_gaps(video, observations, matches, start, end, number, detector):
+def split_vertical(video, data, i, left, right, number):
+    """Recover the lower skater only when both optical paths and crop detections agree."""
+    from pan_reentry import sample_images, step, torso
+    if data['stride']!=1 or 'tracklets' not in data or data['frames']>30*data['fps']:
+        return None
+    tracks = data['tracklets']
+    tid = tracks[i-1][left]
+    if tid is None or tid<0 or tracks[i+1][right]!=tid or any(
+            tracks[k].count(tid)!=1 for k in (i-1,i,i+1)):
+        return None
+    rows = data['rows']
+    a,b = rows[i-1][left],rows[i+1][right]
+    size = (height(a[0])+height(b[0]))/2
+    if size<48 or abs(height(a[0])-height(b[0]))>.2*size or any(
+            w<.2 or dark>.55 for _,w,dark,_ in (a,b)):
+        return None
+    u,v = torso(a[0]),torso(b[0])
+    mid = (u+v)/2
+    if np.linalg.norm(u-v)>1.15*size:
+        return None
+    index = tracks[i].index(tid)
+    merged = rows[i][index][0]
+    foot = (a[0][3]+b[0][3])/2
+    if (not 1.4*size<height(merged)<2.2*size or abs(merged[3]-foot)>.15*size
+            or abs(center(merged)[0]-mid[0])>.15*size):
+        return None
+    for k, (box,_,_,words) in enumerate(rows[i]):
+        if k!=index and (np.linalg.norm(torso(box)-mid)<.75*size or words.get(number,0)>=.79):
+            return None
+        if k==index and any(word!=number and score>=.79 for word,score in words.items()):
+            return None
+    images = sample_images(video,0,i-1,i+1,1)
+    if not images:
+        return None
+    delta = (v-u)/2
+    p = step(images[i-1],images[i],u,delta,size)
+    q = step(images[i+1],images[i],v,-delta,size)
+    if p is None or q is None or np.linalg.norm(p-q)>.09*size:
+        return None
+    return (p+q)/2,size,foot
+
+
+def lower_skater(frame, detect, pos, size, foot):
+    from pan_reentry import torso
+    hits = []
+    y = round(pos[1]-.48*size)
+    for factor in (2,3.5):
+        side = round(factor*size)
+        x = round(pos[0]-side/2)
+        if min(x,y)<0 or x+side>frame.shape[1] or y+side>frame.shape[0]:
+            return None
+        close = []
+        for raw in detect(frame[y:y+side,x:x+side]):
+            box = (np.asarray(raw)+[x,y,x,y]).tolist()
+            if np.linalg.norm(torso(box)-pos)<.65*size:
+                close.append(box)
+        if len(close)!=1:
+            return None
+        box = close[0]
+        l,t,r,b = box
+        white,dark = uniform(frame[t:b,l:r])
+        if (not .8*size<height(box)<1.2*size or abs(b-foot)>.12*size or
+                np.linalg.norm(torso(box)-pos)>.13*size or white<.12 or dark>.6):
+            return None
+        hits.append((box,white,dark))
+    if np.linalg.norm(torso(hits[0][0])-torso(hits[1][0]))<=.10*size:
+        return min(hits,key=lambda h:np.linalg.norm(torso(h[0])-pos))
+
+
+def zoom_gaps(video, observations, matches, start, end, number, detector, boundaries=None):
     """Check isolated gaps near repeated jersey evidence within a single shot."""
     rows = observations['rows']
     rate = observations['fps']/observations['stride']
@@ -922,6 +991,25 @@ def zoom_gaps(video, observations, matches, start, end, number, detector):
             if not ok or cap.get(cv2.CAP_PROP_POS_FRAMES)!=index+1:
                 continue
             candidate = zoom_candidate(frame,detector,entry(j)[0],entry(j+2)[0],rows[i],number)
+            def supported(direction):
+                for offset in range(1,round(.85*rate)+1):
+                    k = j+1+direction*offset
+                    if k not in matches:
+                        break
+                    words = entry(k)[3]
+                    if any(len(word)==len(number) and word!=number and score>=.85
+                           for word,score in words.items()):
+                        break
+                    if words.get(number,0)>=.85:
+                        return True
+                return False
+            if candidate is None and supported(-1) and supported(1):
+                split = split_vertical(video,observations,i,matches[j],matches[j+2],number)
+                if split is not None:
+                    candidate = lower_skater(frame,detector,*split)
+                    if candidate and boundaries is not None:
+                        # Preserve independent jersey evidence after the overlap.
+                        boundaries.add(i+1)
             if candidate:
                 additions[j+1] = candidate
     finally:
@@ -1094,7 +1182,8 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
             earlier.update(two_sample_gaps(video,observations,start,end,matches,reads,number))
         anchors.extend((start+i)*stride for i in reads)
         previous = None
-        recovered = zoom_gaps(video, observations, matches, start, end, number, zoom) if zoom else {}
+        boundaries = set()
+        recovered = zoom_gaps(video, observations, matches, start, end, number, zoom, boundaries) if zoom else {}
         if targets:
             recovered.update(pan_crops(video,zoom,targets,start,stride))
         if trace is not None:
@@ -1121,7 +1210,7 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
                 if trace is not None:
                     local[j]['truncated'] = True
                 continue
-            if previous is None or i!=previous+1:
+            if previous is None or i!=previous+1 or i in boundaries:
                 segment += 1
             previous = i
             x,y = center(box)

@@ -288,5 +288,62 @@ class IsolatedSampleTest(unittest.TestCase):
                                          box,box,row,'22'))
 
 
+class VerticalOverlap(unittest.TestCase):
+    def test_lower_crop_consensus(self):
+        from broadcast import lower_skater
+        from unittest.mock import patch
+        frame = np.zeros((540,960,3),np.uint8)
+        def run(dx=0,duplicate=False):
+            def detect(crop):
+                x = len(crop)//2+(dx if len(crop)>120 else 0)
+                return [[x-20,9,x+20,69]]*(2 if duplicate else 1)
+            return lower_skater(frame,detect,np.array([350,180]),60,220)
+        with patch('broadcast.uniform',return_value=(.31,.4)):
+            self.assertEqual(run()[0],[330,160,370,220])
+            self.assertIsNone(run(7))
+            self.assertIsNone(run(duplicate=True))
+        with patch('broadcast.uniform',return_value=(-.2,.6)):
+            self.assertIsNone(run())
+
+    def test_vertical_path_abstains(self):
+        from broadcast import split_vertical
+        from unittest.mock import patch
+        a = [[260,160,300,220],.4,.3,{}]
+        b = [[300,160,340,220],.4,.3,{}]
+        merged = [[280,115,320,220],.3,.4,{}]
+        data = dict(tracklets=[[7],[7],[7]],stride=1,frames=3,fps=10,rows=[[a],[merged],[b]])
+        def run(x=301,**changes):
+            with patch('pan_reentry.sample_images',return_value={0:1,1:2,2:3}), \
+                 patch('pan_reentry.step',side_effect=[np.array([300,180]),np.array([x,180])]):
+                return split_vertical(None,dict(data,**changes),1,0,0,'19')
+        self.assertIsNotNone(run())
+        self.assertIsNone(run(310))
+        self.assertIsNone(run(tracklets=[[7],[7],[8]]))
+        self.assertIsNone(run(rows=[[a],[merged,a],[b]]))
+        self.assertIsNone(run(rows=[[a],[a],[b]]))
+        merged[3]['13']=.9
+        self.assertIsNone(run())
+
+    def test_read_support_stops_at_gap_or_conflict(self):
+        from broadcast import zoom_gaps
+        from unittest.mock import patch
+        rows = [[player(i,'19' if i in (0,1,6) else None)] for i in range(7)]
+        obs = dict(rows=rows,fps=10,stride=1)
+        def run(skip=()):
+            matches = {i:0 for i in (0,1,2,4,5,6) if i not in skip}
+            with patch('broadcast.cv2.VideoCapture') as cap, \
+                 patch('broadcast.zoom_candidate',return_value=None), \
+                 patch('broadcast.split_vertical',return_value=None) as split:
+                cap.return_value.read.return_value = True,None
+                cap.return_value.get.return_value = 4
+                zoom_gaps(None,obs,matches,0,7,'19',None)
+                return split.called
+        self.assertTrue(run())
+        self.assertFalse(run([6]))
+        self.assertFalse(run([5]))
+        rows[5][0][3]['13']=.91
+        self.assertFalse(run())
+
+
 if __name__ == '__main__':
     unittest.main()
