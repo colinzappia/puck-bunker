@@ -76,3 +76,24 @@ class BlueLine(unittest.TestCase):
         self.assertIsNone(run(slope=.5))
         self.assertIsNone(run(side=1))
         self.assertIsNone(run(interrupt=True))
+
+
+class RedLight(unittest.TestCase):
+    def test_mask(self):
+        from blue_line import lamp_position
+        frame = np.zeros((540,960,3),np.uint8)
+        frame[30:38,200:214] = (102,106,235)
+        self.assertIsNone(lamp_position(frame))
+        frame[160:168,200:214] = (102,106,235)
+        self.assertEqual(lamp_position(frame),(207,84))
+        frame[160:168,300:314] = (102,106,235)
+        self.assertIsNone(lamp_position(frame))
+
+    def test_onset(self):
+        from blue_line import light_onset
+        on = [(180+9*i,90) for i in range(5)]
+        off = [None]*6
+        self.assertEqual(light_onset(off+on,10),dict(kind='red_light',start_frame=6,end_frame=10))
+        for trial in [on*4,off+on[:-1],off+on[:3]+[False]+on,off[1:]+[False]+on,
+                      off+on[:-1]+[(500,80)],off+on[:2]+[None]+on]:
+            self.assertIsNone(light_onset(trial,10))

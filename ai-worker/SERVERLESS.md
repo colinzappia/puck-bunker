@@ -220,3 +220,11 @@ from the MP4, so anyone with both the MP4 and stored data could read it.
 Clear saved progress before leaving a shared device. Storage restrictions
 and closing the tab can prevent recovery. Export approved observations
 separately for long-term use.
+
+The short clip PB_BLUE_LINE pilot also checks for a sustained red light in
+the boards region during the same decode. A red_light cue requires a clear
+0.6 s lead-in and at least 0.4 s of consistent light across adjacent frames
+without a known cut. This experimental broadcast-specific filter can mistake
+advertising for a lamp and miss dim, small or obscured lamps. Studio replays
+the preceding three seconds for context. The cue has no player ID, does
+not modify tracking and cannot establish a shot, goal, assist or scorer.

@@ -80,7 +80,33 @@ def crossings(samples, fps):
             previous = sample
 
 
-def samples(video, data):
+def lamp_position(frame):
+    """Small bright red/pink region in the boards band, excluding scoreboard."""
+    image = cv2.resize(frame,(960,540))[80:285]
+    b,g,r = cv2.split(image.astype(np.int16))
+    mask = (r>215)&(r-g>65)&(r-b>30)&(b>80)
+    stats = cv2.connectedComponentsWithStats(mask.astype(np.uint8))[2]
+    hits = [(x+w/2,y+h/2) for x,y,w,h,n in stats[1:].tolist()
+            if 35<=n<=160 and 6<=w<=21 and 4<=h<=15 and n>=.38*w*h]
+    return hits[0] if len(hits)==1 else None
+
+
+def light_onset(history, fps):
+    # Require a dark lead-in, then a sustained light despite camera motion.
+    dark = int(np.ceil(.6*fps))
+    hold = int(np.ceil(.4*fps))
+    for i in range(dark,len(history)-hold):
+        if any(p is not None for p in history[i-dark:i]):
+            continue
+        span = history[i:i+hold+1]
+        if not all(span):
+            continue
+        if all(abs(x-u)<=220/fps and abs(y-v)<=70/fps
+               for (x,y),(u,v) in zip(span,span[1:])):
+            return dict(kind='red_light',start_frame=i,end_frame=i+hold)
+
+
+def samples(video, data, lights=None):
     if source_key(video)!=data['source_key']:
         raise ValueError("Tracking belongs to another source")
     points = {p['frame']:p for p in data['points']}
@@ -93,6 +119,8 @@ def samples(video, data):
             ok,frame = cap.read()
             if not ok:
                 raise ValueError("Incomplete source")
+            if lights is not None:
+                lights.append(False if i in cuts else lamp_position(frame))
             if i % data['detector_stride'] and i not in cuts:
                 continue
             p = points.get(i)
@@ -115,7 +143,10 @@ def review_cues(video, result):
     """Bound extra decoding to the short clip pilot."""
     if not result.get('points') or result['frames']>30*result['fps']:
         return []
-    return list(crossings(samples(video,result),result['fps']))
+    lights = []
+    cues = list(crossings(samples(video,result,lights),result['fps']))
+    light = light_onset(lights,result['fps'])
+    return ([light] if light else []) + cues
 
 
 if __name__=='__main__':

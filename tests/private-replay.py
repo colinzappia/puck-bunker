@@ -101,6 +101,9 @@ with sync_playwright() as pw:
         if compressed:
             p.evaluate('r=>{access.drafts=false;review(r)}',r)
             if args.line_result:
+                p.get_by_role('button',name='Replay red light at 19.6s').click()
+                p.wait_for_function('!video.paused && video.currentTime>=16.6 && video.currentTime<18')
+                p.evaluate('video.pause()')
                 p.get_by_role('button',name='Replay possible transition · 2.00 s between crossings').click()
                 p.wait_for_function('!video.paused && video.currentTime>=6.1 && video.currentTime<8.6')
                 p.evaluate('video.pause()')
@@ -138,6 +141,8 @@ with sync_playwright() as pw:
             p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=12000)
             p.evaluate('video.pause()')
         p.get_by_role('button',name='Replay ending').click(timeout=12000)
+        # Include the play before tracking stops, even for a short missing tail.
+        p.wait_for_function('video.currentTime<18 && continuous && !video.paused',timeout=3000)
         p.wait_for_function('video.currentTime>=21.8 && continuous && !marking && document.querySelector("#marker").hidden',timeout=12000)
         p.evaluate('video.pause()')
         for _ in range(len(calls)):

@@ -1782,13 +1782,13 @@ function edgeGap(r,gap){
   }
   return '';
 }
-function replayReturn(item,end){
+function replayReturn(item,end,lead=.5){
   if(drafting||active)return;
   if(item&&item!==viewing)openItem(item);
   if(item&&item!==viewing)return;
   setMarking(false);
   continuous=true;
-  video.currentTime=Math.max(0,end-.5);
+  video.currentTime=Math.max(0,end-lead);
   video.play().catch(()=>{});
 }
 function markGap(item,start){
@@ -1850,10 +1850,18 @@ function drawOverview(){
       }else row.append(button('Mark '+time,()=>markGap(s.item,g.start)),' ');
     }
     if(r.manual){rows.push(row);continue;}
+    const lamp=Array.isArray(r.review_cues)&&r.review_cues.slice(0,12).find(q=>
+      q?.kind==='red_light'&&Number.isInteger(q.start_frame)&&Number.isInteger(q.end_frame)&&
+      q.start_frame>=0&&q.end_frame<r.frames&&q.end_frame-q.start_frame===Math.ceil(.4*r.fps));
+    if(lamp){
+      const onset=lamp.start_frame/r.fps;
+      row.append(' · ',button('Replay red light at '+onset.toFixed(1)+'s',()=>replayReturn(s.item,onset,3)),
+        ' · Goal and scorer unverified.');
+    }
     const ending=untrackedEnding(r);
     if(ending!==null){
       row.append(' · AI tracking ends at '+Number(ending.toFixed(2))+'s. ',
-        button('Replay ending',()=>replayReturn(s.item,ending)));
+        button('Replay ending',()=>replayReturn(s.item,ending,5)));
     }
     const stats=trackingBreakdown(r);
     const details=document.createElement('details'),summary=document.createElement('summary');
