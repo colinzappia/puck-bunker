@@ -1048,8 +1048,35 @@
     Array.prototype.forEach.call(document.querySelectorAll(".wj-tz button"), function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
     renderSched();
   });
-  $("wjUpdated").textContent = "Rosters and schedule as of " + D.updated + ". " + D.sourceNote;
+  function stamp(latest) {
+    var pend = D.games.filter(function (g) {
+      return !g.score && Date.parse(g.d + "T" + g.mt + ":00-07:00") + 3 * 3600000 < Date.now();
+    }).length;
+    var when = latest ? new Date(latest).toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" }) + " ET" : "";
+    $("wjUpdated").textContent = (when ? "Scores last updated " + when + ". " : "") +
+      (pend ? pend + " finished game" + (pend === 1 ? " is" : "s are") + " waiting for a score. " : "") +
+      "Rosters and schedule as of " + D.updated + ". " + D.sourceNote;
+  }
+  stamp(0);
   renderAll();
+
+  // Scores entered in the admin page are read live, so the standings never wait for a site update.
+  (async function () {
+    if (typeof puckBunkerDB === "undefined") return;
+    try {
+      var r = await puckBunkerDB.from("puckbunker_wj_scores").select("*");
+      if (r.error || !r.data) return;
+      var byId = {}, latest = 0;
+      D.games.forEach(function (g) { byId[g.id] = g; });
+      r.data.forEach(function (row) {
+        var g = byId[row.game_id]; if (!g) return;
+        g.score = [row.score_a, row.score_b];
+        if (row.ot) g.ot = row.ot; else delete g.ot;
+        var t = Date.parse(row.updated_at); if (t > latest) latest = t;
+      });
+      renderSched(); renderGroups(); stamp(latest);
+    } catch (e) { console.error("Puck Bunker: scores load failed", e); }
+  })();
 
   (async function () {
     if (typeof puckBunkerDB === "undefined") return;
