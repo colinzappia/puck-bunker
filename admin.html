@@ -2820,6 +2820,10 @@
     const add = n => { const k = pbBio.nameKey(n); if (k && !seen[k]){ seen[k] = true; bioNames.push(n.trim()); } };
     (b.data || []).forEach(x => add(x.name || ''));
     (r.data || []).forEach(x => add(x.name || ''));
+    // Everyone on the Prospect Tracker page too
+    for (const f of ['/tracker/players.json', '/tracker/players_europe.json']){
+      try { const res = await fetch(f, { cache: 'no-store' }); if (res.ok){ const j = await res.json(); (j.players || []).forEach(p => add(p.name || '')); } } catch(e){}
+    }
     (m.data || []).forEach(x => add(x.name || ''));
     bioRender();
   }
