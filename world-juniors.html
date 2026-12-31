@@ -977,11 +977,17 @@
       rows.push('<tr class="' + (g.d === today ? "today " : "") + (g.t.indexOf("CAN") > -1 ? "can" : "") + '"><td>' + fmt(g.mt, state.tz) + "</td><td class=\"hide-sm\">" + T[g.t[0]].group + "</td><td>" +
         esc(T[g.t[0]].name) + " vs. " + esc(T[g.t[1]].name) + '</td><td class="sc">' + sc + '</td><td class="dim hide-sm">' + VENUE[g.v] + "</td></tr>");
     });
-    if (state.team === "ALL") {
+    {
       var kl = "";
       D.knockout.forEach(function (g) {
+        if (state.team !== "ALL" && !(g.t && mine(g.t))) return;
+        any = true;
         if (g.d !== kl) { rows.push('<tr class="day"><td colspan="5">' + dayLabel(g.d) + (g.d === today ? " · Today" : "") + "</td></tr>"); kl = g.d; }
-        rows.push('<tr class="' + (g.d === today ? "today" : "") + '"><td>' + fmt(g.mt, state.tz) + '</td><td class="hide-sm">—</td><td>' + esc(g.label) + (g.note ? ' <span class="dim">· ' + esc(g.note) + "</span>" : "") + '</td><td class="sc"></td><td class="dim hide-sm">' + VENUE[g.v] + "</td></tr>");
+        var has = g.t && g.t.length === 2 && T[g.t[0]] && T[g.t[1]];
+        var ksc = g.score ? g.score[0] + " – " + g.score[1] + (g.ot ? " " + esc(g.ot) : "") : "";
+        rows.push('<tr class="' + (g.d === today ? "today" : "") + '"><td>' + fmt(g.mt, state.tz) + '</td><td class="hide-sm">—</td><td>' + esc(g.label) +
+          (has ? ' <span class="dim">· ' + esc(T[g.t[0]].name) + " vs. " + esc(T[g.t[1]].name) + "</span>" : (g.note ? ' <span class="dim">· ' + esc(g.note) + "</span>" : "")) +
+          '</td><td class="sc">' + ksc + '</td><td class="dim hide-sm">' + VENUE[g.v] + "</td></tr>");
       });
     }
     $("wjSched").innerHTML = '<thead><tr><th>' + (state.tz === "ET" ? "ET" : "MT") + '</th><th class="hide-sm">Grp</th><th>Game</th><th class="n">Score</th><th class="hide-sm">Arena</th></tr></thead><tbody>' + (any ? rows.join("") : '<tr><td colspan="5" class="tt-empty">No games.</td></tr>') + "</tbody>";
@@ -1049,7 +1055,7 @@
     renderSched();
   });
   function stamp(latest) {
-    var pend = D.games.filter(function (g) {
+    var pend = D.games.concat(D.knockout).filter(function (g) {
       return !g.score && Date.parse(g.d + "T" + g.mt + ":00-07:00") + 3 * 3600000 < Date.now();
     }).length;
     var when = latest ? new Date(latest).toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Toronto" }) + " ET" : "";
@@ -1067,10 +1073,11 @@
       var r = await puckBunkerDB.from("puckbunker_wj_scores").select("*");
       if (r.error || !r.data) return;
       var byId = {}, latest = 0;
-      D.games.forEach(function (g) { byId[g.id] = g; });
+      D.games.concat(D.knockout).forEach(function (g) { byId[g.id] = g; });
       r.data.forEach(function (row) {
         var g = byId[row.game_id]; if (!g) return;
-        g.score = [row.score_a, row.score_b];
+        if (row.team_a && row.team_b && T[row.team_a] && T[row.team_b]) g.t = [row.team_a, row.team_b];
+        if (row.score_a != null && row.score_b != null) g.score = [row.score_a, row.score_b]; else delete g.score;
         if (row.ot) g.ot = row.ot; else delete g.ot;
         var t = Date.parse(row.updated_at); if (t > latest) latest = t;
       });
