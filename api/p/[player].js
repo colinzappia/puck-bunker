@@ -509,6 +509,7 @@ ${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
 }
 
 module.exports = async (req, res) => {
+  await pbBio.loadServer();
   const slug = playerSlug(req.query && req.query.player);
   const send = (status, html, cache) => {
     res.statusCode = status;
