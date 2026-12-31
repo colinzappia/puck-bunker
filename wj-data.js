@@ -1,6 +1,10 @@
 // World Juniors 2027 hub data. Edit this file to update the page.
 //
-// HOW TO ENTER A SCORE (takes 10 seconds per game):
+// SCORES NOW COME FROM THE ADMIN PAGE: log in to admin.html, open "World Juniors Scores", type the score, press Save.
+// The page picks it up straight away, no file edit or deploy. Scores typed below still work as a backup, and a
+// score saved in admin.html wins if both exist.
+//
+// OLD WAY (still works): find the game below by its id and add a score.
 //   Find the game below by its id (e.g. "d26-can-sui") and add  score:[CANADA_GOALS, SWITZERLAND_GOALS]
 //   in the same order the teams are listed. If it went to overtime or a shootout, also add  ot:"OT"  or  ot:"SO".
 //   Example:  { id:"d26-can-sui", d:"2026-12-26", v:"EDM", mt:"17:00", t:["CAN","SUI"], score:[5,2] },
@@ -9,7 +13,7 @@
 // Times are Mountain Time (Alberta local), 24-hour. The page converts to Eastern.
 // v: "EDM" = Rogers Place, Edmonton. "RD" = Marchant Crane Centrium, Red Deer.
 window.PB_WJ = {
-  updated: "December 24, 2026",
+  updated: "December 31, 2026",
   sourceNote: "Schedule per IIHF/Hockey Canada, as published by Elite Prospects and NHL.com. Russia is not taking part.",
   teams: {
     CAN: { name: "Canada", group: "B" }, CZE: { name: "Czechia", group: "B" }, LAT: { name: "Latvia", group: "B" },
@@ -18,22 +22,22 @@ window.PB_WJ = {
     SVK: { name: "Slovakia", group: "A" }, GER: { name: "Germany", group: "A" }
   },
   games: [
-    { id:"d26-cze-nor", d:"2026-12-26", v:"EDM", mt:"12:00", t:["CZE","NOR"] },
-    { id:"d26-swe-fin", d:"2026-12-26", v:"RD",  mt:"14:30", t:["SWE","FIN"] },
-    { id:"d26-can-sui", d:"2026-12-26", v:"EDM", mt:"17:00", t:["CAN","SUI"] },
-    { id:"d26-usa-ger", d:"2026-12-26", v:"RD",  mt:"19:30", t:["USA","GER"] },
-    { id:"d27-lat-cze", d:"2026-12-27", v:"EDM", mt:"12:00", t:["LAT","CZE"] },
-    { id:"d27-svk-swe", d:"2026-12-27", v:"RD",  mt:"14:30", t:["SVK","SWE"] },
-    { id:"d27-sui-nor", d:"2026-12-27", v:"EDM", mt:"17:00", t:["SUI","NOR"] },
-    { id:"d27-ger-fin", d:"2026-12-27", v:"RD",  mt:"19:30", t:["GER","FIN"] },
-    { id:"d28-svk-usa", d:"2026-12-28", v:"RD",  mt:"14:30", t:["SVK","USA"] },
-    { id:"d28-can-lat", d:"2026-12-28", v:"EDM", mt:"17:00", t:["CAN","LAT"] },
-    { id:"d29-sui-cze", d:"2026-12-29", v:"EDM", mt:"12:00", t:["SUI","CZE"] },
-    { id:"d29-fin-usa", d:"2026-12-29", v:"RD",  mt:"14:30", t:["FIN","USA"] },
-    { id:"d29-nor-can", d:"2026-12-29", v:"EDM", mt:"17:00", t:["NOR","CAN"] },
-    { id:"d29-swe-ger", d:"2026-12-29", v:"RD",  mt:"19:30", t:["SWE","GER"] },
-    { id:"d30-nor-lat", d:"2026-12-30", v:"EDM", mt:"13:00", t:["NOR","LAT"] },
-    { id:"d30-ger-svk", d:"2026-12-30", v:"RD",  mt:"16:30", t:["GER","SVK"] },
+    { id:"d26-cze-nor", d:"2026-12-26", v:"EDM", mt:"12:00", t:["CZE","NOR"], score:[8,3] },
+    { id:"d26-swe-fin", d:"2026-12-26", v:"RD",  mt:"14:30", t:["SWE","FIN"], score:[2,5] },
+    { id:"d26-can-sui", d:"2026-12-26", v:"EDM", mt:"17:00", t:["CAN","SUI"], score:[7,3] },
+    { id:"d26-usa-ger", d:"2026-12-26", v:"RD",  mt:"19:30", t:["USA","GER"], score:[6,3] },
+    { id:"d27-lat-cze", d:"2026-12-27", v:"EDM", mt:"12:00", t:["LAT","CZE"], score:[1,4] },
+    { id:"d27-svk-swe", d:"2026-12-27", v:"RD",  mt:"14:30", t:["SVK","SWE"], score:[2,5] },
+    { id:"d27-sui-nor", d:"2026-12-27", v:"EDM", mt:"17:00", t:["SUI","NOR"], score:[3,2], ot:"OT" },
+    { id:"d27-ger-fin", d:"2026-12-27", v:"RD",  mt:"19:30", t:["GER","FIN"], score:[2,5] },
+    { id:"d28-svk-usa", d:"2026-12-28", v:"RD",  mt:"14:30", t:["SVK","USA"], score:[3,4] },
+    { id:"d28-can-lat", d:"2026-12-28", v:"EDM", mt:"17:00", t:["CAN","LAT"], score:[8,1] },
+    { id:"d29-sui-cze", d:"2026-12-29", v:"EDM", mt:"12:00", t:["SUI","CZE"], score:[1,4] },
+    { id:"d29-fin-usa", d:"2026-12-29", v:"RD",  mt:"14:30", t:["FIN","USA"], score:[1,2], ot:"OT" },
+    { id:"d29-nor-can", d:"2026-12-29", v:"EDM", mt:"17:00", t:["NOR","CAN"], score:[1,7] },
+    { id:"d29-swe-ger", d:"2026-12-29", v:"RD",  mt:"19:30", t:["SWE","GER"], score:[2,1] },
+    { id:"d30-nor-lat", d:"2026-12-30", v:"EDM", mt:"13:00", t:["NOR","LAT"], score:[2,3] },
+    { id:"d30-ger-svk", d:"2026-12-30", v:"RD",  mt:"16:30", t:["GER","SVK"], score:[2,3], ot:"OT" },
     { id:"d31-lat-sui", d:"2026-12-31", v:"EDM", mt:"12:00", t:["LAT","SUI"] },
     { id:"d31-fin-svk", d:"2026-12-31", v:"RD",  mt:"14:30", t:["FIN","SVK"] },
     { id:"d31-cze-can", d:"2026-12-31", v:"EDM", mt:"17:00", t:["CZE","CAN"] },
