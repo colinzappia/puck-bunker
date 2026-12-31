@@ -160,6 +160,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert sorted(m["clip"] for m in r["moments"]) == ["a.mp4", "b.mp4"]
     assert page.locator("#claims button").count() == 6
     assert page.inner_text("#claims h3")=="Draft interpretation"
+    page.locator('#claims summary').first.click()
+    compared=page.locator('#claims details').first.inner_text()
+    for note in r['moments']:
+        assert note['clip'] in compared and note['text'] in compared
+    page.locator('#claims summary').first.click()
     assert page.inner_text("#report h3")=="Approved observations"
     assert page.locator("#report .frameCounts").all_text_contents()==[
         "Frame counts · 45 marked · 0 unmarked · 2 jersey reads · 1 repeated"]*2

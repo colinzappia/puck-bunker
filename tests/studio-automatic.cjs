@@ -2,14 +2,15 @@ const assert=require('node:assert/strict');
 const analyze=require('../api/studio-analyze.js');
 Object.assign(process.env,{STUDIO_ALLOWED_EMAILS:'',STUDIO_ADMIN_EMAILS:'admin@example.test',
   STUDIO_BETA_DRAFTS:'1',ANTHROPIC_API_KEY:'fixture'});
-let calls=0;
-global.fetch=async url=>{
+let calls=0,reply={identity_supported:false},prompt;
+global.fetch=async (url,opts)=>{
   if(url.endsWith('/auth/v1/user'))return {ok:true,json:async()=>({
     email:'admin@example.test',id:'admin',email_confirmed_at:'verified'})};
   if(url.endsWith('/auth/v1/settings'))return {ok:true,json:async()=>({
     external:{email:true},disable_signup:true})};
   calls++;
-  return {ok:true,json:async()=>({content:[{type:'text',text:'{"identity_supported":false}'}]})};
+  prompt=JSON.parse(opts.body).messages[0].content.filter(b=>b.type==='text').map(b=>b.text).join(' ');
+  return {ok:true,json:async()=>({content:[{type:'text',text:JSON.stringify(reply)}]})};
 };
 const sample={
   mode:'moment',player:{number:'19',colour:'white'},
@@ -23,13 +24,28 @@ async function check(change,valid=false){
   const body=structuredClone(sample);
   change(body,body.context.evidence);
   const start=calls;
-  const res={setHeader(){},end(){}};
+  let data;const res={setHeader(){},end(v){data=JSON.parse(v)}};
   await analyze({method:'POST',headers:{authorization:'Bearer fixture'},body},res);
   assert.equal(res.statusCode,valid?200:400,String(change));
   assert.equal(calls-start,valid?1:0);
+  return data.result;
 }
 (async()=>{
-  await check(()=>{},true);
+  for(const index of [undefined,0,-1,1.5,"1",2,4,1,3]){
+    reply={identity_supported:true,identity_frame:index,what_he_does:'Skates through the middle.'};
+    const result=await check(b=>{
+      b.player.context='SCOUT_PREDICTION';
+      b.context.evidence.note='SCOUT_PREDICTION';
+      b.context.evidence.motionFrames='SCOUT_PREDICTION';
+      for(const field of ['clip','note','about','tag','category'])b.context[field]='SCOUT_PREDICTION';
+      b.frames[0].label='candidate jersey read';
+    },true);
+    assert.doesNotMatch(prompt,/SCOUT_PREDICTION|candidate jersey read|numberReadCount|numberReadFrames/);
+    assert.match(prompt,/Do not credit a goal or assist/);
+    assert.match(prompt,/identity_frame/);
+    if(index===1||index===3)assert.deepEqual(result.what_he_does,reply.what_he_does);
+    else assert.deepEqual(result,{identity_supported:false});
+  }
   for(const change of [
     b=>b.player.colour='maroon', b=>b.player.number='12', b=>b.context.described=true,
     b=>b.context.end='1.200', b=>b.frames.reverse(), b=>b.frames[2].frame=7,

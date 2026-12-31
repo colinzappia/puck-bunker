@@ -179,6 +179,11 @@ with sync_playwright() as pw:
         p.evaluate('video.pause()')
         for _ in range(len(calls)):
             p.locator('#firstPass button').first.click()
+            read=p.evaluate('selected.identityFrame')
+            assert read in r['ocr_frames']
+            p.locator('#frameLinks').get_by_role('button',name='Check jersey',exact=False).click(timeout=5000)
+            p.wait_for_function('video.paused && !video.seeking')
+            assert abs(p.evaluate('video.currentTime')-(read+.5)/r['fps'])<.05
             p.click('#lookRight')
         p.click('#compose')
         p.wait_for_selector('#claims button')

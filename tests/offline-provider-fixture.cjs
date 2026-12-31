@@ -38,7 +38,10 @@ global.fetch=async(url,options)=>{
       assert.ok(label.startsWith('Frame '+(i+1)+' '));
       assert.ok(label.includes('source frame '+body.frames[i].frame));
     }
-    reply={identity_supported:true,frame_refs:[1,6],confidence:'high',what_he_does:'Test fixture'};
+    assert.doesNotMatch(JSON.stringify(content.filter(b=>b.type==='text')), /candidate jersey read|numberReadFrames|numberReadCount/);
+    const identity_frame=1+body.frames.findIndex(f=>body.context.evidence.numberReadFrames.includes(f.frame));
+    assert.ok(identity_frame>0);
+    reply={identity_supported:true,identity_frame,frame_refs:[1,6],confidence:'high',what_he_does:'Test fixture'};
   }else{
     assert.equal(body.mode,'evidence_report');
     assert.equal(images.length,0);

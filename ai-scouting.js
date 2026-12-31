@@ -1571,6 +1571,8 @@ async function draftClip(clip,current,{described='',about='',source=file,name='S
     }
     if(typeof result.what_he_does!=='string'||!result.what_he_does.trim())throw Error('Insufficient evidence for an observation.');
     clip.citations=citations;
+    const read=automatic&&Number.isInteger(result.identity_frame)?frames[result.identity_frame-1]?.frame:null;
+    clip.identityFrame=playback.numberReadFrames.includes(read)?read:null;
     clip.modelDraft=true;clip.fromDescription=!!described;clip.markerChanged=false;
     clip.automatic=automatic;
     clip.text=[result.what_he_does,result.why_it_matters,result.development_focus]
@@ -1663,12 +1665,21 @@ $('compose').onclick=async()=>{
       const p=document.createElement('p');
       p.append(claim.kind.toUpperCase()+(claim.area&&claim.area!=='Overall'?' · '+claim.area:'')+' · '+claim.text+' ');
       if(!claim.refs.length)throw Error('Missing source reference.');
+      const notes=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent=claim.refs.length===1?'Compare with approved note':'Compare with approved notes';
+      notes.append(summary);
       for(const ref of claim.refs){
         const entry=approved[ref-1];
         if(!Number.isInteger(ref)||!entry)throw Error('Invalid source reference.');
         appendEvidence(p,entry,names.size>1);
+        const source=reportObservation(entry);
+        const note=document.createElement('blockquote'),label=document.createElement('small');
+        label.textContent=source.clip+' · '+reportTime(source.start)+'–'+reportTime(source.end)+
+          (source.fromDescription?' · Scout description':source.citedSeconds?' · Frame-linked observation':' · Scout note');
+        note.append(label,document.createElement('br'),source.text);
+        notes.append(note);
       }
-      fragment.append(p);
+      fragment.append(p,notes);
     }
     $('claims').replaceChildren(fragment);
     $('claims').hidden=false;
@@ -1684,6 +1695,14 @@ function update(){
   const links=$('frameLinks');
   links.replaceChildren();
   if(selected.citations?.length&&selected.state!=='Rejected'){
+    const read=selected.identityFrame;
+    if(selected.automatic&&Number.isInteger(read)&&selected.points.some(p=>p.frame===read&&directRead(p))){
+      links.append(button('Check jersey at '+(read/selected.fps).toFixed(3)+'s',()=>{
+        video.pause();
+        continuous=false;
+        video.currentTime=(read+.5)/selected.fps;
+      }),' ');
+    }
     links.append('Draft evidence ');
     for(const frame of selected.citations){
       const time=frame/selected.fps;
@@ -1935,7 +1954,7 @@ function drawOverview(){
 }
 $('verified').onchange=$('note').oninput=()=>{
   if(selected.text!==$('note').value){
-    selected.citations=[];
+    selected.citations=[];selected.identityFrame=null;
     selected.automatic=false;selected.modelDraft=false;selected.fromDescription=false;
     selected.detail='';
     selected.withheld=selected.skipped=null;
@@ -2114,7 +2133,7 @@ function addMark(t,x,y){
   // Retain the note, including any scout edits, until explicitly replaced.
   clip.markerChanged=!!(clip.markerChanged||clip.verified||clip.text.trim());
   clip.verified=false;clip.automatic=false;clip.skipped=clip.withheld=null;
-  clip.state='Pending';clip.detail='';clip.citations=[];
+  clip.state='Pending';clip.detail='';clip.citations=[];clip.identityFrame=null;
   clips.sort((a,b)=>a.start-b.start);
   $('clips').replaceChildren(...clips.map((c,i)=>button(clock(c.start),()=>select(i,true))));
   changed();
