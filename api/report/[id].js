@@ -299,6 +299,7 @@ ${JSON.stringify({
 }
 
 module.exports = async (req, res) => {
+  await pbBio.loadServer();
   const id = req.query && req.query.id;
 
   if (!id) {
