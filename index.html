@@ -1216,6 +1216,7 @@ pbLoadTicker();
     const container = document.getElementById('boardRows');
     if (!container || typeof puckBunkerDB === 'undefined') return;
     try {
+      if (window.pbBio) await window.pbBio.load(puckBunkerDB);   // numbers typed in on the admin page
       const { data, error } = await puckBunkerDB
         .from('puckbunker_draft_board')
         .select('*')
