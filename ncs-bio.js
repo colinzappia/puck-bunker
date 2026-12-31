@@ -15,6 +15,8 @@
   });
   // Returns [height, weight] or null.
   function find(name) {
+    name = String(name || "");
+    if (name.indexOf(",") > -1) { var c = name.split(","); name = c.slice(1).join(" ") + " " + c[0]; }   // "DuPont, Landon" -> "Landon DuPont"
     var k = key(name); if (!k) return null;
     if (BIO[k]) return BIO[k];
     var p = k.split(" ");
