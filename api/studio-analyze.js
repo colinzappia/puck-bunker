@@ -99,6 +99,30 @@ function claudeFailure(status, detail) {
   return "Claude could not accept this request. Check the Studio model and evidence format.";
 }
 
+// Reject inconsistent automatic evidence before a billable request. These
+// checks validate the supplied sequence, not the skater's real identity.
+function validAutomaticSequence(player, ctx, frames) {
+  const e = ctx.evidence;
+  const start = Number(ctx.start), end = Number(ctx.end);
+  if (!player || e.jersey !== player.number || typeof e.team !== "string" ||
+      e.team.trim().toLowerCase() !== player.colour || ctx.described ||
+      e.clock === "clock_stopped" || !Number.isFinite(e.fps) || e.fps <= 0 ||
+      !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end-start < .999 ||
+      frames.length < 2 || frames.length > 6 ||
+      !Array.isArray(e.numberReadFrames) || !Array.isArray(e.time_normalizedXY) ||
+      e.time_normalizedXY.length !== frames.length) return false;
+  const hits = [];
+  for (const [i,frame] of frames.entries()) {
+    const f = frame.frame, xy = e.time_normalizedXY[i], time = f/e.fps;
+    if (!Number.isSafeInteger(f) || f < 0 || (i && f <= frames[i-1].frame) ||
+        time < start-.00051 || time >= end || !Array.isArray(xy) || xy.length !== 3 ||
+        !xy.every(Number.isFinite) || Math.abs(xy[0]-time) > .00051 ||
+        xy.slice(1).some(n => n < 0 || n > 1)) return false;
+    if (e.numberReadFrames.includes(f)) hits.push(f);
+  }
+  return hits.length >= 2 && (hits.at(-1)-hits[0])/e.fps >= .15;
+}
+
 async function callClaude(content, maxTokens) {
   const key = process.env.ANTHROPIC_API_KEY;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -218,6 +242,9 @@ module.exports = async (req, res) => {
           frames.some(f => typeof f?.img !== "string" || f.img.replace(/^data:image\/jpeg;base64,/, "").length < 100))) {
         return send(res, 400, { error: "Evidence frames are incomplete. Capture the sequence again." });
       }
+      if (ctx.evidence?.identity === "Automated candidate, not scout verified" &&
+          !validAutomaticSequence(body.player, ctx, frames))
+        return send(res, 400, {error:"Automatic evidence does not match the player or sequence. Review this clip again."});
       const content = [];
       content.push({
         type: "text",

@@ -8,6 +8,7 @@ are intercepted locally. This checks selection, playback and report citations,
 not model accuracy or whether the player scored.
 """
 import argparse
+import subprocess
 import shutil
 import json
 from pathlib import Path
@@ -22,6 +23,17 @@ args = parser.parse_args()
 if args.line_result and not args.compressed19:
     parser.error('--line-result requires --compressed19')
 root = args.directory
+
+
+def studio_api(route,body,outage=False):
+    # Exercise the actual Studio API code with offline provider responses.
+    proc=subprocess.run(['node','tests/offline-provider-fixture.cjs'],
+                        input=json.dumps(dict(body=body,outage=outage)),text=True,
+                        capture_output=True,timeout=20)
+    if proc.returncode:
+        route.abort()
+        raise AssertionError(proc.stderr[:250])
+    return route.fulfill(**json.loads(proc.stdout))
 
 
 def serve(route):
@@ -41,16 +53,16 @@ def serve(route):
             print(n,'evidence',ids,flush=True)
             attempts.append(ids)
             if n=='22' and len(attempts)==2:
-                return route.fulfill(status=502,json=dict(code='draft_failed',error='Claude is temporarily unavailable.'))
+                return studio_api(route,body,outage=True)
             calls.append(ids)
-            return route.fulfill(json={'ok':True,'result':dict(identity_supported=True,frame_refs=[1,6],confidence='high',what_he_does='Test fixture')})
+            return studio_api(route,body)
         if body['mode']=='evidence_report':
             assert len(body['moments'])==len(calls)
             expected=sorted((ids[0]/r['fps'],ids[-1]/r['fps']) for ids in calls)
             assert sorted(tuple(m['citedSeconds']) for m in body['moments'])==expected
             assert all(m['clip']==('pb19gpu.mp4' if compressed else f'paired{n}.mp4')
                        for m in body['moments'])
-            return route.fulfill(json={'ok':True,'result':dict(claims=[dict(kind='summary',text='Test fixture',refs=list(range(1,len(calls)+1)))])})
+            return studio_api(route,body)
     if name in ('studio.html','ai-scouting.js','ai-scouting.css','puck-bunker-logo.png','studio-clip.js'):
         return route.fulfill(path=name)
     if name=='jobs':return route.fulfill(json=dict(enabled=True,jobs=[]))
