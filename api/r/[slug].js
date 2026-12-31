@@ -323,6 +323,7 @@ ${JSON.stringify({
 }
 
 module.exports = async (req, res) => {
+  await pbBio.loadServer();
   const slug = req.query && req.query.slug;
 
   if (!slug) {
