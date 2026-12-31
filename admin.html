@@ -723,9 +723,6 @@
               Type the final score and press Save. The World Juniors page and its standings update straight away.
               Scores are in the same order as the teams are listed. For an overtime or shootout game, choose OT or SO.
             </p>
-            <label style="font-size:13px; display:block; margin-bottom:12px;">
-              <input type="checkbox" id="wjOnlyDue" checked> Only show games that have started and have no score
-            </label>
             <div id="wjStatus" class="mono" style="font-size:11px; color:var(--ice-dim); margin-bottom:8px;"></div>
             <div id="wjList"></div>
           </div>
@@ -2728,13 +2725,11 @@
   }
   function wjRender(){
     const D = window.PB_WJ, T = D.teams;
-    const only = document.getElementById('wjOnlyDue').checked;
-    const scored = g => (wjRows[g.id] && wjRows[g.id].score_a != null) || (g.score && !g.ko);
-    const games = wjGames().filter(g => !only || (!scored(g) && (g.ko ? wjSoon(g) : wjStarted(g))));
+    const games = wjGames();
     const box = document.getElementById('wjList');
     if (!games.length){
       box.innerHTML = '<div style="font-size:13px; color:var(--ice-dim);">' +
-        (only ? 'Nothing waiting. Every game that has started has a score.' : 'No games.') + '</div>';
+        'No games.' + '</div>';
       return;
     }
     const teamName = c => (T[c] ? T[c].name : '');
@@ -2803,7 +2798,6 @@
     wjRender();
   }
   document.getElementById('wjList').addEventListener('click', wjAct);
-  document.getElementById('wjOnlyDue').addEventListener('change', wjRender);
 
   // ============ PLAYER HEIGHTS & WEIGHTS ============
   let bioNames = [];
