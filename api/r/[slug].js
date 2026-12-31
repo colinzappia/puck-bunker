@@ -21,6 +21,7 @@ const SITE_URL = "https://www.puckbunker.com";
 const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 
 const { buildConsensus } = require("../../scout-consensus.js");
+const pbBio = require("../../ncs-bio.js");
 const { renderHys } = require("../../hys-block.js");
 
 function escapeHtml(str) {
@@ -138,7 +139,7 @@ function renderReportPage(report, reqHost, playerReports) {
     ? `<div class="byline" data-scout="${escapeHtml(report.reporter_name)}">SCOUTED BY ${escapeHtml(report.reporter_name.toUpperCase())}</div>`
     : "";
 
-  const metaLine = [report.position, report.team, report.league, report.nation].filter(Boolean).map(escapeHtml).join(" · ");
+  const metaLine = [report.position, report.team, report.league, report.nation, pbBio.text(report.name)].filter(Boolean).map(escapeHtml).join(" · ");
 
   const notesHtml = escapeHtml(report.notes || "No notes filed for this report yet.")
     .split("\n").filter(Boolean).map(p => `<p>${p}</p>`).join("");
