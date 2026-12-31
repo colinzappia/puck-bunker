@@ -909,9 +909,11 @@
   // Season-to-date table: everyone's cumulative goals, assists and points.
   function seasonTable(rows) {
     if (!rows.length) return EMPTY;
-    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Player</th><th>Team</th><th class="hide-sm">League</th><th class="n">G</th><th class="n">A</th><th class="n">PTS</th></tr></thead><tbody>';
+    var h = '<div class="tt-panel"><table class="tt-table"><thead><tr><th>Player</th><th>Team</th><th class="hide-sm">League</th><th class="hide-sm" title="Height and weight, NHL Central Scouting (Oct 26 list)">Ht / Wt</th><th class="n">G</th><th class="n">A</th><th class="n">PTS</th></tr></thead><tbody>';
     rows.forEach(function (r) {
+      var bio = (window.PB_BIO || {})[nameKey(r.player)];
       h += "<tr><td>" + esc(r.player) + '</td><td class="dim">' + esc(r.team) + '</td><td class="dim hide-sm">' + esc(r.league) + '</td>' +
+           '<td class="dim hide-sm">' + (bio ? esc(bio[0]) + " / " + bio[1] + " lb" : "–") + '</td>' +
            '<td class="n">' + r.g + '</td><td class="n">' + r.a + '</td><td class="n pts">' + (r.g + r.a) + "</td></tr>";
     });
     return h + "</tbody></table></div>";
@@ -1085,6 +1087,7 @@
     .catch(function () { sub.textContent = "Stats are temporarily unavailable. Check back soon."; weekSel.innerHTML = "<option>Unavailable</option>"; });
 })();
 </script>
+<script src="ncs-bio.js"></script>
 <script src="search.js" defer></script>
 <script src="join.js" defer></script>
 </body>
