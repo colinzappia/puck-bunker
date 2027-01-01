@@ -23,6 +23,12 @@ const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 const { buildConsensus } = require("../../scout-consensus.js");
 const pbBio = require("../../ncs-bio.js");
 const { renderHys } = require("../../hys-block.js");
+const { loadCardData, cardJson, NCS_TEXT } = require("../../prospect-card.js");
+
+// Which layout report pages use. "wide" = the 2027 redesign (tabs, Prospect Card facts, scout vs. scout on one screen).
+// "classic" = the original single-column page. Change this one word to switch everyone back.
+// Any report link also takes ?layout=classic or ?layout=wide, to compare the two side by side.
+const DEFAULT_LAYOUT = "wide";
 
 function escapeHtml(str) {
   return String(str || "")
@@ -53,7 +59,7 @@ function playerSlug(name) {
 // even if this lookup has a problem.
 async function fetchPlayerReports(name) {
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/puckbunker_reports?status=eq.published&select=name,scores,overall_score,overall_grade,notes,position,team,video_url,reporter_name,created_at&order=created_at.desc`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/puckbunker_reports?status=eq.published&select=*&order=created_at.desc`, {
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
     });
     if (!res.ok) return [];
@@ -322,6 +328,355 @@ ${JSON.stringify({
 </html>`;
 }
 
+// =====================================================================
+//  WIDE LAYOUT (the 2027 redesign)
+//  One page that holds everything: header with the player's key numbers,
+//  a tab for every report, the scouting notes beside the scout-vs-scout
+//  scores, and the Prospect Card facts. The original single-column page
+//  is still right above (renderReportPage).
+//
+//  TO GO BACK TO THE OLD LAYOUT FOR EVERYONE: change DEFAULT_LAYOUT (near
+//  the top of this file) from "wide" to "classic" and save.
+//  TO COMPARE THE TWO: add ?layout=classic or ?layout=wide to any report link.
+// =====================================================================
+const TZ = "America/Toronto";
+
+function filedShort(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ });
+}
+function filedLong(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: TZ });
+}
+function gameDay(iso) {            // "2026-12-28" (a date with no time) -> "Dec 28"
+  const d = new Date(iso + "T12:00:00Z");
+  return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+function firstWord(name) {
+  return String(name || "").trim().split(/\s+/)[0] || "Bunker";
+}
+
+function wideScoresPanel(cons, report) {
+  // No saved category scores at all: fall back to the report's own bars.
+  if (!cons || !cons.rows.length) {
+    const scores = report.scores || {};
+    const rows = Object.keys(scores).map(cat => {
+      const v = typeof scores[cat] === "number" ? scores[cat] : 0;
+      return `<div class="mo-row"><span class="mo-lab">${escapeHtml(cat)}</span><div class="mo-trk"><i class="mo-bar" style="width:${Math.round(v * 10)}%"></i></div><b class="mo-num">${v.toFixed(1)}</b></div>`;
+    }).join("");
+    return `<section class="card"><h2 class="card-h">The M.O. · Category Scores</h2>${rows}</section>`;
+  }
+  const multi = cons.scouts.length > 1;
+  const rows = cons.rows.map(r => {
+    let marks = "";
+    if (multi) {
+      const present = r.byScout.filter(v => v !== null);
+      if (r.split && present.length > 1) {
+        const lo = Math.min(...present), hi = Math.max(...present);
+        marks += `<i class="mo-gap" style="left:${lo * 10}%;width:${(hi - lo) * 10}%"></i>`;
+      }
+      marks += `<i class="mo-tick" style="left:${r.avg * 10}%" title="Consensus ${r.avg.toFixed(1)}"></i>`;
+      r.byScout.forEach((v, i) => {
+        if (v === null) return;
+        const s = cons.scouts[i];
+        marks += `<i class="mo-dot" style="left:${v * 10}%;background:${s.color}" title="${escapeHtml(s.name)}: ${v.toFixed(1)}"></i>`;
+      });
+    } else {
+      marks = `<i class="mo-bar" style="width:${r.avg * 10}%"></i>`;
+    }
+    return `<div class="mo-row"><span class="mo-lab">${escapeHtml(r.category)}</span><div class="mo-trk">${marks}</div><b class="mo-num">${r.avg.toFixed(1)}</b></div>`;
+  }).join("");
+  const legend = multi
+    ? `<div class="mo-legend">${cons.scouts.map(s => `<span><i class="lg-dot" style="background:${s.color}"></i>${escapeHtml(firstWord(s.name))}</span>`).join("")}<span><i class="lg-tick"></i>Consensus</span><span><i class="lg-gap"></i>${"1.5"}+ apart</span></div>`
+    : "";
+  const note = multi
+    ? `<p class="mo-note">Each dot is one scout's average across their reports. The white tick is the consensus. A dashed line means two scouts are 1.5 or more points apart.</p>`
+    : "";
+  return `<section class="card">
+      <h2 class="card-h">${multi ? "The M.O. · Scout vs. Scout" : "The M.O. · Category Scores"}</h2>
+      ${legend}
+      <div class="mo-row mo-head"><span>Category</span><span class="mo-scale"><span>0</span><span>5</span><span>10</span></span><span class="mo-num">Avg</span></div>
+      ${rows}
+      ${note}
+    </section>`;
+}
+
+function renderWidePage(report, playerReports, card) {
+  // Every report on this player, newest first (the report in the address is always included).
+  const list = (playerReports || []).slice();
+  if (!list.some(r => r.slug === report.slug)) list.push(report);
+  list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  const many = list.length > 1;
+  const cons = buildConsensus(list);
+  const slug = playerSlug(report.name);
+
+  const letter = report.overall_grade || "B";
+  const pageTitle = `${report.name} — Grade ${letter} | Puck Bunker`;
+  const firstLine = (report.notes || "").split("\n").filter(Boolean)[0] || `Full scouting breakdown of ${report.name}.`;
+  const ogImage = report.thumbnail_url || LOGO_URL;
+  const canonicalUrl = `${SITE_URL}/report/${report.slug}`;
+  const metaLine = [report.position, report.team, report.league, report.nation, pbBio.text(report.name)].filter(Boolean).map(escapeHtml).join(" · ");
+
+  // ---- the four header tiles ----
+  const tileGrade = many && cons ? cons.grade : letter;
+  const tileSub = many && cons ? `${cons.overall.toFixed(1)} avg` : (typeof report.overall_score === "number" ? `${report.overall_score.toFixed(1)} avg` : "");
+  const tiles = [`<div class="tile gold"><div class="tile-k">${many ? "Bunker consensus" : "Puck Bunker grade"}</div><div class="tile-v ${gradeClass(tileGrade)}">${escapeHtml(tileGrade)}</div>${tileSub ? `<div class="tile-s">${escapeHtml(tileSub)}</div>` : ""}</div>`];
+  if (card && card.board) tiles.push(`<div class="tile"><div class="tile-k">Puck Bunker board</div><div class="tile-v">#${card.board}</div><div class="tile-s">of our top 32</div></div>`);
+  if (card && card.season) tiles.push(`<div class="tile"><div class="tile-k">Season points</div><div class="tile-v">${card.season.g}-${card.season.a}-${card.season.p}</div><div class="tile-s">G-A-P through ${escapeHtml(gameDay(card.season.through))}</div></div>`);
+  if (card && card.ncs) tiles.push(`<div class="tile"><div class="tile-k">NHL Central Scouting</div><div class="tile-v">${escapeHtml(card.ncs)}</div><div class="tile-s">${escapeHtml(NCS_TEXT[card.ncs] || "preliminary rating")}</div></div>`);
+
+  const ladder = card && card.ladder && card.ladder.length
+    ? `<div class="ladder"><span class="ladder-k">Where the scouts have him</span>${card.ladder.map(l => `<span class="pill" title="${escapeHtml(l.label)}"><b>#${l.rank}</b> ${escapeHtml(l.short)}</span>`).join("")}<a href="/rankings-compare.html" class="ladder-more">Compare every list →</a></div>`
+    : "";
+
+  // ---- report tabs + one panel per report ----
+  const tabs = many
+    ? `<nav class="tabs" aria-label="Reports on ${escapeHtml(report.name)}">${list.map(r => `<a class="tab${r.slug === report.slug ? " on" : ""}" href="/report/${escapeHtml(r.slug)}" data-slug="${escapeHtml(r.slug)}">${escapeHtml(firstWord(r.reporter_name))} · ${escapeHtml(filedShort(r.created_at))} · ${escapeHtml(r.overall_grade || "—")}</a>`).join("")}</nav>`
+    : "";
+
+  const panels = list.map(r => {
+    const paras = String(r.notes || "").split("\n").map(s => s.trim()).filter(Boolean);
+    const notes = paras.length
+      ? paras.map((p, i) => `<p${i >= 2 ? ' class="extra"' : ""}>${escapeHtml(p)}</p>`).join("")
+      : `<p>No notes filed for this report yet.</p>`;
+    const more = paras.length > 2 ? `<button type="button" class="more" data-more>Read full notes ↓</button>` : "";
+    const video = r.video_url
+      ? `<a href="${escapeHtml(r.video_url)}" target="_blank" rel="noopener" class="watch">Watch on Patreon →</a>`
+      : "";
+    return `<article class="rp${r.slug === report.slug ? " on" : ""}" data-slug="${escapeHtml(r.slug)}">
+        <div class="rp-top">
+          ${r.thumbnail_url ? `<div class="rp-thumb"><img src="${escapeHtml(r.thumbnail_url)}" alt="" loading="lazy"></div>` : ""}
+          <div class="rp-info">
+            <div><b>Filed</b> ${escapeHtml(filedLong(r.created_at))}</div>
+            ${r.reporter_name ? `<div><b>Scouted by</b> ${escapeHtml(r.reporter_name)}</div>` : ""}
+            <div><b>Grade</b> ${escapeHtml(r.overall_grade || "—")}${r.seen_live ? " · seen live" : ""}</div>
+            ${r.title && r.title.trim() ? `<div class="rp-title">${escapeHtml(r.title)}</div>` : ""}
+            ${video}
+          </div>
+        </div>
+        <section class="card notes">
+          <h2 class="card-h">Scouting Notes</h2>
+          ${notes}
+          ${more}
+        </section>
+      </article>`;
+  }).join("");
+
+  const games = card && card.season && card.season.games && card.season.games.length
+    ? `<section class="card"><h2 class="card-h">Recent games</h2><table class="games">${card.season.games.map(x => `<tr><td>${escapeHtml(gameDay(x.d))}</td><td>${escapeHtml(x.opp)}</td><td class="gg">${x.g}G ${x.a}A</td></tr>`).join("")}</table><p class="mo-note">Games where he picked up a point.</p></section>`
+    : "";
+
+  const cardBits = card
+    ? `<div id="prospect-card" data-card="${cardJson(card, slug)}" class="cardbtns">
+        <button class="btn pri" id="pcPng" type="button">Download card</button>
+        <button class="btn" id="pcShare" type="button" style="display:none">Share</button>
+        <span class="pc-msg" id="pcMsg"></span>
+      </div>
+      <script src="/prospectcard.js" defer></script>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(pageTitle)}</title>
+<meta name="description" content="${escapeHtml(firstLine)}">
+<link rel="canonical" href="${canonicalUrl}">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Puck Bunker">
+<meta property="og:title" content="${escapeHtml(pageTitle)}">
+<meta property="og:description" content="${escapeHtml(firstLine)}">
+<meta property="og:image" content="${ogImage}">
+<meta property="og:url" content="${canonicalUrl}">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escapeHtml(pageTitle)}">
+<meta name="twitter:description" content="${escapeHtml(firstLine)}">
+<meta name="twitter:image" content="${ogImage}">
+
+<script type="application/ld+json">
+${JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": pageTitle,
+  "description": firstLine,
+  "image": ogImage,
+  "url": canonicalUrl,
+  "datePublished": report.created_at || undefined,
+  "dateModified": report.updated_at || report.created_at || undefined,
+  "author": { "@type": "Organization", "name": "Puck Bunker" },
+  "publisher": {
+    "@type": "Organization",
+    "name": "Puck Bunker",
+    "logo": { "@type": "ImageObject", "url": LOGO_URL }
+  },
+  "about": {
+    "@type": "Person",
+    "name": report.name,
+    ...(report.position ? { "jobTitle": report.position } : {}),
+    ...(report.nation ? { "nationality": report.nation } : {})
+  }
+}).replace(/</g, "\\u003c")}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#0B0C0D; --panel:#17181A; --panel-2:#1D1F21; --steel:#33363A; --steel-soft:#28292C;
+    --ice:#F2F2EF; --ice-dim:#9A9C9F; --hazard:#DEAE6A; --hazard-2:#AA8753;
+    --cyan:#DCDDDD; --red:#C1684A;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{ background:var(--black); color:var(--ice); font-family:'Archivo',sans-serif; line-height:1.6; overflow-x:hidden; }
+  a{ color:var(--hazard); text-decoration:none; }
+  .stencil{ font-family:'Big Shoulders Stencil Display',sans-serif; text-transform:uppercase; }
+  .wrap{ max-width:1400px; margin:0 auto; padding:28px 32px 72px; overflow-wrap:break-word; }
+  .back-link{ font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.06em; color:var(--ice-dim); }
+  .back-link:hover{ color:var(--hazard); }
+  .head{ display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:18px; margin-top:12px; padding-bottom:16px; border-bottom:1px solid var(--steel); }
+  h1{ font-size:clamp(34px,5vw,56px); line-height:0.98; overflow-wrap:break-word; }
+  .prospect-meta{ font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; color:var(--hazard); margin-top:8px; }
+  .tiles{ display:flex; flex-wrap:wrap; gap:10px; }
+  .tile{ background:var(--panel-2); border:1px solid var(--steel); padding:8px 14px; min-width:118px; }
+  .tile.gold{ border-color:var(--hazard); }
+  .tile-k{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--ice-dim); }
+  .tile-v{ font-family:'Big Shoulders Stencil Display',sans-serif; font-weight:800; font-size:34px; line-height:1.1; }
+  .tile.gold .tile-v{ color:var(--hazard); }
+  .tile-s{ font-size:11px; color:var(--ice-dim); }
+  .ladder{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:12px 0; border-bottom:1px solid var(--steel); font-size:13px; }
+  .ladder-k{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--ice-dim); margin-right:4px; }
+  .pill{ background:var(--panel-2); border:1px solid var(--steel); padding:3px 9px; }
+  .pill b{ color:var(--hazard); font-family:'JetBrains Mono',monospace; }
+  .ladder-more{ font-size:12px; margin-left:6px; }
+  .cols{ display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:22px; margin-top:20px; align-items:start; }
+  @media (max-width:980px){ .cols{ grid-template-columns:minmax(0,1fr); } .wrap{ padding:22px 18px 60px; } }
+  .tabs{ display:flex; gap:8px; margin-bottom:12px; overflow-x:auto; padding-bottom:4px; }
+  .tab{ flex:0 0 auto; border:1px solid var(--steel); color:var(--ice-dim); font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:10px 16px; white-space:nowrap; }
+  .tab:hover{ border-color:var(--hazard-2); color:var(--ice); }
+  .tab.on{ border-color:var(--hazard); color:var(--hazard); background:rgba(222,174,106,0.1); }
+  .rp{ display:none; } .rp.on{ display:block; }
+  .rp-top{ display:flex; flex-wrap:wrap; gap:16px; margin-bottom:16px; }
+  .rp-thumb{ flex:0 0 260px; max-width:100%; aspect-ratio:16/9; overflow:hidden; border:1px solid var(--steel); }
+  .rp-thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rp-info{ flex:1 1 220px; font-size:14px; color:var(--ice-dim); line-height:1.7; }
+  .rp-info b{ color:var(--ice); font-weight:600; margin-right:4px; }
+  .rp-title{ font-style:italic; margin-top:2px; }
+  .watch{ display:inline-block; margin-top:8px; font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; border:1px solid var(--hazard-2); padding:7px 12px; }
+  .watch:hover{ background:var(--panel-2); border-color:var(--hazard); }
+  .card{ background:var(--panel); border:1px solid var(--steel); padding:18px 22px 20px; overflow-wrap:break-word; }
+  .card + .card{ margin-top:14px; }
+  .card-h{ font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--hazard); margin-bottom:10px; }
+  .notes p{ margin-bottom:12px; color:#D3D5D8; font-size:15px; line-height:1.65; white-space:pre-wrap; }
+  .notes p:last-of-type{ margin-bottom:4px; }
+  .js .notes:not(.open) p.extra{ display:none; }
+  .more{ margin-top:6px; background:none; border:1px solid var(--hazard-2); color:var(--hazard); font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:9px 16px; cursor:pointer; }
+  .more:hover{ border-color:var(--hazard); background:var(--panel-2); }
+  .mo-legend{ display:flex; flex-wrap:wrap; gap:6px 16px; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--ice-dim); margin-bottom:8px; }
+  .mo-legend span{ display:inline-flex; align-items:center; gap:6px; }
+  .lg-dot{ width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .lg-tick{ width:2px; height:14px; background:var(--ice); display:inline-block; }
+  .lg-gap{ width:18px; height:0; border-top:2px dashed var(--red); display:inline-block; }
+  .mo-row{ display:grid; grid-template-columns:176px minmax(0,1fr) 40px; gap:0 12px; align-items:center; min-height:32px; border-top:1px solid var(--steel-soft); }
+  .mo-row.mo-head{ border-top:0; min-height:0; padding-bottom:4px; font-family:'JetBrains Mono',monospace; font-size:11px; color:#8E9093; text-transform:uppercase; }
+  .mo-scale{ display:flex; justify-content:space-between; }
+  .mo-lab{ font-size:13px; color:#D3D5D8; }
+  .mo-num{ text-align:right; font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; color:var(--ice); }
+  .mo-trk{ position:relative; height:20px; }
+  .mo-trk::before{ content:""; position:absolute; top:9px; left:0; right:0; height:2px; background:var(--steel); }
+  .mo-dot{ position:absolute; top:4px; width:12px; height:12px; margin-left:-6px; border-radius:50%; }
+  .mo-tick{ position:absolute; top:1px; width:2px; height:18px; margin-left:-1px; background:var(--ice); }
+  .mo-gap{ position:absolute; top:9px; height:0; border-top:2px dashed var(--red); }
+  .mo-bar{ position:absolute; top:7px; left:0; height:6px; background:linear-gradient(90deg,var(--hazard),var(--cyan)); }
+  .mo-note{ margin-top:10px; font-size:12px; color:var(--ice-dim); line-height:1.5; }
+  .games{ width:100%; border-collapse:collapse; font-size:13px; }
+  .games td{ padding:5px 0; border-top:1px solid var(--steel-soft); } .games tr:first-child td{ border-top:0; }
+  .games td:first-child{ color:var(--ice-dim); width:70px; } .games .gg{ text-align:right; font-family:'JetBrains Mono',monospace; }
+  .strip{ display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; margin-top:22px; padding-top:14px; border-top:1px solid var(--steel); font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:.04em; text-transform:uppercase; }
+  .strip .grow{ margin-left:auto; }
+  .cardbtns{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .btn{ background:var(--panel-2); border:1px solid var(--steel); color:var(--ice); padding:9px 14px; font:600 13px 'Archivo',sans-serif; cursor:pointer; }
+  .btn:hover{ border-color:var(--hazard); color:var(--hazard); }
+  .btn.pri{ background:var(--hazard); color:#1c1608; border-color:var(--hazard); } .btn.pri:hover{ background:#ecc080; color:#1c1608; }
+  .pc-msg{ font-family:'Archivo',sans-serif; text-transform:none; letter-spacing:0; font-size:12px; color:var(--ice-dim); }
+  .grade-A{ color:var(--cyan); } .grade-B{ color:var(--ice); } .grade-C{ color:var(--hazard); }
+  @media (max-width:520px){ .mo-row{ grid-template-columns:104px minmax(0,1fr) 34px; } .rp-thumb{ flex-basis:100%; } }
+</style>
+<script src="/traffic.js"></script>
+<script src="/join.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <a href="/scouting-reports.html" class="back-link">← BACK TO SCOUTING REPORTS</a>
+
+    <div class="head">
+      <div>
+        <h1 class="stencil">${escapeHtml(report.name || "Unnamed Prospect")}</h1>
+        ${metaLine ? `<div class="prospect-meta">${metaLine}</div>` : ""}
+      </div>
+      <div class="tiles">${tiles.join("")}</div>
+    </div>
+    ${ladder}
+
+    <div class="cols">
+      <div class="left">
+        ${tabs}
+        ${panels}
+      </div>
+      <div class="right">
+        ${wideScoresPanel(cons, report)}
+        ${games}
+      </div>
+    </div>
+
+    <div class="strip">
+      ${cardBits}
+      <a class="grow" href="/player/${slug}">${many ? "All reports on him →" : "Player page →"}</a>
+    </div>
+
+    ${renderHys(list, report.name, slug)}
+  </div>
+  <script>
+  (function () {
+    document.documentElement.className += " js";
+    var tabs = [].slice.call(document.querySelectorAll(".tab"));
+    var panels = [].slice.call(document.querySelectorAll(".rp"));
+    function show(slug) {
+      tabs.forEach(function (t) { t.classList.toggle("on", t.getAttribute("data-slug") === slug); });
+      panels.forEach(function (p) {
+        var on = p.getAttribute("data-slug") === slug;
+        p.classList.toggle("on", on);
+        if (!on) {
+          var n = p.querySelector(".notes"), b = p.querySelector("[data-more]");
+          if (n) n.classList.remove("open");
+          if (b) b.textContent = "Read full notes \\u2193";
+        }
+      });
+    }
+    tabs.forEach(function (t) {
+      t.addEventListener("click", function (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+        e.preventDefault();
+        show(t.getAttribute("data-slug"));
+        try { history.replaceState(null, "", t.getAttribute("href")); } catch (x) {}
+      });
+    });
+    [].slice.call(document.querySelectorAll("[data-more]")).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var n = b.closest(".notes"), open = n.classList.toggle("open");
+        b.textContent = open ? "Show less \\u2191" : "Read full notes \\u2193";
+      });
+    });
+  })();
+  </script>
+</body>
+</html>`;
+}
+
 module.exports = async (req, res) => {
   await pbBio.loadServer();
   const slug = req.query && req.query.slug;
@@ -345,7 +700,23 @@ module.exports = async (req, res) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
     const playerReports = await fetchPlayerReports(report.name);
-    res.end(renderReportPage(report, req.headers.host, playerReports));
+    const wanted = req.query && req.query.layout;
+    const layout = wanted === "classic" || wanted === "wide" ? wanted : DEFAULT_LAYOUT;
+    let html = "";
+    if (layout === "wide") {
+      try {
+        let card = null;
+        try {
+          const list = playerReports.length ? playerReports : [report];
+          card = await loadCardData(report.name || "", list, list.length > 1 ? buildConsensus(list) : null);
+        } catch (e) { card = null; }          // a missing piece just leaves that part of the header out
+        html = renderWidePage(report, playerReports, card);
+      } catch (e) {
+        console.error("wide layout failed, using classic:", e);
+        html = "";
+      }
+    }
+    res.end(html || renderReportPage(report, req.headers.host, playerReports));
   } catch (err) {
     console.error("report page error:", err);
     res.statusCode = 500;
