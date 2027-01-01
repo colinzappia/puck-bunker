@@ -186,6 +186,12 @@ async function loadCardData(name, reports, consensus) {
 const NCS_TEXT = { A: "1st-round projection", B: "2nd–3rd round", C: "4th–5th round", W: "6th–7th round", LV: "Limited viewing" };
 const dateText = (iso) => { const d = new Date(iso + "T12:00:00Z"); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); };
 
+// The facts the "Download card" picture is drawn from (read by /prospectcard.js), already HTML-escaped for an attribute.
+function cardJson(c, slug) {
+  const P = c.profile || { strengths: [], watch: [] };
+  return esc(JSON.stringify({ name: c.name, slug, meta: c.meta, grade: c.grade, gradeLabel: c.gradeLabel, reports: c.reports, board: c.board, ladder: c.ladder.slice(0, 7), season: c.season, ncs: c.ncs, profile: P }));
+}
+
 function renderCard(c, slug) {
   if (!c) return "";
   c.slug = slug;
@@ -208,7 +214,7 @@ function renderCard(c, slug) {
       (P.watch.length ? `<div class="pc-k" style="margin-top:10px">Watch</div><div class="pc-pills">${P.watch.map((t) => `<span class="pc-pill pc-dn">${esc(t)}</span>`).join("")}</div>` : "") +
       `</div>`
     : "";
-  const json = esc(JSON.stringify({ name: c.name, slug, meta: c.meta, grade: c.grade, gradeLabel: c.gradeLabel, reports: c.reports, board: c.board, ladder: c.ladder.slice(0, 7), season: c.season, ncs: c.ncs, profile: P }));
+  const json = cardJson(c, slug);
   return `
     <section class="pc" id="prospect-card" data-card="${json}" aria-label="Prospect card">
       <style>
@@ -245,4 +251,4 @@ function renderCard(c, slug) {
     </section>`;
 }
 
-module.exports = { loadCardData, renderCard, keyOf, altKey, snapshot, firstOf, firstsAgree };
+module.exports = { loadCardData, renderCard, cardJson, NCS_TEXT, keyOf, altKey, snapshot, firstOf, firstsAgree };
