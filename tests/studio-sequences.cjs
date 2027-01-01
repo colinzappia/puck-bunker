@@ -79,3 +79,17 @@ for(const changed of [
   {review_cues:[crossing(10,11),crossing(29,31,12)]},
   {points:sequence.points.map(p=>p.frame===18?{...p,source:'bidirectional_gap'}:p)}
 ])assert.ok(buildClips({...sequence,...changed}).every(c=>!c.transition));
+
+const repeats=Function(section('repeatedSources','reportGuard')+'return repeatedSources')();
+const original={}, copy={similarTo:original}, another={similarTo:original};
+assert.equal(repeats([{item:original},{item:original}]),false);
+assert.equal(repeats([{item:original},{item:{}}]),false);
+assert.equal(repeats([{item:copy},{item:another}]),true);
+assert.equal(repeats([{item:copy},{item:original}]),true);
+const compare=Function(section('similarFootage','prepareItem').replace(/async\s*$/,'')+'return similarFootage')();
+const still={duration:4,samples:Array(6).fill([120])};
+assert.equal(compare(still,still),false);
+const moving={duration:4,samples:[[0],[25],[50],[75],[100],[125]]};
+assert.equal(compare(moving,moving),true);
+assert.equal(compare(moving,{...moving,duration:5}),false);
+assert.equal(compare(moving,{...moving,samples:[...moving.samples].reverse()}),false);

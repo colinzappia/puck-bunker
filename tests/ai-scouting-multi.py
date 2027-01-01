@@ -434,6 +434,37 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert not page.evaluate("sessionStorage.getItem(reviewSlot)")
     assert not errors,errors
     print("encrypted opt-in review recovery passed")
+    # Re-encoding changes the file digest. Compare moving scenes before paying twice.
+    versions=[]
+    for quality in ("17","31"):
+        path=Path(tmp)/f"repeat{quality}.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",
+            "testsrc=s=640x240:r=30:d=4","-vf","crop=320:240:2*n:0",
+            "-c:v","libx264","-crf",quality,"-pix_fmt","yuv420p",str(path)],check=True)
+        versions.append(path)
+    page.remove_listener("dialog",accept_dialog)
+    for keep in (False,True):
+        prompts=[]
+        def decide(dialog):
+            prompts.append(dialog.message)
+            dialog.accept() if keep else dialog.dismiss()
+        page.on("dialog",decide)
+        page.reload()
+        page.wait_for_selector("#workspace")
+        page.fill("#number","22")
+        uploads.clear()
+        page.set_input_files("#file",versions)
+        page.click("#start")
+        page.click('#confirmAnalysis button[value="send"]')
+        page.wait_for_selector("#results")
+        assert len(prompts)==1 and 'same play' in prompts[0],prompts
+        assert len(uploads)==1+keep
+        assert page.evaluate("batch.every(i=>!i.visual)&&batch[1].similarTo===batch[0]")
+        assert page.evaluate("!!batch[1].analysis")==keep
+        page.remove_listener("dialog",decide)
+    page.on("dialog",accept_dialog)
+    print("re-encoded footage check passed")
+
 
     # A failed private job must be retried explicitly. Simulate the server
     # committing the retry but losing its response. Refresh must only probe.

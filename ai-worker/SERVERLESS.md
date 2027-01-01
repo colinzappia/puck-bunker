@@ -246,3 +246,16 @@ billing across tabs, devices or expired sessions. If the receipt never
 arrives, check the provider job history before starting another job. An
 unrecognized response status leaves the signed ticket available. A pending
 cancellation rechecks the same ticket without automatic Claude writing.
+
+### Repeated footage in a batch
+
+Studio skips identical source or prepared file hashes. For batches it also
+compares six 48 × 27 luminance samples from each original in browser memory.
+A close match across moving scenes of similar duration prompts before another
+upload. Declining skips that copy. Keeping both flags possible overlap in
+approved notes and offline reports, and sends a shared group number with
+approved observations to Claude. The samples are discarded after the batch.
+
+This check can miss shifted trims, alternate angles, static scenes and clips
+that fail to seek within five seconds. A match is a warning, never proof of
+identity. Different files alone cannot establish a repeated hockey behaviour.

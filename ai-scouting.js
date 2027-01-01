@@ -353,6 +353,7 @@ function drawBatch(){
   $('queueList').replaceChildren(...batch.map(item=>{
     const row=document.createElement('p');
     row.textContent=item.sourceName+' · '+item.status+(item.usage||'')+' ';
+    if(item.similarTo)row.append('Possible repeat of '+item.similarTo.sourceName+'. ');
     if(!running){
       const box=document.createElement('input');
       box.maxLength=300;box.placeholder='What happens in this clip? (optional)';box.value=item.about||'';
@@ -415,7 +416,53 @@ async function prepareOnce(original,start,duration,progress,signal,white,rate,kn
   }
   return copy;
 }
-async function prepareItem(original,originalKey){
+// Compare a small time series locally. Similar clips need a decision, never a silent skip.
+async function visualSamples(probe){
+  if(!probe.videoWidth||probe.duration<2)return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=48;canvas.height=27;
+  const samples=[],deadline=performance.now()+5000;
+  try{
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    probe.muted=true;
+    ctx.imageSmoothingQuality='high';
+    for(const part of [.1,.25,.4,.55,.7,.85]){
+      const time=probe.duration*part;
+      await new Promise((resolve,reject)=>{
+        const timer=setTimeout(reject,Math.max(1,deadline-performance.now()));
+        probe.onseeked=()=>{clearTimeout(timer);resolve();};
+        probe.onerror=()=>{clearTimeout(timer);reject();};
+        probe.currentTime=time;
+      });
+      if(probe.readyState<2||Math.abs(probe.currentTime-time)>.05)return null;
+      ctx.drawImage(probe,0,0,48,27);
+      const rgba=ctx.getImageData(0,0,48,27).data;
+      samples.push(Uint8Array.from({length:48*27},(_,j)=>
+        (rgba[j*4]+2*rgba[j*4+1]+rgba[j*4+2])/4));
+    }
+    return {duration:probe.duration,samples};
+  }catch{return null;}
+  finally{probe.onseeked=probe.onerror=null;}
+}
+function similarFootage(a,b){
+  if(!a||!b||Math.abs(a.duration-b.duration)>.13)return false;
+  let changes=0;
+  for(let i=0;i<a.samples.length;i++){
+    const x=a.samples[i],y=b.samples[i];
+    let error=0,movement=0,otherMovement=0;
+    for(let j=0;j<x.length;j++){
+      error+=Math.abs(x[j]-y[j]);
+      if(i){
+        movement+=Math.abs(x[j]-a.samples[i-1][j]);
+        otherMovement+=Math.abs(y[j]-b.samples[i-1][j]);
+      }
+    }
+    if(error>5*x.length)return false;
+    if(Math.min(movement,otherMovement)>10*x.length)changes++;
+  }
+  return changes>=3;
+}
+async function prepareItem(original,originalKey,item){
   if(!/\.mp4$/i.test(original.name))throw Error('Choose an MP4');
   const probe=document.createElement('video');
   const url=URL.createObjectURL(original);
@@ -428,10 +475,9 @@ async function prepareItem(original,originalKey){
       probe.src=url;
     });
     if(!(probe.duration>0&&probe.duration<=30))throw Error('Trim to 30 seconds or less first');
-    if(access.blockBytes){
-      if(original.size>access.maxBytes)throw Error('Original exceeds private upload limit.');
-      return original;
-    }
+    if(access.blockBytes&&original.size>access.maxBytes)throw Error('Original exceeds private upload limit.');
+    if(item&&batch.length>1)item.visual=await visualSamples(probe);
+    if(access.blockBytes)return original;
     if(original.size<=3000000)return original;
     return await prepareOnce(original,0,probe.duration,()=>{},new AbortController().signal,sampleWhite(),whiteRate(),originalKey);
   }finally{URL.revokeObjectURL(url);}
@@ -523,7 +569,7 @@ async function recoverSubmission(item){
   }
 }
 async function runBatch(){
-  const seen=new Set(), originals=new Set();
+  const seen=new Set(), originals=new Set(), submitted=[];
   running=true;stopBatch=false;busy(true);
   $('cancel').hidden=false;$('cancel').textContent='Stop after current clip';
   $('progress').max=batch.length;$('progress').value=0;
@@ -537,11 +583,20 @@ async function runBatch(){
         const originalKey=await sourceKey(item.original);
         if(originals.has(originalKey)){item.status='Duplicate skipped';continue;}
         originals.add(originalKey);
-        item.copy=await prepareItem(item.original,originalKey);
+        item.copy=await prepareItem(item.original,originalKey,item);
         item.key=item.copy===item.original?originalKey:await sourceKey(item.copy);
         if(seen.has(item.key)){item.status='Duplicate skipped';continue;}
         seen.add(item.key);
         let job=access.serverless?pendingJob(item.key):null;
+        const prior=submitted.find(other=>similarFootage(other.visual,item.visual));
+        if(prior){
+          item.similarTo=prior.similarTo||prior;
+          if(!job&&!confirm('Six sampled frames in '+item.sourceName+' closely match '+prior.sourceName+
+              '. This may be the same play. Process this copy too? Additional charges may apply.')){
+            item.status='Similar clip skipped';
+            continue;
+          }
+        }
         if(access.blockBytes){
           item.status='Uploading original';drawBatch();sent=true;
           const data=await transferBlocks(undefined,item.original,item.key);
@@ -555,6 +610,7 @@ async function runBatch(){
           item.status='Checking existing job';drawBatch();sent=true;
         }
         item.submission=job;
+        submitted.push(item);
         item.ticket=job;
         item.target={number:$('number').value,colour:colour()};
         let row;
@@ -575,7 +631,10 @@ async function runBatch(){
       }finally{$('progress').value=i+1;drawBatch();}
     }
   }finally{
-    for(const item of batch)if(!item.ticket)forgetJob(item.key,item.submission);
+    for(const item of batch){
+      delete item.visual;
+      if(!item.ticket)forgetJob(item.key,item.submission);
+    }
     running=false;$('cancel').hidden=true;$('cancel').textContent='Cancel';
     $('progress').max=100;busy(false);
     const first=batch.find(x=>x.analysis);
@@ -1677,6 +1736,11 @@ $('suggest').onclick=async()=>{
   }catch(e){if(selected===clip&&version===revision)$('decision').textContent=e.message;}
   finally{drafting=false;draftControls();}
 };
+function repeatedSources(approved){
+  const items=new Set(approved.map(e=>e.item).filter(Boolean));
+  return new Set([...items].map(item=>item.similarTo||item)).size<items.size;
+}
+const repeatWarning='Some clips may show the same play. Check the linked video before counting separate examples.';
 function reportGuard(approved){
   return sourceGuard(approved,c=>c.state==='Approved');
 }
@@ -1701,12 +1765,17 @@ $('compose').onclick=async()=>{
   };
   if(!current())return stale();
   const names=new Set(approved.map(e=>e.name));
-  if(!confirm('Send '+approved.length+' approved observations from '+names.size+' clip'+(names.size===1?'':'s')+' and their timestamps to Claude for a draft report? Usage charges apply.'))return;
+  const overlap=repeatedSources(approved);
+  if(!confirm((overlap?repeatWarning+' ':'')+'Send '+approved.length+' approved observations from '+names.size+' clip'+(names.size===1?'':'s')+' and their timestamps to Claude for a draft report? Usage charges apply.'))return;
   const version=revision;
   drafting=true;draftControls();$('reportStatus').textContent='Drafting from approved observations…';
   try{
     const draft=await claude('evidence_report',{scope:(names.size>1?names.size+' source videos':'Single source video')+'. Scout-verified intervals only.',
-      moments:approved.map(reportObservation)});
+      moments:approved.map(entry=>{
+        const note=reportObservation(entry);
+        if(overlap&&entry.item)note.footageGroup=batch.indexOf(entry.item.similarTo||entry.item)+1;
+        return note;
+      })});
     if(version!==revision)return;
     if(!current())return stale();
     const fragment=document.createDocumentFragment();
@@ -1783,6 +1852,7 @@ function update(){
     heading.textContent='Approved observations';
     const guide=document.createElement('small');
     guide.textContent='Frame counts describe tracking in each linked interval. Gaps can occur while a player is visible. These counts cannot establish ice time or performance.';
+    if(repeatedSources(all))guide.textContent=repeatWarning+' '+guide.textContent;
     $('report').append(heading,guide);
   }
   const many=new Set(all.map(e=>e.name)).size>1;
@@ -2141,11 +2211,12 @@ $('offlineReport').onclick=async()=>{
   status.textContent='Preparing private report…';
   try{
     const title=$('title').textContent+' · Approved observations';
+    const overlap=repeatedSources(approved);
     const notes=approved.map(e=>{
       const c=e.clip,m=reportObservation(e);
       return {source:files.indexOf(e.item?e.item.copy:file),fps:c.fps,start:c.start,end:c.end,
         label:m.clip+' · '+reportTime(m.start)+'–'+reportTime(m.end),text:m.text,
-        stats:(m.fromDescription?'Scout description · ':'')+trackingSummary(c),
+        stats:(overlap?repeatWarning+' ':'')+(m.fromDescription?'Scout description · ':'')+trackingSummary(c),
         refs:(m.citedSeconds||[]).map((t,i)=>({label:reportTime(t),frame:c.citations[i]})),
         points:offlinePoints(c)};
     });

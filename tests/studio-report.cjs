@@ -21,6 +21,11 @@ async function check(refs,status,closed=true,claim={kind:'summary',text:'Example
   }},res);
   assert.equal(res.statusCode,status,JSON.stringify(data));
   if(status===400)assert.equal(prompts.length,0);
+  if(status===200&&'footageGroup' in extra){
+    const prompt=JSON.parse(prompts[0]).messages[0].content[0].text;
+    assert.match(prompt,/Never count these as independent/);
+    assert.equal(prompt.includes('"footageGroup":2'),extra.footageGroup===2);
+  }
   if(status===200&&extra.citedSeconds){
     const content=JSON.parse(prompts[0]).messages[0].content[0].text;
     assert.match(content,/frame-linked draft/);
@@ -53,6 +58,7 @@ async function verifiedDraft() {
 (async()=>{
   process.env.STUDIO_ADMIN_EMAILS='';
   await check([1],200);
+  for(const footageGroup of [2,"2",2.5])await check([1],200,true,undefined,null,{footageGroup});
   await check([1],403,false);
   process.env.STUDIO_ADMIN_EMAILS='other@example.test';
   await check([1],403);
