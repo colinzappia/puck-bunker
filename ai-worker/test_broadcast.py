@@ -83,6 +83,16 @@ class Broadcast(unittest.TestCase):
         confirm_panels(rows,[[0,0]]*2,[],[[{'42':.99},{}],[{}, {'42':.99}]])
         self.assertFalse(any(p[3] for row in rows for p in row))
 
+    def test_weak_panel_cannot_borrow_another_skaters_number(self):
+        from broadcast import confirm_panels
+        for owner in (0,1):
+            rows = [[person(10),person(140)] for _ in range(4)]
+            for row in rows[:2]:
+                row[owner][3]['42'] = .94
+            panels = [[{},{}],[{},{}],[{'42':.89},{}],[{'42':.9},{}]]
+            confirm_panels(rows,[[0,0]]*4,[],panels)
+            self.assertEqual('42' in rows[3][0][3],owner==0)
+
     def test_reentry_needs_new_evidence(self):
         rows = [[person(10,'19')],[person(12,'19')]] + [[]]*7
         rows += [[person(145)],[person(144)]]

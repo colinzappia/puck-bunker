@@ -162,7 +162,7 @@ def confirm_panels(rows, pans, cuts, panels):
     """Require separate frames on one track before admitting tight-crop OCR.
 
     A high confidence pair can establish a number. For lower confidence
-    pairs require independent wide-crop evidence in the same camera shot.
+    pairs require wide-crop evidence on the same track in separate frames.
     Track IDs are local to a shot and never confer player identity.
     """
     ids = []
@@ -170,19 +170,21 @@ def confirm_panels(rows, pans, cuts, panels):
     for start,end in zip(bounds,bounds[1:]):
         local = link_players(rows[start:end],pans[start:end])
         ids.extend(local)
-        broad = Counter()
+        broad = defaultdict(set)
         groups = defaultdict(list)
         for i,track_ids in enumerate(local,start):
             for k,tid in enumerate(track_ids):
-                broad.update(word for word,score in rows[i][k][3].items() if score>=.79)
+                for word,score in rows[i][k][3].items():
+                    if score>=.79 and rows[i][k][1]>=.03:
+                        broad[tid,word].add(i)
                 for word,score in panels[i][k].items():
                     if score>=.85:
                         groups[tid,word,rows[i][k][1]<.03].append((i,k,score))
         # Dim panels cannot corroborate a normal read.
-        for (_,word,dim),hits in groups.items():
+        for (tid,word,dim),hits in groups.items():
             for j,(i,k,score) in enumerate(hits):
                 neighbors = hits[max(0,j-7):j]+hits[j+1:j+8]
-                if any(abs(i-frame)<=7 and (max(score,other)>=.95 or (not dim and broad[word]>=2))
+                if any(abs(i-frame)<=7 and (max(score,other)>=.95 or (not dim and len(broad[tid,word])>=2))
                        for frame,_,other in neighbors):
                     reads = rows[i][k][3]
                     reads[word] = max(reads.get(word,0),score)
@@ -709,6 +711,9 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
                 for item in trace.values():
                     item['fallback'] = True
             return later_team_support(rows,tracks,number,fps,excluded)
+        # Votes select a detection, not merely a frame. A competing seed
+        # can lose that vote and must not lend its number to the winner.
+        accepted = [i for i in accepted if consensus.get(i)==seeds[i]]
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
         guarded = restore_dim_samples(guarded,set(accepted),rows,tracks,features,number,fps,blocked)
         guarded = {i:k for i,k in guarded.items() if tracks[i][k] not in excluded}
@@ -735,7 +740,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
                       and not any(word!=number and score>=.9 for word,score in reads.items())]
         if len(candidates)==1:
             consensus[mid] = candidates[0]
-    return dict(sorted(consensus.items())),sorted(accepted)
+    return dict(sorted(consensus.items())),sorted(i for i in accepted if consensus.get(i)==seeds[i])
 
 
 def dedup(row):
@@ -1212,7 +1217,7 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
         earlier.update(tail)
         if zoom:
             earlier.update(two_sample_gaps(video,observations,start,end,matches,reads,number))
-        anchors.extend((start+i)*stride for i in reads)
+        read_indices = set(reads)
         previous = None
         boundaries = set()
         recovered = zoom_gaps(video, observations, matches, start, end, number, zoom, boundaries) if zoom else {}
@@ -1246,6 +1251,9 @@ def resolve(video, observations, number, *, zoom=None, trace=None):
                 segment += 1
             previous = i
             x,y = center(box)
+            # Truncation and crop recovery can remove or replace the source detection.
+            if j in read_indices and j not in earlier and j not in recovered and numbers.get(number,0)>=.79:
+                anchors.append(i*stride)
             points.append(dict(frame=i*stride,t=i*stride/fps,x=float(x/w),y=float(y/h),
                                box=(np.array(box)/[w,h,w,h]).tolist(),track_id=segment,
                                reads=numbers,uniform=[white,dark],source='bidirectional_gap' if j in earlier else

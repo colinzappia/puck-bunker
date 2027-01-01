@@ -35,7 +35,8 @@ class ClipContract(unittest.TestCase):
           'return buildClips(data).map(c=>!draftBarrier(c))');
         console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')).map(r=>evaluate(null,r))));
         """
-        samples=[self.response(),self.response(cut_frames=[11]),self.response(cut_frames=[12])]
+        samples=[self.response(stride=2),self.response(stride=2,cut_frames=[11]),
+                 self.response(stride=2,cut_frames=[12]),self.response()]
         output=subprocess.check_output(['node','-e',node],input=json.dumps(samples),text=True,
                                        cwd=Path(__file__).resolve().parents[1])
-        self.assertEqual(json.loads(output),[[True],[False,False],[False,False]])
+        self.assertEqual(json.loads(output),[[True],[False,False],[False,False],[False]*12])

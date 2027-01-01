@@ -145,6 +145,17 @@ class ContinuityTest(unittest.TestCase):
         return identity_guard(self.matches, list(self.matches), self.rows, self.pans,
                               [None]*7, self.features, '22', 10, blocked)
 
+    def test_losing_candidate_cannot_lend_jersey_read_to_winner(self):
+        from broadcast import support
+        rows = [[player(i,'22' if i<6 else None)] for i in range(10)]
+        rows[7].append(player(7,'22',60))
+        for options in ({}, dict(transforms=[None]*10, features=[[[1.,0.]]*len(row) for row in rows])):
+            trace = {}
+            matches, reads = support(rows,[[5,0]]*10,'22',10,trace=trace,**options)
+            self.assertEqual(matches[7],0)
+            self.assertIn(1,trace[7]['votes'])
+            self.assertEqual(reads,list(range(6)))
+
     def test_two_sided_recovery(self):
         self.assertEqual(self.recover(), {i:0 for i in range(7)})
         self.assertEqual(len(self.matches), 4)
