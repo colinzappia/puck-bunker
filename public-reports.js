@@ -4,6 +4,19 @@
 // sample cards already in the page are left alone — the site never shows
 // a broken or empty section.
 
+// Card layout on the Scouting Reports page.
+//   "uniform" = every card the same size, with the Prospect Card link on the same bottom row of every card (the 2027 redesign).
+//   "classic" = the original cards.
+// Change this one word to switch everyone back. Any visitor (or you) can also add ?cards=classic or ?cards=uniform to the page address to compare.
+const PB_CARD_LAYOUT = "uniform";
+function pbCardLayout() {
+  try {
+    const q = new URLSearchParams(window.location.search).get('cards');
+    if (q === 'classic' || q === 'uniform') return q;
+  } catch (e) {}
+  return PB_CARD_LAYOUT;
+}
+
 function pbGradeClass(letter) {
   if (letter && letter.startsWith('A')) return 'grade-A';
   if (letter && letter.startsWith('B')) return 'grade-B';
@@ -52,6 +65,32 @@ function pbInjectCardStyles() {
   document.head.appendChild(style);
 }
 
+// Extra styles for the uniform card layout. Only used when the grid has the pb-uniform class.
+function pbInjectUniformStyles() {
+  if (document.getElementById('pb-uniform-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'pb-uniform-styles';
+  style.textContent = `
+    #reportsGrid.pb-uniform{ grid-auto-rows:auto; align-items:stretch; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:16px; }
+    #reportsGrid.pb-uniform > .pb-card-link{ display:flex; min-width:0; }
+    #reportsGrid.pb-uniform .dossier.pbu{ width:100%; display:flex; flex-direction:column; }
+    #reportsGrid.pb-uniform .dossier-thumb{ aspect-ratio:5/2; flex:0 0 auto; }
+    #reportsGrid.pb-uniform .dossier-body.pbu-body{ display:flex; flex-direction:column; flex:1 1 auto; padding:14px 16px 0; }
+    #reportsGrid.pb-uniform .dossier-body h3.pbu-name{ font-size:20px; line-height:1.2; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #reportsGrid.pb-uniform .dossier-body .pbu-meta{ margin:3px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #reportsGrid.pb-uniform .pbu-scout{ margin-top:6px; font-family:'JetBrains Mono',monospace; font-size:11px; color:#CFD1D4; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #reportsGrid.pb-uniform .dossier-body p.pbu-text{ margin:8px 0 0; font-size:14px; line-height:1.5; height:4.5em; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden; }
+    #reportsGrid.pb-uniform .pbu-tags{ display:flex; gap:6px; margin-top:auto; padding:10px 0; overflow:hidden; }
+    #reportsGrid.pb-uniform .pbu-tags span{ flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--ice-dim); border:1px solid var(--steel); padding:3px 8px; letter-spacing:0.04em; text-transform:uppercase; }
+    #reportsGrid.pb-uniform .pbu-foot{ display:flex; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid var(--steel); height:46px; flex:0 0 46px; font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; }
+    #reportsGrid.pb-uniform .pbu-read{ color:var(--ice); white-space:nowrap; }
+    #reportsGrid.pb-uniform .dossier:hover .pbu-read{ color:var(--hazard); }
+    #reportsGrid.pb-uniform .pb-multi{ color:var(--hazard); white-space:nowrap; cursor:pointer; padding:8px 0 8px 8px; }
+    #reportsGrid.pb-uniform .pb-multi:hover{ color:var(--ice); }
+  `;
+  document.head.appendChild(style);
+}
+
 // Show "Read more" only on cards whose notes are actually clamped.
 function pbRefreshReadMore(root) {
   (root || document).querySelectorAll('.pb-excerpt').forEach(p => {
@@ -78,7 +117,7 @@ function pbCardSections(card) {
 }
 
 function pbAlignCards(root) {
-  const cards = [...(root || document).querySelectorAll('.pb-card-link .dossier')];
+  const cards = [...(root || document).querySelectorAll('.pb-card-link .dossier')].filter(c => !c.closest('.pb-uniform'));
   cards.forEach(c => pbCardSections(c).forEach(el => { if (el) el.style.marginTop = ''; }));
   const rows = new Map();
   cards.forEach(c => {
@@ -261,6 +300,52 @@ function pbBuildCard(report) {
   </a>`;
 }
 
+// Uniform card: same size for every player. One line each for name, team and scout, three lines of notes,
+// up to three tags on one row, and a footer row with "Read report" and the Prospect Card link in the same place on every card.
+function pbBuildCardUniform(report) {
+  const letter = report.overall_grade || 'B';
+  const gClass = pbGradeClass(letter);
+  const scores = report.scores || {};
+  const topTags = Object.entries(scores).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
+  const excerpt = (report.notes || '').replace(/\s+/g, ' ').trim() || 'Full breakdown inside.';
+  const metaBits = [report.position, report.team, report.league].filter(Boolean).map(pbEscape).join(' · ');
+  const altText = `${report.name || 'Prospect'}${report.position ? ' — ' + report.position : ''}${report.team ? ', ' + report.team : ''} scouting report thumbnail`;
+  const thumbImg = report.thumbnail_url
+    ? `<img src="${pbEscape(report.thumbnail_url)}" alt="${pbEscape(altText)}" loading="lazy" decoding="async" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover;">`
+    : '';
+  const pslug = pbPlayerSlug(report.name);
+  const pcount = PB_COUNTS[pslug] || 0;
+  const GRADES = ['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','D-','F'];
+  const gradeIdx = GRADES.indexOf(letter);
+  const gradeRank = gradeIdx < 0 ? 99 : gradeIdx;
+  const nameParts = String(report.name || '').trim().split(/\s+/);
+  const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : nameParts[0] || '';
+  const searchText = [report.name, report.team, report.league, report.position, report.nation, report.title, report.reporter_name].filter(Boolean).join(' ')
+    .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const pcLabel = pcount > 1 ? `Prospect card · ${pcount} reports ›` : 'Prospect card ›';
+  const multi = pslug
+    ? `<span class="pb-multi" data-href="/player/${pslug}" title="Open the prospect card${pcount > 1 ? ` and all ${pcount} reports` : ''} for ${pbEscape(report.name)}">${pcLabel}</span>`
+    : '<span></span>';
+  const reportUrl = report.slug ? `/report/${report.slug}` : `/api/report/${report.id}`;
+  return `<a href="${reportUrl}" class="pb-card-link" style="text-decoration:none; color:inherit;">
+  <article class="dossier hud pbu" data-pos="${pbEscape(report.position || '')}" data-player="${pslug}" data-seen-live="${report.seen_live ? 'true' : 'false'}" data-grade="${gradeRank}" data-last="${pbEscape(lastName.toLowerCase())}" data-team="${pbEscape(String(report.team || '').toLowerCase())}" data-ts="${report.created_at ? Date.parse(report.created_at) || 0 : 0}" data-search="${pbEscape(searchText)}">
+    <span class="hud-bl"></span><span class="hud-br"></span>
+    <div class="dossier-thumb">
+      ${thumbImg}
+      <span class="grade-stamp ${gClass}">GRADE ${pbEscape(letter)}</span>
+    </div>
+    <div class="dossier-body pbu-body">
+      <h3 class="pbu-name" title="${pbEscape(report.name || '')}">${pbEscape(report.name || 'Unnamed Prospect')}</h3>
+      <div class="prospect-meta pbu-meta" title="${metaBits}">${metaBits}</div>
+      <div class="pbu-scout">${report.reporter_name ? 'Scouted by ' + pbEscape(report.reporter_name) : ''}</div>
+      <p class="pb-excerpt pbu-text">${pbEscape(excerpt)}</p>
+      <div class="pbu-tags">${topTags.map(t => `<span>${pbEscape(t)}</span>`).join('')}</div>
+      <div class="pbu-foot"><span class="pbu-read">Read report →</span>${multi}</div>
+    </div>
+  </article>
+  </a>`;
+}
+
 async function pbLoadPublished(gridId, limit) {
   const grid = document.getElementById(gridId);
   if (!grid || typeof puckBunkerDB === 'undefined') return;
@@ -278,7 +363,10 @@ async function pbLoadPublished(gridId, limit) {
 
     PB_COUNTS = await pbPlayerCounts();
     pbInjectCardStyles();
-    grid.innerHTML = data.map(pbBuildCard).join('');
+    const uniform = gridId === 'reportsGrid' && pbCardLayout() === 'uniform';
+    if (uniform) pbInjectUniformStyles();
+    grid.classList.toggle('pb-uniform', uniform);
+    grid.innerHTML = data.map(uniform ? pbBuildCardUniform : pbBuildCard).join('');
     pbWireMultiLinks(grid);
     pbWireReadMore(grid);
     pbPopulatePlayerSelect(data);
