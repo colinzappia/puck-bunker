@@ -470,6 +470,75 @@ def later_team_support(rows, tracks, number, fps, excluded=()):
     return runs[0] if len(runs)==1 else ({}, [])
 
 
+def recover_before_merge(matches, rows, features, number, fps, blocked):
+    """Recover two distinct boxes before a vertical merge. Leave the merge blank."""
+    if fps < 8 or features is None:
+        return matches
+    result = dict(matches)
+    for left in matches:
+        right = left+4
+        if not all(i in matches for i in (left-2,left-1,right,right+1,right+2)):
+            continue
+        if any(i in matches for i in range(left+1,right)) or any(
+                i in blocked for i in range(left-2,right+3)):
+            continue
+        def box(i):
+            return rows[i][matches[i]][0]
+        def head(b):
+            return np.array([(b[0]+b[2])/2,b[1]])
+        size = height(box(right))
+        if size<=0 or not .8*size <= height(box(left-2)) <= 1.25*size:
+            continue
+        velocity = (head(box(right))-head(box(left)))/4
+        if not .15*size < abs(velocity[0]) < .6*size or abs(velocity[1])>.12*size:
+            continue
+        def expected(i):
+            return head(box(left))+(i-left)*velocity
+        if any(np.linalg.norm(head(box(i))-expected(i))>.28*size
+               for i in (left-2,left-1,right+1,right+2)):
+            continue
+        # The last missing frame must have a single tall proposal spanning both skaters.
+        def nearby(i):
+            x,y = expected(i)
+            return [k for k,(b,*_) in enumerate(rows[i])
+                    if abs(head(b)[0]-x)<.65*size and abs(b[1]-y)<.55*size]
+        merged = nearby(right-1)
+        if len(merged)!=1 or height(rows[right-1][merged[0]][0])<1.7*size:
+            continue
+        union,_,_,words = rows[right-1][merged[0]]
+        if any(w!=number and p>=.8 for w,p in words.items()):
+            continue
+        # Verify a second skater below the tracked one on both sides.
+        def lower(i):
+            return [b for b,_,_,_ in rows[i]
+                    if abs(head(b)[0]-head(union)[0])<.55*size
+                    and .65*size<b[1]-expected(i)[1]<1.3*size
+                    and abs(b[3]-union[3])<.3*size]
+        before,after = lower(right-2),lower(right)
+        if len(before)!=1 or len(after)!=1 or np.linalg.norm(
+                head(before[0])-head(after[0]))>.5*size:
+            continue
+        def similar(i,k,j):
+            return np.abs(np.asarray(features[i][k])-features[j][matches[j]]).sum()
+        recovered = {}
+        for i in (left+1,left+2):
+            choices = nearby(i)
+            if len(choices)!=1:
+                break
+            k = choices[0]
+            b,white,dark,words = rows[i][k]
+            if (not .78*size<=height(b)<=1.22*size or white<.17 or dark>.6
+                    or np.linalg.norm(head(b)-expected(i))>.18*size
+                    or any(w!=number and p>=.8 for w,p in words.items())
+                    or similar(i,k,left-2)>1.2 or similar(i,k,right)>.85
+                    or similar(i,k,right+1)>.85):
+                break
+            recovered[i] = k
+        if len(recovered)==2:
+            result.update(recovered)
+    return dict(sorted(result.items()))
+
+
 def restore_dim_samples(matches, anchors, rows, tracks, features, number, fps, blocked):
     """Accept one isolated dim detection bracketed by two reads on its own track."""
     if fps<8 or features is None:
@@ -715,6 +784,7 @@ def support(rows, pans, number, fps, eligible=None, *, transforms=None, features
         # can lose that vote and must not lend its number to the winner.
         accepted = [i for i in accepted if consensus.get(i)==seeds[i]]
         guarded = identity_guard(consensus, accepted, rows, pans, transforms, features, number, fps, blocked)
+        guarded = recover_before_merge(guarded,rows,features,number,fps,blocked)
         guarded = restore_dim_samples(guarded,set(accepted),rows,tracks,features,number,fps,blocked)
         guarded = {i:k for i,k in guarded.items() if tracks[i][k] not in excluded}
         if trace is not None:

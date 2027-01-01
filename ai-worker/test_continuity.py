@@ -156,6 +156,30 @@ class ContinuityTest(unittest.TestCase):
             self.assertIn(1,trace[7]['votes'])
             self.assertEqual(reads,list(range(6)))
 
+    def test_vertical_merge_preserves_only_separate_observations(self):
+        from broadcast import recover_before_merge
+        rows = [[player(i,offset=20*i)] for i in range(9)]
+        for i in (4,6):
+            rows[i].append([[145,115,185,220],.5,.4,{}])
+        rows[5][0][0][3] = 220
+        known = {i:0 for i in (0,1,2,6,7,8)}
+        features = [[[1.,0.]]*len(row) for row in rows]
+        def run(blocked=()):
+            return recover_before_merge(known,rows,features,'22',10,blocked)
+        self.assertEqual(run(),known|{3:0,4:0})
+        self.assertEqual(run({4}),known)
+        rows[3].append(player(3,offset=70))
+        self.assertEqual(run(),known)
+        rows[3].pop()
+        rows[4][0][3] = {'12':.97}
+        self.assertEqual(run(),known)
+        rows[4][0][3] = {}
+        features[3][0] = [0.,1.]
+        self.assertEqual(run(),known)
+        features[3][0] = [1.,0.]
+        rows[6].pop()
+        self.assertEqual(run(),known)
+
     def test_two_sided_recovery(self):
         self.assertEqual(self.recover(), {i:0 for i in range(7)})
         self.assertEqual(len(self.matches), 4)
