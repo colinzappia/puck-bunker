@@ -41,6 +41,51 @@ def interruptions(result, labels=None):
                 intervals=gaps)
 
 
+def marker_support(result, labels=None):
+    """Describe evidence within uninterrupted runs. Never infer identity from OCR."""
+    from bisect import bisect_left
+    if result['stride'] != 1 or not math.isfinite(result['fps']) or result['fps'] <= 0:
+        raise ValueError('Expected an exhaustive timeline with positive fps')
+    reads = set(result.get('ocr_frames', []))
+    cuts = set(result.get('cut_frames', []))
+    groups = {}
+    run = []
+
+    def finish():
+        anchors = [p['frame'] for p in run if p['frame'] in reads
+                   and p.get('source') in ('detector', 'zoom_detector')]
+        for p in run:
+            frame = p['frame']
+            i = bisect_left(anchors, frame)
+            distance = min((abs(frame-f) for f in anchors[max(0,i-1):i+1]), default=None)
+            if distance is None:
+                name = 'no_read_in_run'
+            elif distance == 0:
+                name = 'read_frame'
+            elif distance <= result['fps']:
+                name = 'within_one_second'
+            else:
+                name = 'over_one_second'
+            row = groups.setdefault(name, dict(markers=0, sources={}))
+            row['markers'] += 1
+            source = p.get('source', 'unknown')
+            row['sources'][source] = row['sources'].get(source, 0)+1
+            if labels is not None:
+                counts = row.setdefault('identities', {})
+                decision = labels['identities'][str(frame)]
+                counts[decision] = counts.get(decision, 0)+1
+                row['precision'] = counts.get('target', 0)/row['markers']
+
+    for point in sorted(result['points'], key=lambda p:p['frame']):
+        if run and (point['frame'] != run[-1]['frame']+1 or point['frame'] in cuts
+                    or point.get('track_id') != run[-1].get('track_id')):
+            finish()
+            run = []
+        run.append(point)
+    finish()
+    return groups
+
+
 def audit(result, labels):
     # Older manual exports predate the lock and sample-stride fields.
     if labels.get('locked', True) is not True:
@@ -91,6 +136,7 @@ def audit(result, labels):
                 precision=hits/len(predictions) if predictions else None,
                 coverage=hits/geometry['visible'] if geometry['visible'] else None,
                 interruptions=interruptions(result, labels) if result['stride']==1 else None,
+                marker_support=marker_support(result, labels) if result["stride"]==1 else None,
                 returns_after_gap=returns, errors=errors,switches_from_target=switches,stride=result['stride'])
 
 
@@ -98,13 +144,19 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('result',type=Path)
     parser.add_argument('labels',type=Path,nargs='?')
+    parser.add_argument('--marker-support', action='store_true',
+                        help='Count highlights by proximity to a jersey read, without scoring identity')
     parser.add_argument('--marker-gaps', action='store_true',
                         help='Show unmarked intervals without inferring visibility')
     args = parser.parse_args()
+    if args.marker_support and (args.labels or args.marker_gaps):
+        parser.error('Use --marker-support alone with the candidate result')
     if args.marker_gaps and args.labels:
         parser.error('Omit labels for raw marker gaps')
     result = json.loads(args.result.read_text())
-    if args.marker_gaps:
+    if args.marker_support:
+        print(json.dumps(marker_support(result), indent=2))
+    elif args.marker_gaps:
         print(json.dumps(interruptions(result),indent=2))
     elif args.labels:
         print(json.dumps(audit(result,json.loads(args.labels.read_text())),indent=2))
