@@ -18,6 +18,11 @@ const LOGO_URL = `${SITE_URL}/puck-bunker-logo.png`;
 
 const { renderHys } = require("../../hys-block.js");
 const { loadCardData, renderCard } = require("../../prospect-card.js");
+const W = require("../../wide-layout.js");
+
+// Which layout the player (Prospect Card) page uses. "wide" = the 2027 redesign. "classic" = the original single-column page.
+// Change this one word to switch everyone back. Any /player/ link also takes ?layout=classic or ?layout=wide to compare the two.
+const DEFAULT_LAYOUT = "wide";
 
 function escapeHtml(str) {
   return String(str || "")
@@ -508,6 +513,233 @@ ${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
 </html>`;
 }
 
+// =====================================================================
+//  WIDE LAYOUT (the 2027 redesign) for the player / Prospect Card page
+//  Header with the player's key numbers, an Overview tab (consensus,
+//  who graded what, grade history, latest report) and a tab for every
+//  report, with scout-vs-scout scores and recent games beside them.
+//  The original page is still right above (renderPlayerPage).
+//
+//  TO GO BACK TO THE OLD PAGE FOR EVERYONE: change DEFAULT_LAYOUT (near the
+//  top of this file) from "wide" to "classic" and save.
+//  TO COMPARE THE TWO: add ?layout=classic or ?layout=wide to any /player/ link.
+// =====================================================================
+function overviewVerdict(c) {
+  const multi = c.scouts.length > 1;
+  const strongest = [...c.rows].sort((a, b) => b.avg - a.avg || a.order - b.order)[0];
+  let verdict;
+  if (multi) {
+    const biggest = [...c.rows].sort((a, b) => b.gap - a.gap || a.order - b.order)[0];
+    const names = c.scouts.map(s => escapeHtml(W.firstWord(s.name)));
+    const who = names.length === 2 ? `${names[0]} and ${names[1]}` : "The scouts";
+    verdict = `${who} are within a point of each other on <b>${c.agree} of ${c.compared}</b> categories. ` +
+      (c.splits.length
+        ? `Biggest split: <b>${escapeHtml(biggest.category)}</b> (${biggest.byScout.filter(v => v !== null).map(v => v.toFixed(1)).join(" vs. ")}). `
+        : `No category splits by ${SPLIT_GAP} or more. `);
+  } else {
+    verdict = `${c.reports === 2 ? "Both" : `All ${c.reports}`} reports so far are from <b>${escapeHtml(c.scouts[0].name)}</b>. `;
+  }
+  return verdict + (strongest ? `Strongest tool: <b>${escapeHtml(strongest.category)}</b> at ${strongest.avg.toFixed(1)}.` : "");
+}
+
+function renderWidePlayerPage(reports, slug, card) {
+  const latest = reports[0];
+  const name = latest.name || "Unnamed Prospect";
+  const n = reports.length;
+  const many = n > 1;
+  const cons = buildConsensus(reports);
+  const canonicalUrl = `${SITE_URL}/player/${slug}`;
+  const metaLine = [latest.position, latest.team, latest.league, latest.nation, pbBio.text(latest.name)].filter(Boolean).map(escapeHtml).join(" · ");
+  const pageTitle = `${name} — ${n} Scouting Report${n === 1 ? "" : "s"} | Puck Bunker`;
+  const flatNote = (latest.notes || "").replace(/\s+/g, " ").trim();
+  const description = flatNote ? flatNote.slice(0, 200) + (flatNote.length > 200 ? "…" : "") : `Every scouting report on ${name}.`;
+  const ogImage = (reports.find(r => r.thumbnail_url) || {}).thumbnail_url || LOGO_URL;
+  const reportUrl = r => r.slug ? `/report/${r.slug}` : `/api/report/${r.id}`;
+  const key = r => String(r.slug || r.id);
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": pageTitle,
+    "description": description,
+    "url": canonicalUrl,
+    "about": {
+      "@type": "Person",
+      "name": name,
+      ...(latest.position ? { "jobTitle": latest.position } : {}),
+      ...(latest.nation ? { "nationality": latest.nation } : {})
+    },
+    "hasPart": reports.map(r => ({
+      "@type": "Article",
+      "headline": `${r.name} — Grade ${r.overall_grade || ""}`.trim(),
+      "url": SITE_URL + reportUrl(r),
+      "datePublished": r.created_at || undefined
+    }))
+  };
+
+  const tiles = many && cons
+    ? W.tilesHtml({ grade: cons.grade, label: "Bunker consensus", sub: `${cons.overall.toFixed(1)} avg` }, card)
+    : W.tilesHtml({ grade: latest.overall_grade || "B", label: "Puck Bunker grade", sub: typeof latest.overall_score === "number" ? `${latest.overall_score.toFixed(1)} avg` : "" }, card);
+
+  // ---- tabs ----
+  const tabs = many
+    ? `<nav class="tabs" aria-label="Tabs for ${escapeHtml(name)}"><a class="tab on" href="#overview" data-tab="overview">Overview</a>${reports.map(r => `<a class="tab" href="#r-${escapeHtml(key(r))}" data-tab="r-${escapeHtml(key(r))}">${escapeHtml(W.firstWord(r.reporter_name))} · ${escapeHtml(W.filedShort(r.created_at))} · ${escapeHtml(r.overall_grade || "—")}</a>`).join("")}</nav>`
+    : "";
+
+  // ---- overview tab ----
+  let overview = "";
+  if (many && cons) {
+    const scoutCards = cons.scouts.map(s => `<div class="ov-card"><div class="ov-k"><i class="lg-dot" style="background:${s.color}"></i>${escapeHtml(s.name)}</div><div class="ov-g" style="color:${s.color}">${escapeHtml(s.grade)}</div><div class="ov-s"><b>${s.avg.toFixed(1)}</b> · ${s.reports} report${s.reports === 1 ? "" : "s"}</div></div>`).join("");
+    const oldestFirst = [...reports].reverse();
+    const history = oldestFirst.map(r => `<span><b class="${gradeClass(r.overall_grade || "B")}">${escapeHtml(r.overall_grade || "B")}</b><small>${escapeHtml(W.firstWord(r.reporter_name))} · ${escapeHtml(W.filedShort(r.created_at))}</small></span>`).join('<span class="arrow" aria-hidden="true">›</span>');
+    const firstPara = String(latest.notes || "").split("\n").map(s => s.trim()).filter(Boolean)[0] || "";
+    overview = `<div class="pn on" id="pn-overview" data-pn="overview">
+        <div class="ov-cards">
+          <div class="ov-card gold"><div class="ov-k">Consensus · all ${cons.reports} reports</div><div class="ov-g" style="color:var(--hazard)">${escapeHtml(cons.grade)}</div><div class="ov-s"><b>${cons.overall.toFixed(1)}</b> average</div></div>
+          ${scoutCards}
+        </div>
+        <p class="verdict card">${overviewVerdict(cons)}</p>
+        <section class="card"><h2 class="card-h">Grade history · by date filed</h2><div class="gh">${history}</div></section>
+        <section class="card"><h2 class="card-h">Latest report · ${escapeHtml(latest.reporter_name || "the Bunker")} · ${escapeHtml(W.filedShort(latest.created_at))}</h2>
+          ${firstPara ? `<p style="color:#D3D5D8;font-size:15px;line-height:1.65;margin-bottom:10px;white-space:pre-wrap">${escapeHtml(firstPara.length > 320 ? firstPara.slice(0, 320).replace(/\s+\S*$/, "") + "…" : firstPara)}</p>` : ""}
+          <button type="button" class="more" data-go="r-${escapeHtml(key(latest))}">Read the full report →</button>
+        </section>
+      </div>`;
+  }
+
+  // ---- one panel per report ----
+  const panels = reports.map((r, i) => {
+    const paras = String(r.notes || "").split("\n").map(s => s.trim()).filter(Boolean);
+    const notes = paras.length ? paras.map((p, j) => `<p${j >= 2 ? ' class="extra"' : ""}>${escapeHtml(p)}</p>`).join("") : `<p>No notes filed for this report yet.</p>`;
+    const more = paras.length > 2 ? `<button type="button" class="more" data-more>Read full notes ↓</button>` : "";
+    const video = r.video_url ? `<a href="${escapeHtml(r.video_url)}" target="_blank" rel="noopener" class="watch">Watch on Patreon →</a>` : "";
+    const on = !many && i === 0;
+    return `<article class="pn${on ? " on" : ""}" id="pn-r-${escapeHtml(key(r))}" data-pn="r-${escapeHtml(key(r))}">
+        <div class="rp-top">
+          ${r.thumbnail_url ? `<div class="rp-thumb"><img src="${escapeHtml(r.thumbnail_url)}" alt="" loading="lazy"></div>` : ""}
+          <div class="rp-info">
+            <div><b>Filed</b> ${escapeHtml(W.filedLong(r.created_at))}</div>
+            ${r.reporter_name ? `<div><b>Scouted by</b> ${escapeHtml(r.reporter_name)}</div>` : ""}
+            <div><b>Grade</b> ${escapeHtml(r.overall_grade || "—")}${r.seen_live ? " · seen live" : ""}</div>
+            ${r.title && r.title.trim() ? `<div class="rp-title">${escapeHtml(r.title)}</div>` : ""}
+            ${video}
+            <div><a class="pn-open" href="${reportUrl(r)}">Open on its own page →</a></div>
+          </div>
+        </div>
+        <section class="card notes">
+          <h2 class="card-h">Scouting Notes</h2>
+          ${notes}
+          ${more}
+        </section>
+      </article>`;
+  }).join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(pageTitle)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+<link rel="canonical" href="${canonicalUrl}">
+
+<meta property="og:type" content="profile">
+<meta property="og:site_name" content="Puck Bunker">
+<meta property="og:title" content="${escapeHtml(pageTitle)}">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:image" content="${escapeHtml(ogImage)}">
+<meta property="og:url" content="${canonicalUrl}">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escapeHtml(pageTitle)}">
+<meta name="twitter:description" content="${escapeHtml(description)}">
+<meta name="twitter:image" content="${escapeHtml(ogImage)}">
+
+<script type="application/ld+json">
+${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Archivo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>${W.css}</style>
+<script src="/traffic.js"></script>
+<script src="/join.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <a href="/scouting-reports.html" class="back-link">← BACK TO SCOUTING REPORTS</a>
+
+    <div class="head">
+      <div>
+        <h1 class="stencil">${escapeHtml(name)}</h1>
+        ${metaLine ? `<div class="prospect-meta">${metaLine}</div>` : ""}
+      </div>
+      ${tiles}
+    </div>
+    ${W.ladderHtml(card)}
+
+    <div class="cols">
+      <div class="left">
+        ${tabs}
+        ${overview}
+        ${panels}
+      </div>
+      <div class="right">
+        ${W.scoresPanel(cons, latest)}
+        ${W.gamesHtml(card)}
+      </div>
+    </div>
+
+    <div class="strip">
+      ${W.cardButtons(card, slug)}
+    </div>
+
+    ${renderHys(reports, name, playerSlug(name))}
+  </div>
+  <script>
+  (function () {
+    document.documentElement.className += " js";
+    var tabs = [].slice.call(document.querySelectorAll(".tab"));
+    var panels = [].slice.call(document.querySelectorAll(".pn"));
+    function show(id) {
+      if (!panels.some(function (p) { return p.getAttribute("data-pn") === id; })) return;
+      tabs.forEach(function (t) { t.classList.toggle("on", t.getAttribute("data-tab") === id); });
+      panels.forEach(function (p) {
+        var on = p.getAttribute("data-pn") === id;
+        p.classList.toggle("on", on);
+        if (!on) {
+          var nt = p.querySelector(".notes"), b = p.querySelector("[data-more]");
+          if (nt) nt.classList.remove("open");
+          if (b) b.textContent = "Read full notes \\u2193";
+        }
+      });
+    }
+    tabs.forEach(function (t) {
+      t.addEventListener("click", function (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+        e.preventDefault();
+        show(t.getAttribute("data-tab"));
+        try { history.replaceState(null, "", t.getAttribute("href")); } catch (x) {}
+      });
+    });
+    [].slice.call(document.querySelectorAll("[data-go]")).forEach(function (b) {
+      b.addEventListener("click", function () { show(b.getAttribute("data-go")); window.scrollTo(0, 0); });
+    });
+    [].slice.call(document.querySelectorAll("[data-more]")).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var nt = b.closest(".notes"), open = nt.classList.toggle("open");
+        b.textContent = open ? "Show less \\u2191" : "Read full notes \\u2193";
+      });
+    });
+    var h = (location.hash || "").replace("#", "");
+    if (h) show(h);
+  })();
+  </script>
+</body>
+</html>`;
+}
+
 module.exports = async (req, res) => {
   await pbBio.loadServer();
   const slug = playerSlug(req.query && req.query.player);
@@ -527,11 +759,18 @@ module.exports = async (req, res) => {
     const reports = await fetchReportsByIds(ids);
     if (!reports.length) return send(404, renderNotFoundPage());
     // The Prospect Card is a bonus: if any of its data is slow or missing, the page still loads without it.
-    let cardHtml = "";
+    let cardHtml = "", card = null;
     try {
       const consensus = reports.length > 1 ? buildConsensus(reports) : null;
-      cardHtml = renderCard(await loadCardData(reports[0].name || "", reports, consensus), slug);
-    } catch (e) { console.error("prospect card skipped:", e); }
+      card = await loadCardData(reports[0].name || "", reports, consensus);
+      cardHtml = renderCard(card, slug);
+    } catch (e) { console.error("prospect card skipped:", e); card = null; }
+    const wanted = req.query && req.query.layout;
+    const layout = wanted === "classic" || wanted === "wide" ? wanted : DEFAULT_LAYOUT;
+    if (layout === "wide") {
+      try { return send(200, renderWidePlayerPage(reports, slug, card), true); }
+      catch (e) { console.error("wide layout failed, using classic:", e); }
+    }
     return send(200, renderPlayerPage(reports, slug, cardHtml), true);
   } catch (err) {
     console.error("player page error:", err);
