@@ -542,7 +542,33 @@
   .page-header h1{ font-size:clamp(40px,7vw,68px); margin-top:14px; line-height:0.92; }
   .page-header p{ color:var(--ice-dim); margin-top:14px; max-width:560px; font-size:16px; }
 
-  .filter-row{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:36px; }
+  .filter-row{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  /* Search, sort and player pick sit on one row above the position buttons */
+  .report-toolbar{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .report-search{
+    flex:1 1 260px; min-width:0;
+    font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.05em;
+    padding:9px 16px; border:1px solid var(--steel); color:var(--ice); background:var(--panel); border-radius:0;
+    transition:border-color .15s;
+  }
+  .report-search::placeholder{ color:var(--ice-dim); text-transform:uppercase; }
+  .report-search:focus{ border-color:var(--cyan-dim); outline:none; }
+  .report-toolbar .player-select{ margin-left:0; min-width:190px; }
+  .report-count{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:6px 0 0; font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.05em; text-transform:uppercase; color:var(--ice-dim); }
+  .report-count button{ background:none; border:0; border-bottom:1px solid var(--hazard-2); color:var(--hazard); font:inherit; letter-spacing:inherit; text-transform:inherit; cursor:pointer; padding:0 0 2px; }
+  .report-more{ display:none; margin:34px auto 0; text-align:center; }
+  .report-more .filter-chip{ padding:13px 30px; border-color:var(--hazard-2); color:var(--hazard); }
+  .report-more .filter-chip:hover{ background:var(--hazard); color:var(--black); }
+  .to-top{ position:fixed; right:18px; bottom:18px; z-index:40; display:none; font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:0.08em; text-transform:uppercase;
+    padding:11px 14px; border:1px solid var(--hazard-2); color:var(--hazard); background:rgba(20,22,24,0.92); cursor:pointer; }
+  .to-top:hover{ background:var(--hazard); color:var(--black); }
+  /* A tighter archive: more cards per row, shorter notes */
+  #reportsGrid{ grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px; margin-top:24px; }
+  #reportsGrid .pb-excerpt{ -webkit-line-clamp:3; line-clamp:3; }
+  #reportsGrid .dossier-body{ padding:14px 16px 16px; }
+  #reportsGrid .dossier-body h3{ font-size:19px; }
+  #reportsGrid .dossier-thumb{ aspect-ratio:2/1; }
+  @media (max-width:720px){ .report-toolbar .player-select{ width:100%; } }
   .filter-chip{
     font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.05em; text-transform:uppercase;
     padding:9px 16px; border:1px solid var(--steel); color:var(--ice-dim); cursor:pointer; background:none;
@@ -672,12 +698,24 @@
   <div class="wrap">
     <div class="eyebrow">The archive</div>
     <h1 class="stencil">Scouting reports.</h1>
-    <p>Every prospect we've filed a report on — skaters graded across 10 tools, goalies across nine position-specific criteria. Filter by position, or jump to a player.</p>
+    <p>Every prospect we've filed a report on — skaters graded across 10 tools, goalies across nine position-specific criteria. Search by name or team, sort by grade, filter by position, or jump to a player.</p>
   </div>
 </section>
 
 <section>
   <div class="wrap">
+    <div class="report-toolbar">
+      <input type="search" id="reportSearch" class="report-search" placeholder="Search player, team or league" aria-label="Search reports" autocomplete="off">
+      <select id="reportSort" class="player-select" aria-label="Sort reports">
+        <option value="new">Newest first</option>
+        <option value="grade">Highest grade</option>
+        <option value="name">Player A to Z</option>
+        <option value="team">Team A to Z</option>
+      </select>
+      <select id="playerSelect" class="player-select" aria-label="Show reports on one player" disabled>
+        <option value="">All players</option>
+      </select>
+    </div>
     <div class="filter-row" id="filterRow">
       <button class="filter-chip active" data-filter="all">All</button>
       <button class="filter-chip" data-filter="C">Centres</button>
@@ -686,10 +724,8 @@
       <button class="filter-chip" data-filter="LD">Left Defense</button>
       <button class="filter-chip" data-filter="RD">Right Defense</button>
       <button class="filter-chip" data-filter="G">Goaltenders</button>
-      <select id="playerSelect" class="player-select" aria-label="Show reports on one player" disabled>
-        <option value="">All players</option>
-      </select>
     </div>
+    <div class="report-count" id="reportCount" aria-live="polite"></div>
     <div class="player-link-row" id="playerLinkRow" style="display:none;"><a id="playerPageLink" href="#"></a></div>
 
     <div class="filter-empty" id="filterEmpty">No reports filed at this position yet.</div>
@@ -801,8 +837,10 @@
       </article>
 
     </div>
+    <div class="report-more" id="reportMore"><button type="button" class="filter-chip" id="reportMoreBtn">Show more reports</button></div>
   </div>
 </section>
+<button type="button" class="to-top" id="toTop" aria-label="Back to the top">↑ Top</button>
 
 
 <footer>
@@ -917,25 +955,79 @@
   const filterRow = document.getElementById('filterRow');
   const playerSelect = document.getElementById('playerSelect');
 
+  const PAGE = 24;                       // reports shown at a time
+  let shownLimit = PAGE;
+  const searchBox = document.getElementById('reportSearch');
+  const sortSel = document.getElementById('reportSort');
+  const fold = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const itemOf = (card, grid) => card.parentElement === grid ? card : card.closest('#reportsGrid > *');
+
+  // Put the cards in the order picked in the Sort menu. "Newest" is the order they arrived in.
+  let originalOrder = null;
+  function sortReportCards() {
+    const grid = document.getElementById('reportsGrid');
+    if (!grid) return;
+    const cards = [...grid.querySelectorAll('.dossier')];
+    if (!originalOrder || originalOrder.length !== cards.length) originalOrder = cards.map(c => itemOf(c, grid));
+    const mode = sortSel ? sortSel.value : 'new';
+    const num = (c, k) => Number(c.dataset[k] || 0);
+    const grade = c => c.dataset.grade === undefined ? 99 : Number(c.dataset.grade);
+    const key = {
+      new:   (a, b) => num(b, 'ts') - num(a, 'ts'),
+      grade: (a, b) => grade(a) - grade(b) || num(b, 'ts') - num(a, 'ts'),
+      name:  (a, b) => (a.dataset.last || '').localeCompare(b.dataset.last || '') || num(b, 'ts') - num(a, 'ts'),
+      team:  (a, b) => (a.dataset.team || '~').localeCompare(b.dataset.team || '~') || (a.dataset.last || '').localeCompare(b.dataset.last || ''),
+    }[mode];
+    const arranged = mode === 'new' && !cards.some(c => c.dataset.ts)
+      ? originalOrder
+      : cards.slice().sort(key).map(c => itemOf(c, grid));
+    arranged.forEach(el => grid.appendChild(el));
+  }
+
   function applyReportFilters() {
     const grid = document.getElementById('reportsGrid');
     if (!grid) return;
     const active = document.querySelector('#filterRow .filter-chip.active');
     const pos = active ? active.dataset.filter.toUpperCase() : 'ALL';
     const player = playerSelect ? playerSelect.value : '';
-    let shown = 0;
+    const words = fold(searchBox ? searchBox.value : '').split(/\s+/).filter(Boolean);
+    let matches = 0, shown = 0;
     grid.querySelectorAll('.dossier').forEach(card => {
       // Hide the whole grid item (the link wrapper if there is one) so no empty gaps are left behind
-      const item = card.parentElement === grid ? card : card.closest('#reportsGrid > *');
+      const item = itemOf(card, grid);
       const cardPos = (card.dataset.pos || '').trim().toUpperCase();
-      const match = (pos === 'ALL' || cardPos === pos) && (!player || (card.dataset.player || '') === player);
-      item.classList.toggle('pb-hidden', !match);
-      if (match) shown++;
+      const hay = card.dataset.search || fold(card.textContent);
+      const match = (pos === 'ALL' || cardPos === pos) && (!player || (card.dataset.player || '') === player) && words.every(w => hay.includes(w));
+      if (match) matches++;
+      const visible = match && (player || matches <= shownLimit);   // one player's reports are never cut off
+      item.classList.toggle('pb-hidden', !visible);
+      if (visible) shown++;
     });
+    const total = grid.querySelectorAll('.dossier').length;
+    const narrowed = pos !== 'ALL' || player || words.length;
     const empty = document.getElementById('filterEmpty');
     if (empty) {
-      empty.textContent = player ? 'No reports on this player at this position.' : 'No reports filed at this position yet.';
-      empty.style.display = shown ? 'none' : 'block';
+      empty.textContent = words.length ? 'No reports match that search.' : player ? 'No reports on this player at this position.' : 'No reports filed at this position yet.';
+      empty.style.display = matches ? 'none' : 'block';
+    }
+    // "Showing 24 of 87 reports" plus a Show more button
+    const count = document.getElementById('reportCount');
+    if (count) {
+      count.innerHTML = (matches ? 'Showing ' + shown + ' of ' + matches + (narrowed ? ' matching' : '') + ' report' + (matches === 1 ? '' : 's') : '') +
+        (narrowed ? (matches ? ' · ' : '') + '<button type="button" id="clearFilters">Clear filters</button>' : '');
+      const clear = document.getElementById('clearFilters');
+      if (clear) clear.onclick = () => {
+        if (searchBox) searchBox.value = '';
+        if (playerSelect) playerSelect.value = '';
+        filterRow.querySelectorAll('.filter-chip').forEach(b => b.classList.toggle('active', b.dataset.filter === 'all'));
+        shownLimit = PAGE; applyReportFilters();
+      };
+    }
+    const more = document.getElementById('reportMore'), moreBtn = document.getElementById('reportMoreBtn');
+    if (more && moreBtn) {
+      const left = matches - shown;
+      more.style.display = left > 0 ? 'block' : 'none';
+      moreBtn.textContent = 'Show ' + Math.min(PAGE, left) + ' more report' + (Math.min(PAGE, left) === 1 ? '' : 's') + ' (' + left + ' left)';
     }
     // A selected player with 2+ reports gets a link to his one-page view
     const linkRow = document.getElementById('playerLinkRow');
@@ -943,11 +1035,11 @@
     if (playerSelect) {
       playerSelect.classList.toggle('has-value', !!player);
       const opt = playerSelect.selectedOptions && playerSelect.selectedOptions[0];
-      const count = opt ? parseInt(opt.dataset.count || '0', 10) : 0;
+      const cnt = opt ? parseInt(opt.dataset.count || '0', 10) : 0;
       if (linkRow && link) {
-        if (player && count > 1) {
+        if (player && cnt > 1) {
           link.href = '/player/' + player;
-          link.textContent = 'See all ' + count + ' reports on ' + (opt.dataset.name || 'this player') + ' on one page →';
+          link.textContent = 'See all ' + cnt + ' reports on ' + (opt.dataset.name || 'this player') + ' on one page →';
           linkRow.style.display = 'block';
         } else {
           linkRow.style.display = 'none';
@@ -957,6 +1049,8 @@
     // Re-line-up the cards that are still showing
     if (typeof pbLayoutCards === 'function') pbLayoutCards(grid);
   }
+  // Any change to search, sort, position or player starts again from the first 24
+  const restart = () => { shownLimit = PAGE; applyReportFilters(); };
 
   if (filterRow) {
     filterRow.addEventListener('click', (e) => {
@@ -964,10 +1058,33 @@
       if (!btn) return;
       filterRow.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      applyReportFilters();
+      restart();
     });
   }
-  if (playerSelect) playerSelect.addEventListener('change', applyReportFilters);
+  if (playerSelect) playerSelect.addEventListener('change', restart);
+  if (searchBox) { let st; searchBox.addEventListener('input', () => { clearTimeout(st); st = setTimeout(restart, 120); }); }
+  if (sortSel) sortSel.addEventListener('change', () => { sortReportCards(); restart(); });
+  const moreBtn = document.getElementById('reportMoreBtn');
+  if (moreBtn) moreBtn.addEventListener('click', () => { shownLimit += PAGE; applyReportFilters(); });
+  // The cards arrive after the page loads: apply the 24-at-a-time limit as soon as they do
+  const gridEl = document.getElementById('reportsGrid');
+  if (gridEl) {
+    let seen = gridEl.querySelectorAll('.dossier').length, gt;
+    new MutationObserver(() => {
+      clearTimeout(gt);
+      gt = setTimeout(() => {
+        const n = gridEl.querySelectorAll('.dossier').length;
+        if (n !== seen) { seen = n; originalOrder = null; sortReportCards(); applyReportFilters(); }
+      }, 60);
+    }).observe(gridEl, { childList: true });
+  }
+  // Back to top, once the page has been scrolled a long way
+  const toTop = document.getElementById('toTop');
+  if (toTop) {
+    window.addEventListener('scroll', () => { toTop.style.display = window.scrollY > 1400 ? 'block' : 'none'; }, { passive: true });
+    toTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+  applyReportFilters();
 
 </script>
 
