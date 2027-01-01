@@ -227,12 +227,20 @@ function pbBuildCard(report) {
 
   const pslug = pbPlayerSlug(report.name);
   const pcount = PB_COUNTS[pslug] || 0;
+  // Facts the Scouting Reports page uses to search and sort its cards
+  const GRADES = ['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','D-','F'];
+  const gradeIdx = GRADES.indexOf(letter);
+  const gradeRank = gradeIdx < 0 ? 99 : gradeIdx;   // 0 = A+ (best)
+  const nameParts = String(report.name || '').trim().split(/\s+/);
+  const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : nameParts[0] || '';
+  const searchText = [report.name, report.team, report.league, report.position, report.nation, report.title, report.reporter_name].filter(Boolean).join(' ')
+    .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const multi = pcount > 1
     ? `<span class="pb-multi" data-href="/player/${pslug}" title="Open the prospect card and all ${pcount} reports on ${pbEscape(report.name)}">PROSPECT CARD · ${pcount} REPORTS ›</span>`
     : (pslug ? `<span class="pb-multi" data-href="/player/${pslug}" title="Open the prospect card for ${pbEscape(report.name)}">PROSPECT CARD ›</span>` : '');
   const reportUrl = report.slug ? `/report/${report.slug}` : `/api/report/${report.id}`;
   return `<a href="${reportUrl}" class="pb-card-link" style="text-decoration:none; color:inherit;">
-  <article class="dossier hud" data-pos="${pbEscape(report.position || '')}" data-player="${pslug}" data-seen-live="${report.seen_live ? 'true' : 'false'}">
+  <article class="dossier hud" data-pos="${pbEscape(report.position || '')}" data-player="${pslug}" data-seen-live="${report.seen_live ? 'true' : 'false'}" data-grade="${gradeRank}" data-last="${pbEscape(lastName.toLowerCase())}" data-team="${pbEscape(String(report.team || '').toLowerCase())}" data-ts="${report.created_at ? Date.parse(report.created_at) || 0 : 0}" data-search="${pbEscape(searchText)}">
     <span class="hud-bl"></span><span class="hud-br"></span>
     <div class="dossier-thumb">
       ${thumbImg}
