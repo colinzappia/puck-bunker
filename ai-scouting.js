@@ -1825,23 +1825,33 @@ function untrackedEnding(r){
   const start=r.points.reduce((f,p)=>Math.max(f,p.frame+1),0);
   return r.frames-start>=r.fps*.25 ? start/r.fps : null;
 }
+function reviewableReads(list){
+  const ready=autoCandidates(list);
+  if(ready.length)return ready.sort((a,b)=>a.start-b.start);
+  // Isolated reads remain useful for review. Never send them to the draft queue.
+  if(list.some(c=>c.text||c.state!=='Pending'||c.markerChanged))return [];
+  return list.filter(c=>c.points.some(directRead)&&!c.points.some(p=>p.source==='scout_mark'))
+    .sort((a,b)=>support(b).numberReadCount-support(a).numberReadCount||(b.end-b.start)-(a.end-a.start))
+    .slice(0,3).sort((a,b)=>a.start-b.start);
+}
 function measuredSequence(c,offset){
   const time=f=>reportTime(offset+f/c.fps);
   const reads=support(c).numberReadFrames;
-  const timing='Jersey reads span '+time(reads[0])+'–'+time(reads.at(-1))+'.';
+  const timing=reads.length===1?'One jersey read at '+time(reads[0])+'.':'Jersey reads span '+time(reads[0])+'–'+time(reads.at(-1))+'.';
+  if(draftBarrier(c))return timing+' '+draftBarrier(c);
   if(!c.transition)return timing;
   const [,first,,second]=c.transition;
   return 'Possible blue-line crossings at '+time(first)+' and '+time(second)+
     ' ('+((second-first)/c.fps).toFixed(2)+' s apart). Puck possession is unverified. '+timing;
 }
 function measurementDownload(s,r,lamp){
-  const entries=autoCandidates(s.clips).sort((a,b)=>a.start-b.start).map(clip=>({...s,clip}));
+  const entries=reviewableReads(s.clips).map(clip=>({...s,clip}));
   const el=document.createElement('div'),msg=document.createElement('small');
   msg.setAttribute('role','status');
   const save=button('Save tracking evidence with video',async()=>{
     if(exporting||active||drafting)return;
     const src=s.item?s.item.copy:file,version=revision;
-    const valid=sourceGuard(entries,c=>!draftBarrier(c)&&!c.markerChanged);
+    const valid=sourceGuard(entries,c=>!c.markerChanged&&reviewableReads(s.clips).includes(c));
     const current=()=>version===revision&&valid()&&sources().some(other=>
       other.item===s.item&&entries.every(e=>other.clips.includes(e.clip)));
     if(!current()){msg.textContent='Check the player and source clip before saving.';return;}
@@ -1879,11 +1889,15 @@ function measurementDownload(s,r,lamp){
 }
 function jerseyEvidence(source){
   // Surface the strongest undrafted intervals even when writing is offline.
-  const candidates=autoCandidates(source.clips).sort((a,b)=>a.start-b.start);
+  const candidates=reviewableReads(source.clips);
   if(!candidates.length)return null;
   const panel=document.createElement('div');
   panel.className='jerseyEvidence';
   panel.append('Check jersey reads · '+source.name+' · Identity needs review');
+  if(candidates.every(draftBarrier)){
+    panel.append(' · No automatic observation. ');
+    if(candidates.length>1)panel.append('Reads from separate sequences cannot establish one continuous track.');
+  }
   for(const clip of candidates){
     const entry={clip,item:source.item,name:source.name};
     const range=reportSource(entry);

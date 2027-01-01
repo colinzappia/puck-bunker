@@ -70,11 +70,23 @@ def confirmed(first, second, height):
             np.linalg.norm(np.subtract(first[0][:2],second[0][:2]))<=.1*height)
 
 
+def uniform_tracks(rows, pans):
+    """Break identity support where the reciprocal link loses maroon cloth."""
+    tracks = link_players(rows,pans)
+    segment = Counter()
+    for row,ids in zip(rows,tracks):
+        for k,tid in enumerate(ids):
+            if row[k][1]<.25:
+                segment[tid]+=1
+            ids[k]=(tid,segment[tid])
+    return tracks
+
+
 def select(rows, pans, cuts, anchors, number, identities=None):
     """Only follow a unique reciprocal track in the same camera shot."""
     selected = {}
     for start,end in zip([0,*cuts],[*cuts,len(rows)]):
-        tracks = link_players(rows[start:end],pans[start:end])
+        tracks = uniform_tracks(rows[start:end],pans[start:end])
         support = defaultdict(list)
         conflicts = defaultdict(Counter)
         for i,ids in enumerate(tracks,start):
@@ -98,7 +110,7 @@ def two_digit_anchors(rows, pans, cuts, number):
     """Offline candidates only. Repeated OCR can still repeat the same mistake."""
     anchors = {}
     for start, end in zip([0,*cuts], [*cuts,len(rows)]):
-        tracks = link_players(rows[start:end], pans[start:end])
+        tracks = uniform_tracks(rows[start:end], pans[start:end])
         hits = defaultdict(list)
         for i, ids in enumerate(tracks,start):
             candidates = [(k,reads[number]) for k,(_,cloth,light,reads) in enumerate(rows[i])

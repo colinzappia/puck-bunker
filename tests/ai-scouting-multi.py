@@ -94,6 +94,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     assert payload['notes'][0]['label'].startswith('b.mp4')
     assert [r['frame'] for r in payload['notes'][0]['refs']]==[4,24]
     assert 'scores at the end' not in embedded and not moments and not reports
+    # The same two reads on different shots must stay separate and non-billable.
+    page.evaluate("""()=>{
+      window.savedNotes=batch[1].notes;
+      batch[1].notes=buildClips({...batch[1].analysis,cut_frames:[12]});
+      drawOverview();
+    }""")
+    assert page.evaluate('autoCandidates(batch[1].notes).length===0')
+    assert 'No automatic observation' in evidence.nth(1).inner_text()
+    assert evidence.nth(1).inner_text().count('One jersey read at')==2
+    with page.expect_download(timeout=10000) as split:
+        page.locator('.saveMeasurements').nth(1).click()
+    split_data=json.loads(split.value.path().read_text().split('id="data">',1)[1].split('</script>',1)[0])
+    assert [[ref['frame'] for ref in note['refs']] for note in split_data['notes']]==[[4],[24]]
+    assert not moments and not reports
+    page.evaluate("batch[1].notes=window.savedNotes;drawOverview()")
     # Only actual detector reads appear. The repeated frame cannot be cited.
     assert evidence.nth(1).locator("button").count() == 3
     evidence.nth(1).locator("button").last.click()

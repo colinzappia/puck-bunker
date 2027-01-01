@@ -46,3 +46,19 @@ class Maroon(unittest.TestCase):
         self.assertFalse(two_digit_anchors(rows,pans,[],'17'))
         rows[-1][0][1] = .3
         self.assertFalse(two_digit_anchors(rows,pans,[],'12'))
+
+    def test_uniform_loss_breaks_identity_in_both_directions(self):
+        from maroon import two_digit_anchors
+        rows = [[skater(reads={'12':.98})] for _ in range(5)]
+        rows[2]=[skater(team=.04)]
+        rows[2][0][2]=.81
+        pans = [[0,0]]*5
+        # A white skater at the same location must not carry jersey evidence
+        # across the crossing, even if the geometric association is reciprocal.
+        self.assertFalse(two_digit_anchors(rows,pans,[],'12'))
+        self.assertEqual(select(rows,pans,[],{(0,0):True},'12'),{0:0,1:0})
+        self.assertEqual(select(rows,pans,[],{(4,0):True},'12'),{3:0,4:0})
+        paths={}
+        self.assertEqual(select(rows,pans,[],{(0,0):True,(3,0):True},'12',paths),
+                         {0:0,1:0,3:0,4:0})
+        self.assertNotEqual(paths[1],paths[3])
