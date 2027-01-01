@@ -185,9 +185,13 @@ async function queueAction(body,user,res) {
   if(!response.ok)return send(res,502,{error:"Worker request failed."});
   const r=await response.json();
   if(start){
-    if(!/^[a-zA-Z0-9_-]{8,120}$/.test(r.id))return send(res,502,{error:"Invalid job."});
+    if(typeof r?.id!=="string" || r.id==="undefined" || !/^[a-zA-Z0-9_-]{8,120}$/.test(r.id))return send(res,502,{error:"Invalid job."});
     return send(res,202,{job:r.id+"."+sign(r.id)});
   }
+  // An unknown state is not evidence that a paid job has ended.
+  if (!["IN_QUEUE","IN_PROGRESS","COMPLETED","CANCELLED","FAILED","TIMED_OUT"].includes(r?.status) ||
+      (r.id!==undefined && r.id!==body.job.split(".")[0]))
+    return send(res,502,{error:"Could not confirm worker status."});
   const data={status:r.status};
   if(r.status==="COMPLETED"){
     if(!Array.isArray(r.output?.analysis?.points))return send(res,502,{error:"Missing analysis."});

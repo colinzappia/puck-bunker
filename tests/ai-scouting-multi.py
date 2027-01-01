@@ -16,10 +16,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     page = browser.new_page()
     page.set_default_timeout(45000)
     errors, uploads, moments, reports = [], [], [], []
-    page.on("dialog", lambda d: d.accept())
+    def accept_dialog(d): d.accept()
+    page.on("dialog", accept_dialog)
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     waiting = []
+    lose_start = []
+    cancellations = []
     def respond(route):
         url = route.request.url
         name = url.split("/")[-1].split("?")[0]
@@ -32,7 +35,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             payload = route.request.post_data_json
             if payload["mode"] == "queue_start":
                 uploads.append(base64.b64decode(payload["video"]))
+                if lose_start:
+                    return route.abort()
                 return route.fulfill(json={"job": str(len(uploads))})
+            if payload["mode"] == "queue_cancel":
+                cancellations.append(payload["job"])
+                return route.fulfill(json={"status":"IN_PROGRESS"})
             if payload["mode"] == "queue_status":
                 if waiting:
                     return route.fulfill(json={"status":"IN_PROGRESS"})
@@ -332,12 +340,39 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.fill("#number","22")
         page.set_input_files("#file",clips[0])
         page.wait_for_function("!!digest")
+    # Simulate an accepted upload with no receipt and a same-tab reload.
+    lose_start.append(True)
+    choose_single()
+    page.click("#start")
+    page.click('#confirmAnalysis button[value="send"]')
+    page.wait_for_function("document.querySelector('#status').textContent.includes('No job receipt')")
+    assert len(uploads)==1
+    lose_start.clear()
+    choose_single()
+    page.remove_listener('dialog',accept_dialog)
+    warnings=[]
+    def decline(d):
+        warnings.append(d.message)
+        d.dismiss()
+    page.on('dialog',decline)
+    page.click("#start")
+    page.click('#confirmAnalysis button[value="send"]')
+    page.wait_for_function("document.querySelector('#status').textContent.includes('No additional job')")
+    assert len(uploads)==1 and len(warnings)==1 and 'second charge' in warnings[0]
+    page.remove_listener('dialog',decline)
+    page.on('dialog',accept_dialog)
+    uploads.clear()
+    print("Unacknowledged upload warning survived refresh")
     choose_single()
     page.click("#start")
     page.check("#autoWrite")
     page.click('#confirmAnalysis button[value="send"]')
     page.wait_for_function("document.getElementById('status').textContent.includes('Tracking players')")
     assert len(uploads)==1
+    with page.expect_response(lambda r: r.request.method=='POST' and r.request.post_data_json.get('mode')=='queue_status'):
+        page.click('#cancel')
+    assert cancellations==['1'] and len(uploads)==1
+    assert page.evaluate("gpuJob==='1' && !autoConsent && pendingJob(digest)==='1'")
     waiting.clear()
     choose_single()
     assert "Check existing job" in page.inner_text("#start")

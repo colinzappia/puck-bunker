@@ -228,3 +228,21 @@ without a known cut. This experimental broadcast-specific filter can mistake
 advertising for a lamp and miss dim, small or obscured lamps. Studio replays
 the preceding three seconds for context. The cue has no player ID, does
 not modify tracking and cannot establish a shot, goal, assist or scorer.
+
+### Missing serverless receipts
+
+Before sending a paid job, Studio records a ten-minute warning for the
+signed-in user, prepared clip digest, colour and number. Where available,
+the original digest and preparation settings also identify the same trim
+if WebCodecs emits different bytes after a reload. The warning holds no
+video, filename or key for accessing Runpod. It lives in the same tab's
+session storage with a page-memory fallback. An accepted job with a signed
+ticket uses the existing status-only recovery path. A dropped or malformed
+receipt instead requires an explicit duplicate-charge decision on resubmit.
+Declining sends no further request and stops the batch.
+
+A warning cannot recover a missing Runpod job ID or guarantee exactly-once
+billing across tabs, devices or expired sessions. If the receipt never
+arrives, check the provider job history before starting another job. An
+unrecognized response status leaves the signed ticket available. A pending
+cancellation rechecks the same ticket without automatic Claude writing.

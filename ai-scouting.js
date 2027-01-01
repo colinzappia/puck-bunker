@@ -390,6 +390,7 @@ function openItem(item){
 // WebCodecs can produce different bytes on a second encode. Retain only
 // short prepared copies in this page so a retry can match its signed job.
 const preparedCopies=new Map();
+const preparationKeys=new WeakMap();
 const trimOrigins=new WeakMap();
 async function prepareOnce(original,start,duration,progress,signal,white,rate,knownKey){
   const owner=sessionOwner;
@@ -405,6 +406,7 @@ async function prepareOnce(original,start,duration,progress,signal,white,rate,kn
   const copy=await prepareClip(original,start,duration,progress,signal,white,rate);
   if(key&&!signal.aborted&&owner===sessionOwner){
     const entry={copy,until:Date.now()+600000};
+    preparationKeys.set(copy,key);
     preparedCopies.set(key,entry);
     while(preparedCopies.size>6)preparedCopies.delete(preparedCopies.keys().next().value);
     setTimeout(()=>{
@@ -548,8 +550,7 @@ async function runBatch(){
         }else if(!job){
           const encoded=await encodeClip(item.copy);
           item.status='Processing';drawBatch();sent=true;
-          ({job}=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked}));
-          rememberJob(item.key,job);
+          job=await startOnce(item.copy,item.key,encoded);
         }else{
           item.status='Checking existing job';drawBatch();sent=true;
         }
@@ -570,7 +571,7 @@ async function runBatch(){
       }catch(e){
         item.status=e.message;
         if(e.status===507){stopBatch=true;continue;}
-        if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':access.blockBytes?' Check recent analyses before retrying.':' Submission uncertain. Check Runpod before retrying.';}
+        if(sent){stopBatch=true;item.status+=item.ticket?' Status unavailable. Check this job again.':access.blockBytes?' Check recent analyses before retrying.':'';}
       }finally{$('progress').value=i+1;drawBatch();}
     }
   }finally{
@@ -651,7 +652,53 @@ async function queue(mode, fields, signal){
   return (await request('/api/studio-analyze',{method:'POST',headers:{'Content-Type':'application/json'},
     signal,body:JSON.stringify({mode,...fields})})).json();
 }
-let gpuJob, gpuReel, autoConsent=false;
+// Runpod can accept a POST even when its response never reaches Studio.
+// Keep a short-lived warning separate from signed tickets. It cannot authorize a poll.
+const uncertainStarts=new Map();
+async function startOnce(copy,hash,video){
+  const pending=pendingJob(hash);
+  if(pending)return pending;
+  const number=$('number').value,team=colour();
+  const keys=[hash,preparationKeys.get(copy)].filter(Boolean).map(id=>
+    'studio.sending.v1.'+JSON.stringify([sessionOwner,id,team,number]));
+  function expiry(key){
+    let until=uncertainStarts.get(key)||0;
+    try{until=Math.max(until,Number(sessionStorage.getItem(key))||0);}catch{}
+    return until;
+  }
+  function clear(key){
+    uncertainStarts.delete(key);
+    try{sessionStorage.removeItem(key);}catch{}
+  }
+  let uncertain=false;
+  for(const key of keys){
+    const remaining=expiry(key)-Date.now();
+    if(remaining>0&&remaining<=600000)uncertain=true;
+    else clear(key);
+  }
+  if(uncertain&&!confirm('A previous upload of this clip for '+team+' #'+number+
+      ' may already be processing. Check Runpod first. Start another job and risk a second charge?'))
+    throw Error('No additional job sent. Check the earlier submission in Runpod.');
+  const until=Date.now()+600000;
+  for(const key of keys){
+    uncertainStarts.set(key,until);
+    try{sessionStorage.setItem(key,String(until));}catch{}
+  }
+  try{
+    const data=await queue('queue_start',{video,colour:team,number,reel:$('reel').checked},AbortSignal.timeout?.(35000));
+    if(typeof data?.job!=='string'||!data.job.trim()||data.job.length>256)throw Error('Missing job reference.');
+    rememberJob(hash,data.job);
+    if(pendingJob(hash)===data.job)keys.forEach(clear);
+    return data.job;
+  }catch(e){
+    if([400,401,403,413].includes(e.status)){
+      if(!uncertain)keys.forEach(clear);
+      throw e;
+    }
+    throw Error('No job receipt arrived. The clip may already be processing. Check Runpod before sending it again.');
+  }
+}
+let gpuJob, gpuReel, autoConsent=false, pollGeneration=0;
 async function submitClip(){
   if(!batch.length&&(!file||file.size>3000000||!Number.isFinite(video.duration)||video.duration>30)){
     tell('On-demand pilot accepts playable MP4 clips up to 30 seconds and 3 MB.');
@@ -687,20 +734,20 @@ async function submitClip(){
   tell('Sending your clip privately…');
   try{
     const encoded=await encodeClip(file);
-    const data=await queue('queue_start',{video:encoded,colour:colour(),number:$('number').value,reel:$('reel').checked});
-    gpuJob=data.job;
-    rememberJob(digest,gpuJob);
+    gpuJob=await startOnce(file,digest,encoded);
     $('cancel').hidden=false;
     await checkClip(gpuJob);
   }catch(e){busy(false);tell(e.message);}
 }
 async function checkClip(ticket){
+  const generation=++pollGeneration;
+  const current=()=>ticket===gpuJob&&generation===pollGeneration;
   try{
-    const row=await pollSubmission(ticket,()=>ticket===gpuJob,tell);
-    if(ticket!==gpuJob)return;
+    const row=await pollSubmission(ticket,current,tell);
+    if(!current())return;
     if(['IN_QUEUE','IN_PROGRESS'].includes(row.status)){
       tell(row.status==='IN_QUEUE'?'Starting the video processor. This can take a few minutes. Keep this tab open.':'Tracking players and reading jerseys…');
-      timer=setTimeout(()=>checkClip(ticket),5000);
+      timer=setTimeout(()=>{if(current())checkClip(ticket);},5000);
       return;
     }
     forgetJob(digest,ticket);
@@ -712,7 +759,7 @@ async function checkClip(ticket){
     review(row.analysis,!!row.reel);
     if(selected&&lastR===row.analysis)await writeFirstPass();
   }catch(e){
-    if(ticket!==gpuJob)return;
+    if(!current())return;
     tell(e.message+' Check the job again before submitting a new clip.');
     $('retry').hidden=false;
   }
@@ -858,13 +905,18 @@ for(const action of ['cancel','retry'])$(action).onclick=async()=>{
   if(gpuJob){
     $('retry').hidden=true;
     if(action==='retry')return checkClip(gpuJob);
-    const ticket=gpuJob;
+    const ticket=gpuJob,generation=++pollGeneration;
+    autoConsent=false;
     try{
-      await queue('queue_cancel',{job:ticket});
-      if(gpuJob!==ticket)return;
+      const reply=await queue('queue_cancel',{job:ticket});
+      if(gpuJob!==ticket||pollGeneration!==generation)return;
+      if(reply?.status!=='CANCELLED'){
+        tell('Cancellation unconfirmed. Checking the same job…');
+        return checkClip(ticket);
+      }
       forgetJob(digest,ticket);
-      gpuJob=null;clearTimeout(timer);busy(false);$('cancel').hidden=true;tell('Cancellation requested.');
-    }catch(e){tell(e.message);$('retry').hidden=false;}
+      gpuJob=null;clearTimeout(timer);busy(false);$('cancel').hidden=true;tell('Cancellation confirmed.');
+    }catch(e){if(gpuJob===ticket&&pollGeneration===generation){tell(e.message);$('retry').hidden=false;}}
     return;
   }
   try{await request('/engine/jobs/'+job+'/'+action,{method:'POST'});poll();}
