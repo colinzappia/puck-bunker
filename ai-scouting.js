@@ -421,7 +421,7 @@ async function visualSamples(probe){
   if(!probe.videoWidth||probe.duration<2)return null;
   const canvas=document.createElement('canvas');
   canvas.width=48;canvas.height=27;
-  const samples=[],deadline=performance.now()+5000;
+  const samples=[],deadline=performance.now()+12000;
   try{
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     probe.muted=true;
@@ -998,6 +998,8 @@ function buildClips(r){
   const intervals=Array.isArray(r.review_intervals)?r.review_intervals:Array.isArray(r.review_groups)?r.review_groups:[];
   const reads=new Set(Array.isArray(r.ocr_frames)?r.ocr_frames:[]);
   const cuts=Array.isArray(r.cut_frames)?r.cut_frames.filter(Number.isInteger).sort((a,b)=>a-b):[];
+  // A missing prediction can hide a handoff even when the tracker reuses an ID.
+  const step=Number.isSafeInteger(r.stride)&&r.stride>0?r.stride:1;
   let cut=0;
   const out=[];
   let prev;
@@ -1011,11 +1013,13 @@ function buildClips(r){
     const crossedCut=cut<cuts.length&&cuts[cut]<=point.frame;
     const curated=r===archive && Number.isInteger(point.review);
     if(!prev || (curated ? point.review!==prev.review :
-      crossedCut||point.track_id!==prev.track_id||point.frame-prev.frame>(r===archive ? .75*r.fps:Math.max(1,.25*r.fps))||t-out.at(-1).start>=8)){
+      crossedCut||point.track_id!==prev.track_id||(r===archive?point.frame-prev.frame>.75*r.fps:point.frame-prev.frame!==step)||t-out.at(-1).start>=8)){
       const draft=r===archive?r.notes?.[curated?point.review:out.length]:null;
       const group=intervals.findIndex(g=>g.start_frame<=point.frame&&point.frame<=g.end_frame);
       const clockState=intervals[group]?.clock;
-      out.push({group,clockState,appearance:intervals[group],possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
+      const displayGap=!!prev&&!crossedCut&&r!==archive&&point.track_id===prev.track_id&&
+        point.frame-prev.frame>step&&point.frame-prev.frame<=.21*r.fps;
+      out.push({step,displayGap,group,clockState,appearance:intervals[group],possibleShift:intervals[group]?.possible_shift,fps:r.fps,start:t,points:[],title:draft?.title||'Candidate sequence',text:draft?.text||'',verified:false,state:'Pending'});
     }
     out.at(-1).points.push({...point,t,read:point.source!=='repeated_frame'&&reads.has(point.frame)});
     out.at(-1).end=(point.frame+1)/r.fps;
@@ -1561,9 +1565,10 @@ function draftBarrier(c){
   if(c.text||c.state!=='Pending')return 'This sequence already has notes or a review decision.';
   if(c.clockState==='clock_stopped')return 'The game clock was stopped.';
   if(c.end-c.start<1)return 'Studio needs at least one second of tracking.';
-  const first=c.points[0];
-  if(first?.track_id==null||c.points.some((p,i)=>p.track_id!==first.track_id||
-     p.source==='scout_mark'||(i&&p.frame-c.points[i-1].frame>Math.max(1,.25*c.fps))))
+  const first=c.points[0],step=c.step??1;
+  if(first?.track_id==null||!Number.isSafeInteger(step)||step<1||step>Math.max(1,.25*c.fps)||
+     c.points.some((p,i)=>p.track_id!==first.track_id||p.source==='scout_mark'||
+       (i&&p.frame-c.points[i-1].frame!==step)))
     return 'Studio could not follow one continuous track.';
   const reads=c.points.filter(directRead);
   if(reads.length<2)return 'Studio needs two jersey reads on the same track.';
@@ -2323,7 +2328,23 @@ function overlay(mediaTime=video.currentTime){
   if(continuous){
     if(t<selected.start||t>=selected.end){
       const next=clips.findIndex(c=>t>=c.start&&t<c.end);
-      if(next<0){marker.hidden=true;return;}
+      if(next<0){
+        marker.hidden=true;
+        // Keep the old dashed playback estimate separate from both evidence sequences.
+        const i=clips.findIndex(c=>c.start>t);
+        const left=clips[i-1],right=clips[i];
+        if(!left||!right?.displayGap||left.end>t||left.markerChanged||right.markerChanged||
+           left.state==='Rejected'||right.state==='Rejected'||left.points.length<2||right.points.length<2)return;
+        const flank=[...left.points.slice(-2),...right.points.slice(0,2)];
+        if(!shortMarkerGap(flank,2,left.fps))return;
+        const [,a,b]=flank;
+        const f=(t-a.t)/(b.t-a.t);
+        marker.style.left=100*(a.x+f*(b.x-a.x))+'%';
+        marker.style.top=100*(a.y+f*(b.y-a.y))+'%';
+        marker.style.borderStyle='dashed';
+        marker.hidden=false;
+        return;
+      }
       select(next,false,true);
     }
   }else if(!video.paused&&t>=selected.end)video.pause();

@@ -31,6 +31,10 @@ class Returns(TestCase):
         self.assertEqual({k:v['markers'] for k,v in raw.items()},
                          dict(read_frame=2, within_one_second=2,
                               over_one_second=1, no_read_in_run=4))
+        # A crop check alone cannot authorize automatic scouting.
+        points[-1]['source'] = 'zoom_detector'
+        result['ocr_frames'].append(9)
+        self.assertEqual(marker_support(result)['read_frame']['markers'],2)
         self.assertNotIn('precision',raw['read_frame'])
         self.assertEqual(raw['no_read_in_run']['sources']['bidirectional_gap'],1)
         labels = dict(identities={str(p['frame']):'target' for p in points})

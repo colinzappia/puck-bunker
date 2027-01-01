@@ -53,7 +53,7 @@ def marker_support(result, labels=None):
 
     def finish():
         anchors = [p['frame'] for p in run if p['frame'] in reads
-                   and p.get('source') in ('detector', 'zoom_detector')]
+                   and p.get('source') == 'detector']
         for p in run:
             frame = p['frame']
             i = bisect_left(anchors, frame)

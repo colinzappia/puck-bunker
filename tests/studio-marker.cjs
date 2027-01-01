@@ -9,6 +9,16 @@ let video={currentTime:0,paused:true},marker={style:{}},index=0
 const second={start:2,end:2.3,fps:30,points:[{t:2,frame:60,x:.7,y:.7,track_id:2}]}
 let api=new Function('video','$','selected','clips','continuous',body+';function select(i){selected=clips[i]}return {overlay,shortMarkerGap};')(video,()=>marker,selected,[selected,second],true)
 function check(cond,label){if(!cond)throw Error(label)}
+const halves=[{...selected,points:points.slice(0,2),end:7/30},
+              {...selected,points:points.slice(2),start:12/30,displayGap:true}];
+const gap=new Function('video','$','selected','clips','continuous',body+';return overlay;')(video,()=>marker,halves[0],halves,true);
+gap(.3);check(!marker.hidden&&marker.style.borderStyle==='dashed','display-only gap');
+for(const patch of [{state:'Rejected'},{displayGap:false},{markerChanged:true}]){
+  const saved=halves[1];
+  halves[1]={...saved,...patch};
+  gap(.3);check(marker.hidden,'unsafe split');
+  halves[1]=saved;
+}
 api.overlay(.3);check(!marker.hidden&&marker.style.borderStyle==='dashed'&&Math.abs(parseFloat(marker.style.left)-24.5)<.001,'short')
 api.overlay(.4);check(!marker.hidden&&!marker.style.borderStyle,'direct')
 for(let prop of [{track_id:2},{source:'scout_mark'},{x:.7},{frame:14},{x:.279}]){

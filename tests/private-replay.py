@@ -48,7 +48,8 @@ def serve(route):
             ids=[f['frame'] for f in body['frames']]
             assert len(set(ids)&set(r['ocr_frames']))>=2
             assert ids == sorted(set(ids)) and len(ids) == 6
-            assert set(ids) <= {point['frame'] for point in r['points']}
+            track = {p['frame']:p['track_id'] for p in r['points']}
+            assert all(track.get(i)==track[ids[0]] for i in range(ids[0],ids[-1]+1))
             assert not any(ids[0] < cut <= ids[-1] for cut in r.get('cut_frames', []))
             print(n,'evidence',ids,flush=True)
             attempts.append(ids)

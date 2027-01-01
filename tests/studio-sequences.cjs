@@ -4,7 +4,7 @@ const section=(from,to)=>src.slice(src.indexOf('function '+from+'('),src.indexOf
 const {buildClips,draftBarrier}=Function('archive',
   section('buildClips','showRinkCues')+section('directRead','support')+
   section('draftBarrier','autoCandidates')+'return {buildClips,draftBarrier}')(null);
-const sample={frames:24,fps:10,ocr_frames:[4,16],
+const sample={stride:2,frames:24,fps:10,ocr_frames:[4,16],
   points:Array.from({length:12},(_,i)=>({frame:i*2,x:.4,y:.5,track_id:7}))};
 assert.equal(draftBarrier(buildClips(sample)[0]),'');
 for(const cut of [11,12]){
@@ -93,3 +93,11 @@ const moving={duration:4,samples:[[0],[25],[50],[75],[100],[125]]};
 assert.equal(compare(moving,moving),true);
 assert.equal(compare(moving,{...moving,duration:5}),false);
 assert.equal(compare(moving,{...moving,samples:[...moving.samples].reverse()}),false);
+
+// One missing 30 fps frame can separate two otherwise plausible jersey reads.
+const handoff={frames:90,fps:30,ocr_frames:[12,72],
+  points:Array.from({length:90},(_,frame)=>({frame,x:.5,y:.5,track_id:1})).filter(p=>p.frame!==45)};
+const parts=buildClips(handoff);
+assert.deepEqual(parts.map(c=>c.points.length),[45,44]);
+assert.ok(parts.every(c=>draftBarrier(c).includes('two jersey reads')));
+assert.match(draftBarrier({...parts[0],points:parts.flatMap(c=>c.points)}),/continuous track/);

@@ -257,5 +257,5 @@ approved notes and offline reports, and sends a shared group number with
 approved observations to Claude. The samples are discarded after the batch.
 
 This check can miss shifted trims, alternate angles, static scenes and clips
-that fail to seek within five seconds. A match is a warning, never proof of
+that fail to seek within twelve seconds. A match is a warning, never proof of
 identity. Different files alone cannot establish a repeated hockey behaviour.
