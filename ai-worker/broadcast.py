@@ -1414,12 +1414,14 @@ def corroborate_reads(video, result, observations, make_reader):
     result['ocr_frames'] = sorted(anchors)
 
 
-def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None,continuity=False):
+def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_root=None,continuity=False,reader_weights=None):
     """Run locally or inside an isolated job attempt, without manual seeds."""
     import hashlib
     from pathlib import Path
     from game import write_json
     from combine import source_key
+    if reader_weights and not continuity:
+        raise ValueError('Optional number recovery requires --continuity')
     if not number.isascii() or not number.isdigit() or len(number)>2:
         raise ValueError('Expected one or two jersey digits')
     folder.mkdir(mode=0o700,parents=True,exist_ok=False)
@@ -1427,13 +1429,21 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
     code = hashlib.sha256()
     for name in ('broadcast.py','pan_reentry.py','panel_reads.py','combine.py','dense.py','jersey.py','evidence.py'):
         code.update(Path(__file__).with_name(name).read_bytes())
+    if reader_weights:
+        for name in ('reader_fallback.py','reader_field.py','reader_evidence.py','reader_probe.py'):
+            code.update(Path(__file__).with_name(name).read_bytes())
     fingerprints = [source,source_key(weights),source_key(ocr),None]
     cache = None
     if cache_root is not None:
         key = repr((fingerprints,code.hexdigest(),device,cv2.__version__,continuity))
         cache = cache_root / hashlib.sha256(key.encode()).hexdigest()
     observations = scan(video,weights,ocr,device,progress,cache,continuity=continuity)
-    result = resolve(video,observations,number,zoom=Detector(weights,device) if continuity else None)
+    zoom = Detector(weights,device) if continuity else None
+    result = resolve(video,observations,number,zoom=zoom)
+    if reader_weights and not result['points']:
+        from reader_fallback import recover
+        observations['source_key'] = source
+        result = recover(video,result,observations,reader_weights,zoom=zoom)
     if continuity and result['frames']<=30*result['fps'] and observations['stride']==1:
         corroborate_reads(video,result,observations,lambda: Numbers(ocr,device))
     if result['source_key']!=source:
@@ -1441,6 +1451,8 @@ def analyze(video,folder,number,weights,ocr,device='cpu',progress=None,cache_roo
     manifest = dict(continuity=continuity,method=result['method'],video=video.name,number=number,code=code.hexdigest(),
                     stride=observations['stride'],device=device,
                     fingerprints=fingerprints)
+    if 'number_reader' in result:
+        manifest['number_reader'] = result['number_reader']
     write_json(folder/'manifest.json',manifest)
     write_json(folder/'detections.json',observations)
     write_json(folder/'studio.json',result)
@@ -1459,6 +1471,7 @@ if __name__=='__main__':
     parser.add_argument('--number',required=True)
     parser.add_argument('--weights',type=Path,required=True)
     parser.add_argument('--ocr',type=Path,required=True)
+    parser.add_argument('--reader-weights',type=Path,help='Optional local DeepHockeyVision Numbers checkpoint for empty short white tracks')
     parser.add_argument('--cache-root',type=Path,help='Private directory for resumable detection blocks')
     parser.add_argument('--device',choices=['cpu','cuda'],default='cpu')
     args=parser.parse_args()
