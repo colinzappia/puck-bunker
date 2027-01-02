@@ -19,6 +19,7 @@ parser.add_argument("directory", type=Path)
 parser.add_argument('--compressed19',type=Path,metavar='RUNPOD_JSON',
                     help='Also replay pb19gpu.mp4 and verify both supported sequences')
 parser.add_argument('--line-result',type=Path,help='Matching full worker output to compute optional blue-line cues locally')
+parser.add_argument('--save-22',type=Path,help='Save the private white 22 tracking export')
 parser.add_argument('--save-tracking',type=Path,help='Save the private, model-free white 19 HTML after checking its links')
 args = parser.parse_args()
 if args.save_tracking and not args.line_result:
@@ -185,6 +186,32 @@ with sync_playwright() as pw:
                         out.write(tracking.value.path().read_bytes())
                 print('Measured video export verified without Claude')
             p.evaluate('access.drafts=true')
+        if n=='22' and not stale:
+            from playwright.sync_api import expect
+            p.evaluate('r=>{access.drafts=false;review(r)}',r)
+            with p.expect_download(timeout=15000) as saved:
+                p.get_by_role('button',name='Save tracking evidence with video').click()
+            page=browser.new_page(offline=True)
+            html=saved.value.path().read_bytes()
+            page.set_content(html.decode())
+            player=page.locator('video')
+            skip=page.get_by_role('checkbox',name='Skip marker gaps',exact=False)
+            assert not skip.is_checked()
+            skip.check()
+            page.get_by_role('button',name='Play full clip').click()
+            expect(player).to_have_js_property('paused',False)
+            player.evaluate('v=>v.currentTime=8')
+            expect(player).to_have_js_property('seeking',False)
+            expect(page.locator('i')).to_be_visible(timeout=3000)
+            assert 13.49<=player.evaluate('v=>v.currentTime')<15
+            page.get_by_role('button',name='Next marker gap').click()
+            assert not skip.is_checked()
+            page.close()
+            assert not attempts
+            if args.save_22:
+                with args.save_22.open('xb') as out:
+                    out.write(html)
+            p.evaluate('access.drafts=true')
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
         if compressed:
             assert not p.locator('.jerseyEvidence').count()
@@ -211,7 +238,18 @@ with sync_playwright() as pw:
                 p.wait_for_function('!video.paused && video.currentTime>=16.2 && video.currentTime<18')
                 p.evaluate('video.pause()')
             print(p.inner_text('#overview')[:220])
-            p.get_by_role('button',name='Replay return at 13.7s').click(timeout=12000)
+            start=min(pt['frame'] for pt in r['points'] if pt['frame']>100)/r['fps']
+            skip=p.get_by_role('checkbox',name='Skip marker gaps of 1 second or more')
+            assert not skip.is_checked()
+            skip.check()
+            p.evaluate('video.pause();continuous=true;video.currentTime=8')
+            p.wait_for_function('!video.seeking')
+            assert abs(p.evaluate('video.currentTime')-8)<.05
+            p.evaluate('video.play()')
+            p.wait_for_function('start=>video.currentTime>=start&&video.currentTime<start+1',arg=start,timeout=3000)
+            p.evaluate('video.pause()')
+            p.get_by_role('button',name=f'Replay return at {start:.1f}s').click(timeout=12000)
+            assert not skip.is_checked()
             p.wait_for_function('video.currentTime>=13.72 && continuous && !marking && !document.querySelector("#marker").hidden',timeout=12000)
             p.evaluate('video.pause()')
         p.get_by_role('button',name='Replay ending').click(timeout=12000)

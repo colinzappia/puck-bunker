@@ -232,3 +232,45 @@ class EndingConflict(unittest.TestCase):
             self.assertFalse(ending_conflict(dict(data,**changes),result))
         data['rows'][2]=[[*row[:3],{'22':.92,'23':.94}]]
         self.assertFalse(ending_conflict(data,result))
+
+
+class EdgeReturnTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = [[[[max(0,right-60),30,right,130],.4,.3,{}]] for right in (30,50,70,90,110)]
+        self.tracks = [[3] for _ in self.rows]
+
+    def recover(self):
+        from pan_reentry import edge_samples
+        return edge_samples({2:0,3:0,4:0},self.rows,self.tracks,640,'22')
+
+    def test_both_directions_and_partial_visibility(self):
+        self.assertEqual(self.recover(),{0:0,1:0})
+        for row in self.rows:
+            x,y,u,v=row[0][0]
+            row[0][0]=[640-u,y,640-x,v]
+        self.assertEqual(self.recover(),{0:0,1:0})
+        self.rows[0][0][0][0]=625
+        self.assertEqual(self.recover(),{1:0})
+
+    def test_conflicting_evidence_stops_extension(self):
+        self.rows[1][0][3]={'23':.95}
+        self.assertFalse(self.recover())
+        self.rows[1][0][3]={}
+        self.tracks[1]=[8]
+        self.assertFalse(self.recover())
+        self.tracks[1]=[3]
+        self.rows[1][0][1]=.05
+        self.assertFalse(self.recover())
+        self.rows[1][0][1]=.4
+        self.rows[1].append([[30,30,74,130],.4,.3,{}])
+        self.assertFalse(self.recover())
+        self.rows[1]=[]
+        self.tracks[1]=[]
+        self.assertFalse(self.recover())
+
+    def test_no_extension_on_reversal_or_misalignment(self):
+        self.rows[1][0][0][3]=112
+        self.assertFalse(self.recover())
+        self.rows[1][0][0][3]=130
+        self.rows[4][0][0][2]=74
+        self.assertFalse(self.recover())

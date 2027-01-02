@@ -101,3 +101,10 @@ const parts=buildClips(handoff);
 assert.deepEqual(parts.map(c=>c.points.length),[45,44]);
 assert.ok(parts.every(c=>draftBarrier(c).includes('two jersey reads')));
 assert.match(draftBarrier({...parts[0],points:parts.flatMap(c=>c.points)}),/continuous track/);
+
+const slow={...edge,points:[...edge.points.slice(0,3),...[.018,.027,.042,.064].map((x,i)=>({
+  frame:30+i,x,track_id:2,source:'bidirectional_gap'
+}))]};
+assert.equal(edgeGap(slow,gap),'left');
+assert.equal(edgeGap({...slow,cut_frames:[33]},gap),'');
+assert.equal(edgeGap({...slow,points:slow.points.slice(0,-1)},gap),'');

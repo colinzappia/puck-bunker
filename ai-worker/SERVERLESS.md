@@ -270,3 +270,19 @@ approved observations to Claude. The samples are discarded after the batch.
 This check can miss shifted trims, alternate angles, static scenes and clips
 that fail to seek within twelve seconds. A match is a warning, never proof of
 identity. Different files alone cannot establish a repeated hockey behaviour.
+
+### Playback across a pan
+
+Short automatic reviews with a gap of at least one second between markers
+offer an optional skip control. It starts unchecked. It does not trim the
+source, skip the beginning or ending, or change the evidence timeline.
+Paused seeking and manual marking remain available. The standalone tracking
+export offers this option during full playback and clears it when a gap is
+inspected. Use `--save-22 /private/review22.html` with the paired replay
+test to retain the private export.
+
+For the white 22 development clip, two clipped detections at 13.5 and 13.6 s
+precede the previously marked return. They passed the same-track, team,
+inside-edge and foot-position checks. The interval [7.1, 13.5) remains
+unmarked. The candidate has 135 positions on 220 frames. The two extra
+samples are displayed as estimates and cannot supply direct jersey reads.

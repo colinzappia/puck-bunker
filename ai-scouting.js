@@ -1282,6 +1282,10 @@ function review(r,reel=false,restored=null){
   $('screen').prepend(video);video.controls=true;
   $('clips').replaceChildren(...clips.map((clip,i)=>button(clock(clip.start),()=>select(i,true))));
   $('fullClip').hidden=r===archive||r.manual||r.frames/r.fps>30.1;
+  skipGaps.checked=false;
+  playbackGaps=$('fullClip').hidden?[]:gapsOf(r.points,r.frames,r.fps)
+    .filter(g=>g.start>0&&g.end<r.frames/r.fps);
+  skipLabel.hidden=!playbackGaps.length;
   select(restored?.index??0,false);
   if(!restored&&!$('fullClip').hidden)fullPlayback(false);
   if(r.manual){
@@ -1308,7 +1312,19 @@ function support(clip){
 }
 $('previous').onclick=()=>select(clips.indexOf(selected)-1,true);
 $('next').onclick=()=>select(clips.indexOf(selected)+1,true);
-let continuous=false;
+let continuous=false, playbackGaps=[];
+const skipLabel=document.createElement('label'),skipGaps=document.createElement('input');
+skipLabel.hidden=true;
+skipGaps.type='checkbox';
+skipLabel.append(skipGaps,' Skip marker gaps of 1 second or more');
+$('steps').after(skipLabel);
+video.addEventListener('timeupdate',()=>{
+  if(!skipGaps.checked||!continuous||marking||video.paused||video.seeking||$('results').hidden)return;
+  const gap=playbackGaps.find(g=>video.currentTime>=g.start&&video.currentTime<g.end);
+  if(!gap||clips.some(c=>c.start<gap.end&&c.end>gap.start&&(c.scout||c.markerChanged)))return;
+  $('marker').hidden=true;
+  video.currentTime=gap.end;
+});
 function fullPlayback(play){
   continuous=true;
   video.currentTime=0;
@@ -1928,7 +1944,13 @@ function edgeGap(r,gap){
   for(const side of ['left','right']){
     const distance=p=>side==='left'?p.x:1-p.x;
     const toward=(p,q,t)=>distance(t)<=.06&&distance(p)>distance(q)&&distance(q)>distance(t)&&distance(p)-distance(t)>=.025;
-    if(toward(u,v,w)&&toward(z,y,x))return side;
+    if(!toward(u,v,w))continue;
+    if(toward(z,y,x))return side;
+    // The centre of a clipped box moves slowly until both shoulders appear.
+    const fourth=r.points.find(p=>p.frame===b+3);
+    if(fourth&&fourth.track_id===x.track_id&&!(r.cut_frames||[]).includes(b+3)&&
+       ['detector','zoom_detector','bidirectional_gap','bidirectional_flow'].includes(fourth.source)&&
+       distance(z)>distance(y)&&toward(fourth,z,x)&&distance(y)>distance(x))return side;
   }
   return '';
 }
@@ -1938,6 +1960,7 @@ function replayReturn(item,end,lead=.5){
   if(item&&item!==viewing)return;
   setMarking(false);
   continuous=true;
+  skipGaps.checked=false;
   video.currentTime=Math.max(0,end-lead);
   video.play().catch(()=>{});
 }
@@ -2111,7 +2134,7 @@ function playOfflineReport(){
   document.querySelector('h1').textContent=report.title;
   const video=document.querySelector('video'),marker=document.querySelector('i');
   const message=document.querySelector('#status');
-  let current,source,selection=0;
+  let current,source,selection=0,skip;
   function paint(t){
     marker.hidden=true;
     if(!current||video.seeking)return;
@@ -2140,6 +2163,11 @@ function playOfflineReport(){
   video.onseeking=()=>{playback++;marker.hidden=true;};
   video.onseeked=()=>{paint(video.currentTime);sync();};
   video.ontimeupdate=()=>{
+    if(skip?.checked&&current===report.full&&!video.paused&&!video.seeking){
+      const gap=current.gaps.find(([a,b])=>a>0&&b/current.fps<current.end&&
+        b-a>=current.fps&&video.currentTime>=a/current.fps&&video.currentTime<b/current.fps);
+      if(gap){marker.hidden=true;video.currentTime=gap[1]/current.fps;return;}
+    }
     if(!video.requestVideoFrameCallback)paint(video.currentTime);
     if(current&&!video.paused&&video.currentTime>=current.end)video.pause();
   };
@@ -2169,9 +2197,16 @@ function playOfflineReport(){
       button.textContent=text;button.onclick=action;controls.append(button);
     };
     add('Play full clip',()=>open(full));
+    if(full.gaps.some(([a,b])=>a>0&&b/full.fps<full.end&&b-a>=full.fps)){
+      const label=document.createElement('label');
+      skip=document.createElement('input');skip.type='checkbox';
+      label.append(skip,' Skip marker gaps of 1 second or more in full clip');
+      controls.append(label);
+    }
     if(full.gaps.length){
       let index=-1;
       add('Next marker gap',()=>{
+        if(skip)skip.checked=false;
         index=(index+1)%full.gaps.length;
         const [a,b]=full.gaps[index];
         open(full,a);
@@ -2280,6 +2315,7 @@ $('save').onclick=async()=>{
 };
 let marking=false;
 function setMarking(on){
+  if(on)skipGaps.checked=false;
   marking=!!on&&!!file;
   $('markPad').hidden=!marking;
   $('screen').classList.toggle('marking',marking);

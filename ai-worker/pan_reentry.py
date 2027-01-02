@@ -64,6 +64,45 @@ def nearby(row, pos, scale, number):
     return indices
 
 
+def edge_samples(run, rows, tracks, width, number):
+    """Accept at most two clipped boxes leading into a confirmed, isolated pan return."""
+    first = min(run)
+    if first<1 or first+2 not in run:
+        return {}
+    tid = tracks[first][run[first]]
+    boxes = [rows[i][run[i]][0] for i in range(first,first+3)]
+    scale = boxes[0][3]-boxes[0][1]
+    if scale<=0:
+        return {}
+    # Measure the inside edge, which stays visible as the outer shoulder leaves the image.
+    left = boxes[0][0]<width/2
+    def bounds(box):
+        return (box[0],box[2]) if left else (width-box[2],width-box[0])
+    if bounds(boxes[0])[0]>.35*scale:
+        return {}
+    positions = [bounds(b)[1] for b in boxes]
+    speed = (positions[2]-positions[0])/2
+    if not .08*scale<=speed<=.45*scale or abs(positions[1]-positions[0]-speed)>.08*scale:
+        return {}
+    extra = {}
+    previous = positions[0]
+    for i in range(first-1,max(-1,first-3),-1):
+        if tracks[i].count(tid)!=1:
+            break
+        k = tracks[i].index(tid)
+        box,white,dark,words = rows[i][k]
+        outer,inner = bounds(box)
+        if (outer!=0 or white<.18 or dark>.6 or words or inner<.3*scale
+                or not .68*scale<=box[3]-box[1]<=1.15*scale
+                or abs(box[3]-boxes[0][3])>.15*scale or inner>=previous
+                or abs(inner-positions[0]+speed*(first-i))>.13*scale
+                or nearby(rows[i],torso(box),scale,number)!=[k]):
+            break
+        extra[i] = k
+        previous = inner
+    return extra
+
+
 def recover(images, rows, tracks, pans, number, right, index, fps, crop_targets=None):
     box,white,dark,_ = rows[right][index]
     scale = box[3]-box[1]
@@ -110,6 +149,7 @@ def recover(images, rows, tracks, pans, number, right, index, fps, crop_targets=
             run[j] = k
         if len(run)<.6*fps:
             return {}
+        run.update(edge_samples(run,rows,tracks,images[right].shape[1],number))
         if crop_targets is not None:
             for j in range(i+1,min(i+4,right)):
                 if tracks[j].count(tid)!=1:
