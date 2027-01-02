@@ -140,6 +140,11 @@ worker result must match the compressed Runpod output frame for frame.
 python tests/private-replay.py /private/fixtures --compressed19 /private/job.json --line-result /private/studio.json
 ```
 
+Add `--save-tracking /private/tracking.html` to retain the offline white 19
+tracking export after checking its marker gaps and playback links. Use a
+new filename. The replay simulates authentication and model responses.
+The saved tracking export contains no model-written observations.
+
 A requested reel uses the original 960-pixel-wide H.264 export first. If
 that exceeds the inline 1,800,000-byte limit, the worker retries at 720
 pixels wide with a bitrate budget based on the actual reel duration. It
@@ -183,6 +188,12 @@ command, pin and flags together for rollback. The import test runs locally
 and does not verify GPU runtime availability or authorize paid requests.
 
 ### Private report downloads
+
+**Save tracking evidence with video** includes a full-clip replay of the
+unverified positions. **Next marker gap** pauses on the first frame of the
+next unmarked interval and wraps at the end. The full replay omits rejected
+sequences, corrected tracks and scout taps. Missing markers can reflect
+review decisions or tracking gaps even when the player is visible.
 
 **Save report with video** creates a standalone HTML document locally from
 approved observations. Open it in a browser that can play the source MP4.

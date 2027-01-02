@@ -2005,7 +2005,8 @@ function measurementDownload(s,r,lamp){
       }
       const videos=[await encodeClip(src)];
       if(!current())throw Error('Review changed. Save the current evidence again.');
-      saveOffline({title:colour()+' #'+r.number+' · Tracking evidence',notes,videos,measured:true},'-tracking');
+      const full=offlineTracking(s.clips,r);
+      saveOffline({title:colour()+' #'+r.number+' · Tracking evidence',notes,videos,measured:true,full},'-tracking');
       msg.textContent='Open the downloaded HTML in a browser. Keep it private.';
     }catch(e){msg.textContent=e.message;}
     finally{exporting=false;save.disabled=false;syncEvidenceControls();}
@@ -2123,14 +2124,21 @@ function playOfflineReport(){
     marker.style.borderStyle=point[2]?'dashed':'solid';
     marker.hidden=false;
   }
-  const tick=(_,frame)=>{
-    if(!video.paused&&frame.mediaTime>=current.end)video.pause();
-    paint(frame.mediaTime);
+  let playback=0;
+  function sync(){
+    const epoch=++playback;
+    if(!video.requestVideoFrameCallback||video.paused||video.seeking)return;
+    const tick=(_,frame)=>{
+      if(epoch!==playback||!current||video.seeking)return;
+      if(frame.mediaTime>=current.end)video.pause();
+      paint(frame.mediaTime);
+      if(!video.paused)video.requestVideoFrameCallback(tick);
+    };
     video.requestVideoFrameCallback(tick);
-  };
-  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick);
-  video.onseeking=()=>{marker.hidden=true};
-  video.onseeked=()=>paint(video.currentTime);
+  }
+  video.onplay=sync;
+  video.onseeking=()=>{playback++;marker.hidden=true;};
+  video.onseeked=()=>{paint(video.currentTime);sync();};
   video.ontimeupdate=()=>{
     if(!video.requestVideoFrameCallback)paint(video.currentTime);
     if(current&&!video.paused&&video.currentTime>=current.end)video.pause();
@@ -2138,6 +2146,7 @@ function playOfflineReport(){
   video.onerror=()=>{message.textContent='This browser could not decode the embedded video.'};
   function open(note,frame){
     const id=++selection;
+    playback++;
     video.pause();marker.hidden=true;current=note;
     message.textContent=note.label;
     const seek=()=>{
@@ -2152,6 +2161,24 @@ function playOfflineReport(){
     }
     if(video.readyState>=1)seek();
     else video.onloadedmetadata=seek;
+  }
+  if(report.measured&&report.full){
+    const full=report.full,controls=document.querySelector('#tracking');
+    const add=(text,action)=>{
+      const button=document.createElement('button');
+      button.textContent=text;button.onclick=action;controls.append(button);
+    };
+    add('Play full clip',()=>open(full));
+    if(full.gaps.length){
+      let index=-1;
+      add('Next marker gap',()=>{
+        index=(index+1)%full.gaps.length;
+        const [a,b]=full.gaps[index];
+        open(full,a);
+        message.textContent='Marker gap '+(index+1)+' of '+full.gaps.length+
+          ' · '+(a/full.fps).toFixed(2)+'–'+(b/full.fps).toFixed(2)+'s in clip · Identity unverified';
+      });
+    }
   }
   for(const note of report.notes){
     const card=document.createElement('article');
@@ -2184,8 +2211,17 @@ button{background:#e4bc81;color:#101820;border:0;border-radius:4px;padding:.7em;
 @media(max-width:760px){main{display:block}section{position:static}}
 </style><header>PUCK BUNKER · PRIVATE REVIEW</header><h1></h1>
 <main><section><div><video playsinline controls muted></video><i hidden></i></div>
-<p id="status"></p><small>${data.measured?'Unverified tracking only. No scouting grades or approved observations.':'Approved observations only.'} Dashed circles indicate estimated positions. Missing markers do not establish player absence. Frame counts describe tracking, not ice time.</small></section><aside></aside></main>
+<p id="status"></p><nav id="tracking"></nav><small>${data.measured?'Unverified tracking only. No scouting grades or approved observations.':'Approved observations only.'} Dashed circles indicate estimated positions. Missing markers do not establish player absence. Frame counts describe tracking, not ice time.</small></section><aside></aside></main>
 <script type="application/json" id="data">${safe}</script><script>(${playOfflineReport.toString()})();</script></html>`;
+}
+function offlineTracking(list,r){
+  // Never bring rejected markers, scout taps or corrected positions back into a raw replay.
+  const points=list.filter(c=>c.state!=='Rejected'&&!c.markerChanged)
+    .flatMap(c=>c.points.filter(p=>p.source!=='scout_mark'));
+  const gaps=gapsOf(points,r.frames,r.fps,1);
+  return {source:0,fps:r.fps,start:0,end:r.frames/r.fps,points:offlinePoints({points}),
+    label:'Full clip · '+points.length+' of '+r.frames+' frames marked · Identity unverified',
+    gaps:gaps.map(g=>[Math.round(g.start*r.fps),Math.round(g.end*r.fps)])};
 }
 function offlinePoints(c){
   return Object.fromEntries(c.points.map(p=>[p.frame,[p.x,p.y,['bidirectional_gap','bidirectional_flow'].includes(p.source)]]));

@@ -19,7 +19,10 @@ parser.add_argument("directory", type=Path)
 parser.add_argument('--compressed19',type=Path,metavar='RUNPOD_JSON',
                     help='Also replay pb19gpu.mp4 and verify both supported sequences')
 parser.add_argument('--line-result',type=Path,help='Matching full worker output to compute optional blue-line cues locally')
+parser.add_argument('--save-tracking',type=Path,help='Save the private, model-free white 19 HTML after checking its links')
 args = parser.parse_args()
+if args.save_tracking and not args.line_result:
+    parser.error('--save-tracking requires --line-result')
 if args.line_result and not args.compressed19:
     parser.error('--line-result requires --compressed19')
 root = args.directory
@@ -106,6 +109,29 @@ with sync_playwright() as pw:
         assert r['number'] == n and r['fps'] == 10 and r['frames'] == 220
         if compressed:
             p.evaluate('r=>{access.drafts=false;review(r)}',r)
+            # Exercise Studio's real overlay at every sample, including backward seeks.
+            displayed=p.evaluate('''r=>{
+              video.pause();
+              continuous=true;
+              const marker=document.getElementById('marker');
+              function paint(frame){
+                overlay(frame/r.fps);
+                return marker.hidden?null:[parseFloat(marker.style.left)/100,
+                  parseFloat(marker.style.top)/100,marker.style.borderStyle==='dashed'];
+              }
+              const frames=Array.from({length:r.frames},(_,i)=>i);
+              return [frames.map(paint),frames.reverse().map(paint).reverse()];
+            }''',r)
+            assert displayed[0]==displayed[1]
+            points={pt['frame']:pt for pt in r['points']}
+            for i,marker in enumerate(displayed[0]):
+                if i not in points:
+                    assert marker is None,(i,marker)
+                    continue
+                pt=points[i]
+                assert marker and all(abs(marker[j]-pt[k])<1e-5 for j,k in enumerate(('x','y'))),(i,marker)
+                assert marker[2]==(pt['source'] in ('bidirectional_gap','bidirectional_flow'))
+            print('Overlay matched',len(points),'positions across',len(displayed[0]),'frames in both directions')
             if args.line_result:
                 p.get_by_role('button',name='Replay red light at 19.6s').click()
                 p.wait_for_function('!video.paused && video.currentTime>=16.6 && video.currentTime<18')
@@ -130,11 +156,23 @@ with sync_playwright() as pw:
                 p.evaluate("document.querySelector('#number').value='19'")
                 with p.expect_download(timeout=10000) as tracking:
                     save.click()
-                page=browser.new_page()
+                page=browser.new_page(offline=True)
                 page.set_content(tracking.value.path().read_text())
                 assert 'Unverified tracking only' in page.inner_text('body')
                 assert '2.00 s apart' in page.inner_text('article:first-child')
                 assert page.locator('article').count()==3
+                full=page.evaluate("JSON.parse(document.getElementById('data').textContent).full")
+                assert {int(i) for i in full['points']}==set(points)
+                assert {i for a,b in full['gaps'] for i in range(a,b)}==set(range(r['frames']))-set(points)
+                page.get_by_role('button',name='Play full clip').click()
+                player=page.locator('video')
+                expect(player).to_have_js_property('paused',False)
+                for a,b in full['gaps']:
+                    page.get_by_role('button',name='Next marker gap').click()
+                    expect(player).to_have_js_property('paused',True)
+                    expect(player).to_have_js_property('seeking',False)
+                    assert abs(player.evaluate('v=>v.currentTime')-(a+.5)/10)<.01
+                    assert page.locator('i').is_hidden()
                 for index,frame in [(0,65),(1,112),(2,196)]:
                     page.locator('article').nth(index).locator('button').nth(1).click()
                     expect(page.locator('video')).to_have_js_property('seeking',False)
@@ -142,6 +180,9 @@ with sync_playwright() as pw:
                     assert page.locator('i').is_visible()==(index!=2)
                 page.close()
                 assert not attempts and not p.evaluate('approvedAll().length')
+                if args.save_tracking:
+                    with args.save_tracking.open('xb') as out:
+                        out.write(tracking.value.path().read_bytes())
                 print('Measured video export verified without Claude')
             p.evaluate('access.drafts=true')
         p.evaluate('async r=>{review(r);autoConsent=true;await writeFirstPass()}',r)
